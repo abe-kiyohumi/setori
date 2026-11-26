@@ -911,9 +911,14 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     if (m && m[1]) return `${m[1].trim()}(カバー)`;
     m = x.match(/^(.+?)\s*[(（]\s*カバー\s*[)）]$/);
     if (m && m[1]) return `${m[1].trim()}(カバー)`;
+    // 「曲名【カバー】」「曲名(カバー曲)」「曲名［○○カバー］」「曲名 カバー」「カバー 曲名」なども同じ扱い
+    m = x.match(/^(.+?)\s*[(（【\[［<＜]\s*[^)）】\]］>＞]*カバー[^)）】\]］>＞]*[)）】\]］>＞]$/);
+    if (m && m[1]) return `${m[1].trim()}(カバー)`;
+    m = x.match(/^(.+?)[\s　/／・-]+カバー(?:曲)?$/) || x.match(/^カバー(?:曲)?[\s　/／・-]+(.+)$/);
+    if (m && m[1]) return `${m[1].trim()}(カバー)`;
     return x;
   }
-  const isCover = x => /\(カバー\)$/.test(x);
+  const isCover = x => /\(カバー\)$/.test(normSong(x));
   const rawSongs = s => String(s || '').split(/[\n,]/).map(x => x.trim()).filter(Boolean);
   const splitSongs = s => rawSongs(s).map(normSong);
   const sortJa = arr => [...arr].sort((a, b) => a.localeCompare(b, 'ja'));
@@ -1118,10 +1123,11 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   function gItems(kind, group) {
     group = String(group || '').trim();
     const m = view[kind];
-    if (group && m.has(group) && m.get(group).size) return [...m.get(group)];
+    const fix = arr => kind === 'song' ? [...new Set(arr.map(normSong))] : arr; // カバー曲の書き方をそろえて重複をなくす
+    if (group && m.has(group) && m.get(group).size) return fix([...m.get(group)]);
     const all = new Set();
     m.forEach(set => set.forEach(v => all.add(v)));
-    return [...all];
+    return fix([...all]);
   }
 
   // ================= 保存先（Firebase / Firestore） =================
@@ -1344,7 +1350,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     function render() {
       const raw = input.value, q = norm(raw);
       const matched = getItems().filter(Boolean).map(v => ({ v, n: norm(v) })).filter(o => !q || o.n.includes(q));
-      matched.sort((a, b) => ((a.n.startsWith(q) ? 0 : 1) - (b.n.startsWith(q) ? 0 : 1)) || a.v.localeCompare(b.v, 'ja'));
+      // カバー曲は候補のいちばん下にまとめる
+      matched.sort((a, b) => (isCover(a.v) - isCover(b.v)) || ((a.n.startsWith(q) ? 0 : 1) - (b.n.startsWith(q) ? 0 : 1)) || a.v.localeCompare(b.v, 'ja'));
       items = matched.slice(0, LIMIT).map(o => o.v);
       if (!items.length || (items.length === 1 && items[0] === raw)) { hide(); return; }
       box.innerHTML = items.map((v, i) => `<li class="ac-item${i === active ? ' active' : ''}" data-i="${i}">${highlight(v, raw)}</li>`).join('')
@@ -3866,6 +3873,10 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '3.9', date: '2026/11/26', items: [
+      'カバー曲の書き方をさらにそろえる（「曲名【カバー】」「曲名(カバー曲)」「曲名 カバー」なども「曲名(カバー)」に）',
+      'ランキング・候補の管理・曲の絞り込みの候補で、カバー曲をまとめていちばん下に表示',
+    ] },
     { v: '3.8', date: '2026/11/18', items: [
       'TimeTreeの予定・記録済みのライブがない日でも、登録アカウントのツイートにセトリがあれば確認待ちに入れる',
       '確認待ちを「TimeTreeの候補あり／なし」で絞り込み・カードに目印',
