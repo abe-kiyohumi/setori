@@ -1345,17 +1345,17 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     box.className = 'ac-box'; box.hidden = true;
     wrap.appendChild(box);
     let items = [], active = -1;
-    const LIMIT = 40;
     const hide = () => { box.hidden = true; active = -1; };
     function render() {
       const raw = input.value, q = norm(raw);
       const matched = getItems().filter(Boolean).map(v => ({ v, n: norm(v) })).filter(o => !q || o.n.includes(q));
       // カバー曲は候補のいちばん下にまとめる
       matched.sort((a, b) => (isCover(a.v) - isCover(b.v)) || ((a.n.startsWith(q) ? 0 : 1) - (b.n.startsWith(q) ? 0 : 1)) || a.v.localeCompare(b.v, 'ja'));
-      items = matched.slice(0, LIMIT).map(o => o.v);
+      items = matched.map(o => o.v); // 件数で切らずに全部出す（枠の中でスクロール）
       if (!items.length || (items.length === 1 && items[0] === raw)) { hide(); return; }
-      box.innerHTML = items.map((v, i) => `<li class="ac-item${i === active ? ' active' : ''}" data-i="${i}">${highlight(v, raw)}</li>`).join('')
-        + (matched.length > LIMIT ? `<li class="ac-more">ほか ${matched.length - LIMIT} 件（文字を足して絞り込み）</li>` : '');
+      const firstCover = items.findIndex(isCover);
+      box.innerHTML = items.map((v, i) => (i === firstCover && i > 0 ? '<li class="ac-more">カバー曲</li>' : '')
+        + `<li class="ac-item${i === active ? ' active' : ''}" data-i="${i}">${highlight(v, raw)}</li>`).join('');
       box.hidden = false;
     }
     function pick(i) {
@@ -3873,6 +3873,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '3.10', date: '2026/11/26', items: [
+      '曲などの候補を件数で切らずに全部表示（枠の中でスクロール）。カバー曲の前に「カバー曲」の区切り',
+    ] },
     { v: '3.9', date: '2026/11/26', items: [
       'カバー曲の書き方をさらにそろえる（「曲名【カバー】」「曲名(カバー曲)」「曲名 カバー」なども「曲名(カバー)」に）',
       'ランキング・候補の管理・曲の絞り込みの候補で、カバー曲をまとめていちばん下に表示',
