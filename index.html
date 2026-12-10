@@ -348,6 +348,8 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
   .cand .ops { flex-wrap: wrap; margin-left: auto; }
   .dupbox, .dupbox .dup { min-width: 0; overflow-wrap: anywhere; }
   .tag.nosl { background: var(--warn-soft); color: var(--warn); }
+  .auto-log { margin-top: 10px; padding: 10px 12px; border-radius: var(--r); background: var(--surface-2); font-size: .85rem; line-height: 1.6; max-height: 320px; overflow: auto; white-space: pre-wrap; }
+  .auto-log b { color: var(--accent); }
 </style>
 </head>
 <body class="signed-out">
@@ -556,7 +558,7 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
   <section class="tab" id="tab-pending" hidden>
     <div class="panel">
       <h2>確認待ちのセトリ</h2>
-      <p class="hint">毎週の自動チェックで、TimeTreeの予定とXのツイート（セトリ用ハッシュタグ・登録したグループのアカウント）を照らし合わせて見つけたセトリです。まだライブ一覧には入っていません。内容を確認して「確定」すると記録されます。直したいときは「フォームで確認・修正」を押してください。</p>
+      <p class="hint">自動チェック（下の「今すぐ自動チェック」か、毎週のClaudeの自動チェック）で、TimeTreeの予定とXのツイート（セトリ用ハッシュタグ・登録したグループのアカウント）を照らし合わせて見つけたセトリです。まだライブ一覧には入っていません。内容を確認して「確定」すると記録されます。直したいときは「フォームで確認・修正」を押してください。</p>
       <div class="grid2">
         <div><label class="lbl" for="pfGroup">グループ</label><select id="pfGroup" class="field"><option value="all">すべて</option></select></div>
         <div><label class="lbl" for="pfMonth">月</label><select id="pfMonth" class="field"><option value="all">すべて</option></select></div>
@@ -567,6 +569,17 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
       <label class="hint"><input type="checkbox" id="pfMulti"> ステージが2つ以上のものだけ</label>
       <div class="row" style="align-items:center;justify-content:space-between"><p id="pendingSummary" class="hint"></p><button type="button" id="pfClear" class="btn sm" hidden>条件をクリア</button></div>
     </div>
+    <details id="autoRunBox" class="panel inset">
+      <summary style="cursor:pointer"><b>今すぐ自動チェック</b> <span class="hint">（Claudeを使わずにサイトだけで探します）</span></summary>
+      <p class="hint">候補の管理で登録したグループのXアカウントの最近の投稿を読み、TimeTreeの予定・記録済みのライブと照らし合わせて、見つけたセトリを「確認待ち」に入れます。確定はしません。アカウント1つにつき30秒ほどかかります。</p>
+      <div class="row" style="flex-wrap:wrap;align-items:flex-end">
+        <div><label class="lbl" for="autoDays">さかのぼる期間</label><select id="autoDays" class="field"><option value="7">直近7日</option><option value="14">直近14日</option><option value="21" selected>直近21日</option><option value="30">直近30日</option></select></div>
+        <div><label class="lbl" for="autoGroup">グループ</label><select id="autoGroup" class="field"><option value="all">登録したすべてのグループ</option></select></div>
+        <button type="button" id="autoRun" class="btn primary">自動チェックを始める</button>
+        <button type="button" id="autoStop" class="btn" hidden>止める</button>
+      </div>
+      <div id="autoProgress" class="auto-log" hidden></div>
+    </details>
     <div id="pendingList" class="lives"></div>
     <details id="rejectedBox" class="panel inset" hidden>
       <summary style="cursor:pointer"><b id="rejectedTitle">却下したもの</b></summary>
@@ -3873,6 +3886,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '4.0', date: '2026/12/10', items: [
+      '「確認待ち」タブに「今すぐ自動チェック」：Claudeを使わずにサイトだけで、登録アカウントの投稿からセトリを探して確認待ちに追加',
+    ] },
     { v: '3.10', date: '2026/11/26', items: [
       '曲などの候補を件数で切らずに全部表示（枠の中でスクロール）。カバー曲の前に「カバー曲」の区切り',
     ] },
@@ -4411,6 +4427,100 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     today: () => dayStr(Date.now()),
   };
 
+
+  // ================= 今すぐ自動チェック（サイトだけで実行・Claude不要） =================
+  // 登録アカウントのタイムライン（FxTwitter）→ ツイート読み込み → TimeTree・記録済みライブと照合 → 確認待ちに追加
+  let autoStop = false;
+  function renderAutoGroups() {
+    const sel = $('autoGroup'), keep = sel.value;
+    const groups = [...new Set(Object.values(cand.accounts || {}))].filter(Boolean).sort((a, b) => a.localeCompare(b, 'ja'));
+    sel.innerHTML = '<option value="all">登録したすべてのグループ</option>' + groups.map(g => `<option value="${esc(g)}">${esc(g)}</option>`).join('');
+    if ([...sel.options].some(o => o.value === keep)) sel.value = keep;
+  }
+  async function fxGet(url, tries = 6) {
+    for (let k = 0; k < tries; k++) {
+      try { const r = await fetch(url); if (r.ok) return await r.json(); } catch (e) { /* 通信エラーはもう一度 */ }
+      await sleep(2000 * (k + 1)); // 一時的に断られることがあるので、少しずつ待ってやり直す
+    }
+    return null;
+  }
+  // そのアカウントの投稿を、新しい順に since（YYYY-MM-DD）より前になるまで読む
+  async function accountTimeline(acc, sinceMs, log) {
+    const out = []; let cursor = null;
+    for (let page = 0; page < 20 && !autoStop; page++) {
+      const j = await fxGet(`https://api.fxtwitter.com/2/profile/${encodeURIComponent(acc)}/statuses?count=20${cursor ? '&cursor=' + encodeURIComponent(cursor) : ''}`);
+      if (!j) { log(`　@${acc}: 読み込みに失敗しました（${page}ページ目）`); break; }
+      const res = j.results || [];
+      res.forEach(t => out.push(t));
+      const oldest = res.length ? Math.min(...res.map(t => (t.created_timestamp || 0) * 1000)) : 0;
+      cursor = j.cursor && j.cursor.bottom;
+      if (!res.length || !cursor || (oldest && oldest < sinceMs)) break;
+    }
+    return out;
+  }
+  const SETLIST_HINT = /セトリ|セットリスト|set\s*list|(^|\n)\s*[MＭmｍ]\s*[0-9０-９]|(^|\n)\s*[0-9０-９]{1,2}\s*[.．)）]|(^|\n)\s*[①②③]/i;
+  $('autoRun').addEventListener('click', async () => {
+    const A = window.__setoriAuto;
+    if (!A.ready()) return toast('データの読み込みが終わってから押してください', 'error');
+    const days = +$('autoDays').value, gsel = $('autoGroup').value;
+    const to = A.today(), from = new Date(Date.parse(to + 'T00:00:00Z') - days * 86400000).toISOString().slice(0, 10);
+    const sinceMs = Date.parse(from + 'T00:00:00+09:00');
+    const accs = Object.entries(cand.accounts || {}).filter(([, g]) => g && (gsel === 'all' || g === gsel));
+    if (!accs.length) return toast('候補の管理でグループのXアカウントを登録してください', 'error');
+    const box = $('autoProgress'); box.hidden = false; box.innerHTML = '';
+    const log = m => { box.innerHTML += esc(m).replace(/^【(.+?)】/, '<b>【$1】</b>') + '\n'; box.scrollTop = box.scrollHeight; };
+    autoStop = false; $('autoRun').disabled = true; $('autoStop').hidden = false;
+    try {
+      log(`【開始】${from}〜${to} のライブ・アカウント${accs.length}件`);
+      // 1) 登録アカウントの投稿を集め、セトリらしいものだけ残す
+      const byGroup = new Map(), seen = new Set();
+      for (const [acc, g] of accs) {
+        if (autoStop) break;
+        log(`@${acc}（${g}）の投稿を読み込み中…`);
+        const words = [...(cand.setoriTags[g] || []).map(t => '#' + t), ...(cand.searchWords[g] || [])].map(w => norm(w)).filter(Boolean);
+        const tl = await accountTimeline(acc, sinceMs, log);
+        const hits = tl.filter(t => {
+          const at = (t.created_timestamp || 0) * 1000;
+          if (!at || at < sinceMs || at > Date.parse(to + 'T00:00:00+09:00') + 2 * 86400000) return false;
+          const text = String(t.raw_text && t.raw_text.text || t.text || '');
+          return SETLIST_HINT.test(text) || words.some(w => norm(text).includes(w)) || t.is_note_tweet;
+        }).map(t => t.url).filter(u => u && !seen.has(u));
+        hits.forEach(u => seen.add(u));
+        log(`　${tl.length}件の投稿から、セトリらしい投稿 ${hits.length}件`);
+        if (!byGroup.has(g)) byGroup.set(g, []);
+        byGroup.get(g).push(...hits);
+      }
+      // 2) 1件ずつ全文を読み込む（4件ずつ同時に）
+      let added = 0, skipped = 0; const undecided = [], errors = [];
+      for (const [g, urls] of byGroup) {
+        if (autoStop) break;
+        if (!urls.length) { log(`【${g}】セトリらしい投稿はありませんでした`); continue; }
+        const tweets = [];
+        for (let i = 0; i < urls.length && !autoStop; i += 4) {
+          const got = await Promise.all(urls.slice(i, i + 4).map(async u => { for (let k = 0; k < 3; k++) { try { const t = await A.tweet(u); if (t.ok) return t; } catch (e) { /* もう一度 */ } await sleep(1000); } return null; }));
+          got.forEach(t => t && tweets.push(t));
+        }
+        // 3) TimeTree・記録済みのライブと照らし合わせて、確認待ちに追加
+        const m = await A.matchTweets(tweets, from, to);
+        (m.ttErrors || []).forEach(e => errors.push('TimeTree ' + e));
+        m.report.filter(r => /判断できない/.test(r.status)).forEach(r => undecided.push(`${r.date || ''} ${g}：${r.status}`));
+        const res = await A.addPending(m.items);
+        added += res.added.length; skipped += res.skipped.length;
+        log(`【${g}】確認待ちに ${res.added.length}件追加（TimeTreeの予定あり ${m.items.filter(x => x.ttMatch === 'tt').length}・なし ${m.items.filter(x => x.ttMatch === 'none').length}／すでにある・記録済みで飛ばした ${res.skipped.length}件）`);
+        res.added.forEach(a => log(`　・${a.date} ${a.liveName || ''}`));
+      }
+      if (undecided.length) log('【同じ日に候補が複数あり、外したもの】\n' + undecided.map(x => '　' + x).join('\n'));
+      if (errors.length) log('【エラー】\n' + errors.map(x => '　' + x).join('\n'));
+      log(autoStop ? '【中止】途中で止めました' : `【完了】確認待ちに ${added}件追加しました。下の一覧で確認・確定してください。`);
+      toast(autoStop ? '自動チェックを止めました' : `自動チェック完了：${added}件を確認待ちに追加`);
+    } catch (err) {
+      log('【エラー】' + (err && err.message || err)); toast('自動チェックでエラーが起きました', 'error');
+    } finally {
+      $('autoRun').disabled = false; $('autoStop').hidden = true;
+    }
+  });
+  $('autoStop').addEventListener('click', () => { autoStop = true; $('autoStop').hidden = true; });
+
   // ================= 描画まとめ =================
   function renderAll() {
     rebuildView();
@@ -4425,6 +4535,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     renderImgModal();
     renderTTGroups();
     renderPending();
+    renderAutoGroups();
     updateXSearchBtn();
   }
 
