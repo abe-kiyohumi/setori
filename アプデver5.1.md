@@ -24,6 +24,7 @@ X（旧Twitter）のセトリ投稿やTimeTreeの公式スケジュールから�
 | timetree-worker.js | TimeTree を読むための中継サーバー（Cloudflare Workers に貼る） | 地下アイドル/setori_firebase |
 | manifest.webmanifest・sw.js・アイコン3つ | ホーム画面アプリ用 | GitHub |
 | アプデver〇.md | この資料 | GitHub・地下アイドル |
+| ui/index.html | **UI試作版**（index.html のコピーに見た目の層を足したもの。データ・処理は同じ） | GitHub の ui フォルダ・地下アイドル/setori_ui |
 
 ## 3. 画面（タブ）ごとの機能
 
@@ -74,6 +75,7 @@ X（旧Twitter）のセトリ投稿やTimeTreeの公式スケジュールから�
 ## 7. 運用の手順
 
 - **サイトを直す**：index.html を変更 → 地下アイドル/setori_firebase に保存 → GitHub の main にコミット → 1〜2分で反映（サイトを開き直す）。
+- **UI試作版**：https://abe-kiyohumi.github.io/setori/ui/ 。見た目（背景の光・グラデーション・タブのアイコン・カードの動き・ランキングのバー）だけを変えた版。データはいつもの画面と共通。index.html の機能を直したら、試作版にも同じ変更を入れる（見た目の部分は `<style id="ui-style">` と最後の `<script>` にまとまっている）。気に入ったら index.html に取り込む。
 - **ルールを変える**：firestore.rules を Firebase → Firestore Database → ルール に貼って「公開」（本人が操作）。
 - **仲間を招待**：候補の管理 → みんなで共有 → 招待リンクを作る → リンクを送る。相手はログインしてリンクを開く。
 - **共有をやめる**：みんなで共有 →「共有スペースから離れる」。共有する前の自分のデータに戻る（共有スペースは残る）。
