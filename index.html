@@ -921,7 +921,7 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.0.0/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, onAuthStateChanged, signOut, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js";
-import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, setDoc, getDoc, deleteDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, setDoc, getDoc, deleteDoc, onSnapshot, writeBatch } from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
 
 // ▼ Firebase の設定（Firebaseコンソール → プロジェクトの設定 → マイアプリ でコピーしたもの）
 const firebaseConfig = {
@@ -1401,29 +1401,39 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     async createSpace(name, progress) {
       if (this.space) throw new Error('すでに共有スペースに参加しています');
       const sid = genId(), uid = this.uid;
-      await setDoc(doc(fs, 'spaces', sid), { owner: uid, ownerName: this.userName, name: name || 'セトリ記録帳', createdAt: Date.now() });
-      await setDoc(doc(fs, 'spaces', sid, 'meta', 'candidates'), candToJSON(cand));
-      const lives = this.personalRaw.filter(x => kindOf(x) === 'live' && !x.migrated && !x.deleted);
-      let n = 0;
-      for (let i = 0; i < lives.length; i += 20) {
-        await Promise.all(lives.slice(i, i + 20).map(async x => {
+      // まとめて書き込む（1回に最大400件）。書き込み中は画面の描き直しを止める
+      let batch = writeBatch(fs), n = 0, done = 0;
+      const flush = async () => { if (n) { await batch.commit(); done += n; batch = writeBatch(fs); n = 0; } };
+      const put = async (ref, data, opt) => { if (opt) batch.set(ref, data, opt); else batch.set(ref, data); n++; if (n >= 400) await flush(); };
+      renderPaused = true;
+      try {
+        await setDoc(doc(fs, 'spaces', sid), { owner: uid, ownerName: this.userName, name: name || 'セトリ記録帳', createdAt: Date.now() });
+        await setDoc(doc(fs, 'spaces', sid, 'meta', 'candidates'), candToJSON(cand));
+        const lives = this.personalRaw.filter(x => kindOf(x) === 'live' && !x.migrated && !x.deleted);
+        for (let i = 0; i < lives.length; i++) {
+          const x = lives[i];
           const { shared, personal } = splitEntry(x);
           shared.createdBy = uid; shared.createdByName = this.userName;
-          await setDoc(doc(fs, 'spaces', sid, 'lives', x.id), shared);
-          await setDoc(doc(fs, 'users', uid, 'personal', x.id), personal);
-          await setDoc(doc(fs, 'users', uid, 'lives', x.id), { migrated: true }, { merge: true });
-        }));
-        n = Math.min(i + 20, lives.length); progress && progress(`ライブ ${n}/${lives.length}件`);
-      }
-      for (const im of costumeImgs) {
-        const full = await this.getFullImage(im.id).catch(() => '');
-        const { id, ...meta } = im;
-        await setDoc(doc(fs, 'spaces', sid, 'costumeFull', id), { data: full, createdBy: uid });
-        await setDoc(doc(fs, 'spaces', sid, 'costumeThumbs', id), { ...meta, createdBy: uid });
-      }
-      progress && progress(`衣装の写真 ${costumeImgs.length}枚`);
-      for (const pd of pendingData) { const { id, ...body } = pd; await setDoc(doc(fs, 'spaces', sid, 'pending', id), JSON.parse(JSON.stringify(body))); }
-      progress && progress(`確認待ち ${pendingData.length}件`);
+          await put(doc(fs, 'spaces', sid, 'lives', x.id), shared);
+          await put(doc(fs, 'users', uid, 'personal', x.id), personal);
+          if ((i + 1) % 100 === 0) progress && progress(`ライブ ${i + 1}/${lives.length}件`);
+        }
+        await flush();
+        progress && progress(`ライブ ${lives.length}件を移しました。衣装の写真を移しています…`);
+        for (const im of costumeImgs) {
+          const full = await this.getFullImage(im.id).catch(() => '');
+          const { id, ...meta } = im;
+          await setDoc(doc(fs, 'spaces', sid, 'costumeFull', id), { data: full, createdBy: uid });
+          await setDoc(doc(fs, 'spaces', sid, 'costumeThumbs', id), { ...meta, createdBy: uid });
+        }
+        progress && progress(`確認待ち ${pendingData.length}件を移しています…`);
+        for (const pd of pendingData) { const { id, ...body } = pd; await put(doc(fs, 'spaces', sid, 'pending', id), JSON.parse(JSON.stringify(body))); }
+        await flush();
+        // 元のデータには「移した」印だけ付ける（共有をやめると元に戻せる）
+        for (const x of lives) await put(doc(fs, 'users', uid, 'lives', x.id), { migrated: true }, { merge: true });
+        await flush();
+        progress && progress('仕上げています…');
+      } finally { renderPaused = false; }
       await setDoc(doc(fs, 'users', uid, 'meta', 'profile'), { space: sid }, { merge: true });
       return sid;
     },
@@ -4104,6 +4114,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.0.1', date: '2026/12/11', items: [
+      '共有スペースを作るときに画面が固まって止まってしまう問題を修正（まとめて書き込み、その間は画面の描き直しを止める）',
+    ] },
     { v: '5.0', date: '2026/12/11', items: [
       'みんなで共有：共有スペースを作ると、グループ全体の記録（ライブ・セトリ・衣装・候補・確認待ち）を招待した人と一緒に読み書きできる',
       '「行った」の印は人ごとに分かれる。チェキとメモは1件ずつ「みんなに公開」を選べる',
@@ -4914,9 +4927,10 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     if (!t) return;
     try {
       if (t.id === 'spaceCreate') {
-        if (!await confirmBox('共有スペースを作って、今の記録を移しますか？\\n（Firebaseで共有用のルールを公開してから押してください）')) return;
+        if (!await confirmBox('共有スペースを作って、今の記録を移しますか？\n（Firebaseで共有用のルールを公開してから押してください）')) return;
         t.disabled = true;
-        await Store.createSpace($('spaceName').value.trim(), m => { $('spaceProgress').textContent = '移しています… ' + m; });
+        toast('共有スペースを作っています…（1〜2分かかります。画面を閉じないでください）');
+        await Store.createSpace($('spaceName').value.trim(), m => { const el = $('spaceProgress'); if (el) el.textContent = '移しています… ' + m; toast('移しています… ' + m); });
         toast('共有スペースを作りました。「招待リンクを作る」で仲間を招待できます');
       } else if (t.id === 'inviteCreate') {
         lastInvite = await Store.createInvite();
@@ -4943,14 +4957,16 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const clean = () => history.replaceState(null, '', location.pathname);
     if (!sid || !code) { clean(); return toast('招待リンクの形が正しくありません', 'error'); }
     if (Store.space && Store.space.id === sid) { clean(); return toast('すでにこの共有スペースに参加しています'); }
-    if (!await confirmBox(`招待された共有スペースに参加しますか？${Store.space ? '\\n（今参加している共有スペースからは抜けます）' : ''}\\n参加すると、グループ全体の記録をみんなと一緒に読み書きできます。`)) { clean(); return; }
+    if (!await confirmBox(`招待された共有スペースに参加しますか？${Store.space ? '\n（今参加している共有スペースからは抜けます）' : ''}\n参加すると、グループ全体の記録をみんなと一緒に読み書きできます。`)) { clean(); return; }
     try { if (Store.space) await Store.leave(); await Store.join(sid, code); toast('共有スペースに参加しました'); }
     catch (err) { console.error(err); toast('参加できませんでした。招待リンクが古いか、取り消された可能性があります。', 'error'); }
     clean();
   }
 
   // ================= 描画まとめ =================
+  let renderPaused = false; // 大量に書き込む間は画面の描き直しを止める
   function renderAll() {
+    if (renderPaused) return;
     rebuildView();
     populateFilters();
     renderList();
