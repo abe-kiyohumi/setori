@@ -2,6 +2,15 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // ===== 以前のアプリ（idol2_firebase など）のデータ =====
+    match /liveData/{liveDataId} {
+      allow read: if request.auth != null && request.auth.uid == resource.data.userId;
+      allow write: if request.auth != null && (
+        request.resource.data.userId == request.auth.uid &&
+        (resource.data == null || resource.data.userId == request.auth.uid)
+      );
+    }
+
     // ===== 自分だけのデータ（users/自分のID/以下）=====
     // 「行った」の印・自分のメモとチェキ・チェキ会のみの記録・共有する前のデータ など
     match /users/{uid}/{document=**} {
@@ -74,6 +83,11 @@ service cloud.firestore {
       match /pending/{id} {
         allow read, write: if isMember();
       }
+    }
+
+    // ===== 上のどれにも当てはまらない場所は、読み書き禁止 =====
+    match /{document=**} {
+      allow read, write: if false;
     }
   }
 }
