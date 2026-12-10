@@ -357,6 +357,14 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
   .src-panel .src-text { white-space: pre-wrap; font-size: .88rem; line-height: 1.55; max-height: 260px; overflow: auto; padding: 8px 10px; background: var(--surface); border-radius: 8px; border: 1px solid var(--line); }
   .src-panel .src-pick { margin-left: 6px; }
   .pend .guess { font-size: .78rem; color: var(--muted); }
+  .space-badge { font-size: .75rem; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .share-opts { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 6px; }
+  .notes-box { margin-top: 6px; font-size: .85rem; }
+  .notes-box > summary { cursor: pointer; color: var(--muted); }
+  .notes-box .note { margin-top: 6px; padding: 6px 10px; border-radius: 8px; background: var(--surface-2); white-space: pre-wrap; }
+  .creator { font-size: .75rem; color: var(--muted); }
+  .member-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+  .invite-url { width: 100%; font-size: .8rem; }
 </style>
 </head>
 <body class="signed-out">
@@ -367,6 +375,7 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
       <div class="row" style="align-items:center">
         <span id="syncStatus" class="sync">接続中…</span>
         <span id="userName" class="hint"></span>
+        <span id="spaceBadge" class="space-badge" hidden></span>
         <button type="button" id="authBtn" class="btn sm">ログイン</button>
       </div>
     </div>
@@ -556,6 +565,10 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
       </div>
 
       <div><label class="lbl" for="liveMemo">ライブメモ</label><textarea id="liveMemo" class="field" rows="3" placeholder="感想・特典会のことなど"></textarea>
+        <div class="share-opts" id="shareOpts" hidden>
+          <label class="hint"><input type="checkbox" id="shareMemo"> このメモをみんなに公開する</label>
+          <label class="hint"><input type="checkbox" id="shareCheki"> このライブのチェキをみんなに公開する</label>
+        </div>
         <details id="ttFormInfo" class="ttinfo" hidden><summary>TimeTreeの情報（保存してもそのまま残ります）</summary><div class="memo" id="ttFormInfoText"></div></details></div>
 
       <div class="actions">
@@ -773,6 +786,10 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
 
   <!-- ========== 候補の管理 ========== -->
   <section class="tab" id="tab-manage" hidden>
+    <details class="panel" id="sharePanel" open>
+      <summary style="cursor:pointer"><h2 style="display:inline">みんなで共有</h2></summary>
+      <div id="shareBody"></div>
+    </details>
     <p class="hint">ここに登録した候補は、入力欄で文字の一部を打つと表示されます。ライブで使った項目は自動で候補に入ります。</p>
     <div class="panel" id="lineupManage">
       <h2>グループ・体制・メンバー</h2>
@@ -1164,74 +1181,203 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
 
   // ================= 保存先（Firebase / Firestore） =================
   // データの場所: users/{ログインしたユーザーのID}/lives/{ライブID} と users/{ID}/meta/candidates
+  // ----- 共有スペース：みんなで共有する記録と、人ごとの「行った・チェキ・メモ」を分けて保存する -----
+  // 共有：spaces/{スペースID}/lives・meta/candidates・pending・costumeThumbs・costumeFull・notes（公開したメモ・チェキ）・members・invites
+  // 個人：users/{自分のID}/personal/{ライブID}（行った・自分のメモ・チェキ・公開するか）、users/{ID}/lives（チェキ会のみ・オンラインチェキの記録）
+  const PERSONAL_TOP = ['attended', 'memo', 'chekiDetails', 'chekiTweets', 'shareMemo', 'shareCheki', 'personalOnly', 'info'];
+  // メモのうち、TimeTreeの情報と「元ツイート」の行はみんなで共有、それ以外は自分のメモ
+  function splitSharedMemo(memo) {
+    const tt = splitTTMemo(memo);
+    const ls = String(tt ? tt.rest : (memo || '')).split('\n');
+    const isTw = l => /^元ツイート: /.test(l.trim());
+    return { info: [tt ? tt.block : '', ...ls.filter(isTw)].filter(Boolean).join('\n'), mine: ls.filter(l => !isTw(l)).join('\n').trim() };
+  }
+  function splitEntry(e) {
+    const { id, ...rest } = e;
+    const shared = { ...rest };
+    PERSONAL_TOP.forEach(k => delete shared[k]);
+    const m = splitSharedMemo(e.memo);
+    shared.info = m.info;
+    if (Array.isArray(e.parts)) shared.parts = e.parts.map(({ chekiDetails, chekiTweets, ...q }) => q);
+    const personal = {
+      attended: e.attended !== false, memo: m.mine, shareMemo: !!e.shareMemo, shareCheki: !!e.shareCheki, updatedAt: Date.now(),
+      cheki: partsOf(e).map(x => ({ chekiDetails: x.chekiDetails || [], chekiTweets: x.chekiTweets || [] })),
+    };
+    return { shared: JSON.parse(JSON.stringify(shared)), personal: JSON.parse(JSON.stringify(personal)) };
+  }
+  function mergePersonal(sh, pe) {
+    const parts = partsOf(sh).map((x, i) => {
+      const c = (pe && pe.cheki && pe.cheki[i]) || {};
+      return { ...x, chekiDetails: c.chekiDetails || [], chekiTweets: c.chekiTweets || [] };
+    });
+    const memo = [sh.info || '', (pe && pe.memo) || ''].filter(Boolean).join('\n');
+    return withParts({ ...sh, attended: pe ? pe.attended !== false : false, memo, shareMemo: !!(pe && pe.shareMemo), shareCheki: !!(pe && pe.shareCheki) }, parts);
+  }
+  const sharedSig = x => { const { updatedAt, updatedBy, updatedByName, ...r } = x || {}; return JSON.stringify(r, Object.keys(r).sort()); };
+
   const Store = {
-    mode: 'connecting', uid: null, unsubs: [], candChain: Promise.resolve(), loaded: { lives: false, cand: false },
+    mode: 'connecting', uid: null, userName: '', unsubs: [], dataUnsubs: [], candChain: Promise.resolve(), loaded: { lives: false, cand: false },
+    space: null, members: [], sharedRaw: [], personalRaw: [], personalMap: new Map(), notes: [], profileSpace: null, deniedAt: 0,
+    isOwner() { return !!(this.space && this.space.owner === this.uid); },
+    base() { return this.space ? ['spaces', this.space.id] : ['users', this.uid]; },
+    // このライブの共有の内容（セトリなど）を変えてよいか：作った本人か管理者
+    canEdit(d) {
+      if (!this.space || !d || d.personalOnly || kindOf(d) !== 'live') return true;
+      const raw = this.sharedRaw.find(x => x.id === d.id);
+      return !raw || !raw.createdBy || raw.createdBy === this.uid || this.isOwner();
+    },
     init() {
       onAuthStateChanged(auth, user => {
-        this.unsubs.forEach(u => u()); this.unsubs = [];
+        this.unsubs.forEach(u => u()); this.unsubs = []; this.stopData();
         liveData = []; deletedLiveData = []; cand = emptyCandidates(); costumeImgs = []; pendingData = [];
+        this.space = null; this.profileSpace = null;
         showAuth(user);
         if (!user) { this.uid = null; this.mode = 'signedout'; setSync(); renderAll(); return; }
-        this.uid = user.uid; this.mode = 'cloud'; this.loaded = { lives: false, cand: false }; setSync();
-        this.unsubs.push(onSnapshot(collection(fs, 'users', user.uid, 'lives'), { includeMetadataChanges: true }, snap => {
-          const all = snap.docs.map(d => ({ ...d.data(), id: d.id }));
-          liveData = all.filter(x => !x.deleted);
-          if (!snap.metadata.fromCache) this.loaded.lives = true;
-          deletedLiveData = all.filter(x => x.deleted).sort((a, b) => (b.deletedAt || 0) - (a.deletedAt || 0));
-          setSync(snap.metadata.fromCache ? 'offline' : 'cloud');
-          renderAll();
-        }, writeError));
-        // 衣装の写真（小さいサムネイルだけ購読。大きい写真は開いたときに読む）
-        this.unsubs.push(onSnapshot(collection(fs, 'users', user.uid, 'costumeThumbs'), snap => {
-          costumeImgs = snap.docs.map(d => ({ ...d.data(), id: d.id })).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
-          renderAll();
-        }, writeError));
-        // 確認待ち（自動で見つけたセトリ）
-        this.unsubs.push(onSnapshot(collection(fs, 'users', user.uid, 'pending'), snap => {
-          pendingData = snap.docs.map(d => ({ ...d.data(), id: d.id }));
-          renderAll();
-        }, writeError));
-        this.unsubs.push(onSnapshot(doc(fs, 'users', user.uid, 'meta', 'candidates'), { includeMetadataChanges: true }, s => {
-          cand = candFromJSON(s.exists() ? s.data() : null);
-          if (!s.metadata || !s.metadata.fromCache) this.loaded.cand = true;
-          renderAll();
-        }, writeError));
+        this.uid = user.uid; this.userName = user.displayName || user.email || ''; this.mode = 'cloud'; setSync();
+        // 自分のプロフィール（参加している共有スペース）が変わったら、読み込み先を切り替える
+        this.unsubs.push(onSnapshot(doc(fs, 'users', user.uid, 'meta', 'profile'), snap => {
+          const sid = snap.exists() ? (snap.data().space || '') : '';
+          if (sid === this.profileSpace) return;
+          this.profileSpace = sid;
+          this.startData(sid);
+        }, () => { if (this.profileSpace == null) { this.profileSpace = ''; this.startData(''); } }));
       });
     },
-    // ライブ1件を書き込む（画面にはすぐ反映。オフラインでも端末に保存され、つながったら同期）
-    putLive(entry) {
-      const { id, ...body } = entry;
-      [liveData, deletedLiveData].forEach(arr => { const i = arr.findIndex(x => x.id === id); if (i >= 0) arr.splice(i, 1); });
-      (entry.deleted ? deletedLiveData : liveData).push(entry);
+    stopData() { this.dataUnsubs.forEach(u => u()); this.dataUnsubs = []; },
+    async startData(sid) {
+      this.stopData();
+      liveData = []; deletedLiveData = []; cand = emptyCandidates(); costumeImgs = []; pendingData = [];
+      this.sharedRaw = []; this.personalRaw = []; this.personalMap = new Map(); this.notes = []; this.members = []; this.space = null;
+      this.loaded = { lives: false, cand: false };
+      if (sid) {
+        try {
+          const sp = await getDoc(doc(fs, 'spaces', sid));
+          if (sp.exists()) { const d = sp.data(); this.space = { id: sid, owner: d.owner, ownerName: d.ownerName || '', name: d.name || '' }; }
+        } catch (e) { toast('共有スペースを開けませんでした（参加が取り消されたか、Firestoreのルールが未設定です）。自分だけの記録を表示します。', 'error'); }
+      }
+      const B = this.base(), U = ['users', this.uid];
+      const sub = (ref, meta, cb) => this.dataUnsubs.push(meta ? onSnapshot(ref, { includeMetadataChanges: true }, cb, writeError) : onSnapshot(ref, cb, writeError));
+      sub(collection(fs, ...U, 'lives'), true, snap => {
+        this.personalRaw = snap.docs.map(d => ({ ...d.data(), id: d.id }));
+        if (!this.space && !snap.metadata.fromCache) this.loaded.lives = true;
+        setSync(snap.metadata.fromCache ? 'offline' : 'cloud');
+        this.rebuild();
+      });
+      if (this.space) {
+        sub(collection(fs, ...B, 'lives'), true, snap => {
+          this.sharedRaw = snap.docs.map(d => ({ ...d.data(), id: d.id }));
+          if (!snap.metadata.fromCache) this.loaded.lives = true;
+          setSync(snap.metadata.fromCache ? 'offline' : 'cloud');
+          this.rebuild();
+        });
+        sub(collection(fs, ...U, 'personal'), false, snap => { this.personalMap = new Map(snap.docs.map(d => [d.id, d.data()])); this.rebuild(); });
+        sub(collection(fs, ...B, 'notes'), false, snap => { this.notes = snap.docs.map(d => ({ ...d.data(), id: d.id })); renderAll(); });
+        sub(collection(fs, ...B, 'members'), false, snap => { this.members = snap.docs.map(d => ({ ...d.data(), uid: d.id })); renderAll(); });
+      }
+      // 衣装の写真（小さいサムネイルだけ購読。大きい写真は開いたときに読む）
+      sub(collection(fs, ...B, 'costumeThumbs'), false, snap => {
+        costumeImgs = snap.docs.map(d => ({ ...d.data(), id: d.id })).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+        renderAll();
+      });
+      // 確認待ち（自動で見つけたセトリ）
+      sub(collection(fs, ...B, 'pending'), false, snap => { pendingData = snap.docs.map(d => ({ ...d.data(), id: d.id })); renderAll(); });
+      sub(doc(fs, ...B, 'meta', 'candidates'), true, s => {
+        cand = candFromJSON(s.exists() ? s.data() : null);
+        if (!s.metadata || !s.metadata.fromCache) this.loaded.cand = true;
+        renderAll();
+      });
       renderAll();
-      setDoc(doc(fs, 'users', this.uid, 'lives', id), JSON.parse(JSON.stringify(body))).catch(writeError);
+    },
+    // 共有の記録＋自分の「行った・メモ・チェキ」を重ねて、画面で使う liveData を作る
+    rebuild() {
+      let all;
+      if (!this.space) all = this.personalRaw;
+      else {
+        const own = this.personalRaw.filter(x => !x.migrated).map(x => (kindOf(x) === 'live' ? { ...x, personalOnly: true } : x));
+        all = [...this.sharedRaw.map(x => mergePersonal(x, this.personalMap.get(x.id))), ...own];
+      }
+      liveData = all.filter(x => !x.deleted);
+      deletedLiveData = all.filter(x => x.deleted).sort((a, b) => (b.deletedAt || 0) - (a.deletedAt || 0));
+      renderAll();
+    },
+    denied(d) {
+      if (Date.now() - this.deniedAt > 3000) toast(`「${(d && d.liveName) || 'このライブ'}」は${(d && d.createdByName) || 'ほかの人'}さんが作った記録なので、セトリなどの共有の内容は変更できません（行った・チェキ・メモは保存しました）`, 'error');
+      this.deniedAt = Date.now();
+    },
+    // ライブ1件を書き込む（画面にはすぐ反映。オフラインでも端末に保存され、つながったら同期）。共有の内容を変えられなかったときは false
+    putLive(entry) {
+      const { id } = entry;
+      const prev = [...liveData, ...deletedLiveData].find(x => x.id === id);
+      const toShared = this.space && kindOf(entry) === 'live' && !(prev && prev.personalOnly);
+      if (!toShared) {
+        const { id: _i, personalOnly, ...body } = entry;
+        const i = this.personalRaw.findIndex(x => x.id === id);
+        if (i >= 0) this.personalRaw[i] = { ...entry }; else this.personalRaw.push({ ...entry });
+        if (!this.space) { [liveData, deletedLiveData].forEach(arr => { const k = arr.findIndex(x => x.id === id); if (k >= 0) arr.splice(k, 1); }); (entry.deleted ? deletedLiveData : liveData).push(entry); renderAll(); }
+        else this.rebuild();
+        setDoc(doc(fs, 'users', this.uid, 'lives', id), JSON.parse(JSON.stringify(body))).catch(writeError);
+        return true;
+      }
+      const raw = this.sharedRaw.find(x => x.id === id);
+      const { shared, personal } = splitEntry(entry);
+      shared.createdBy = raw ? (raw.createdBy || this.uid) : this.uid;
+      shared.createdByName = raw ? (raw.createdByName || '') : this.userName;
+      const may = !raw || !raw.createdBy || raw.createdBy === this.uid || this.isOwner();
+      const changed = !raw || sharedSig({ ...raw, id: undefined }) !== sharedSig(shared);
+      if (changed && may) {
+        shared.updatedBy = this.uid; shared.updatedByName = this.userName;
+        const i = this.sharedRaw.findIndex(x => x.id === id);
+        if (i >= 0) this.sharedRaw[i] = { ...shared, id }; else this.sharedRaw.push({ ...shared, id });
+        setDoc(doc(fs, 'spaces', this.space.id, 'lives', id), shared).catch(writeError);
+      }
+      this.personalMap.set(id, personal);
+      setDoc(doc(fs, 'users', this.uid, 'personal', id), personal).catch(writeError);
+      // メモ・チェキを「みんなに公開」したときだけ、共有のノートに写す
+      const noteRef = doc(fs, 'spaces', this.space.id, 'notes', `${id}__${this.uid}`);
+      const hasMemo = personal.shareMemo && personal.memo, hasCheki = personal.shareCheki && personal.cheki.some(c => c.chekiDetails.length || c.chekiTweets.length);
+      if (hasMemo || hasCheki) setDoc(noteRef, { uid: this.uid, name: this.userName, liveId: id, memo: hasMemo ? personal.memo : '', cheki: hasCheki ? personal.cheki : [], updatedAt: Date.now() }).catch(writeError);
+      else if (this.notes.some(n => n.id === `${id}__${this.uid}`)) deleteDoc(noteRef).catch(writeError);
+      this.rebuild();
+      if (changed && !may) { this.denied(raw); return false; }
+      return true;
     },
     purgeLive(id) {
+      const raw = this.space && this.sharedRaw.find(x => x.id === id);
+      if (raw) {
+        if (!(raw.createdBy === this.uid || this.isOwner())) { this.denied(raw); return false; }
+        this.sharedRaw = this.sharedRaw.filter(x => x.id !== id); this.rebuild();
+        deleteDoc(doc(fs, 'spaces', this.space.id, 'lives', id)).catch(writeError);
+        deleteDoc(doc(fs, 'users', this.uid, 'personal', id)).catch(() => {});
+        return true;
+      }
+      this.personalRaw = this.personalRaw.filter(x => x.id !== id);
       liveData = liveData.filter(x => x.id !== id);
       deletedLiveData = deletedLiveData.filter(x => x.id !== id);
       renderAll();
       deleteDoc(doc(fs, 'users', this.uid, 'lives', id)).catch(writeError);
+      return true;
     },
     // 衣装の写真: サムネイル（一覧用）と大きい写真を別々のドキュメントに保存
     async addCostumeImage(group, costume, thumb, full) {
-      const id = genId();
-      const meta = { group, costume, thumb, createdAt: Date.now() };
+      const id = genId(), B = this.base();
+      const meta = { group, costume, thumb, createdAt: Date.now(), createdBy: this.uid };
       costumeImgs.push({ ...meta, id }); renderAll();
-      await setDoc(doc(fs, 'users', this.uid, 'costumeFull', id), { data: full });
-      await setDoc(doc(fs, 'users', this.uid, 'costumeThumbs', id), meta);
+      await setDoc(doc(fs, ...B, 'costumeFull', id), { data: full, createdBy: this.uid });
+      await setDoc(doc(fs, ...B, 'costumeThumbs', id), meta);
     },
     async deleteCostumeImage(id) {
+      const B = this.base();
       costumeImgs = costumeImgs.filter(x => x.id !== id); renderAll();
-      await deleteDoc(doc(fs, 'users', this.uid, 'costumeThumbs', id));
-      await deleteDoc(doc(fs, 'users', this.uid, 'costumeFull', id));
+      await deleteDoc(doc(fs, ...B, 'costumeThumbs', id)).catch(writeError);
+      await deleteDoc(doc(fs, ...B, 'costumeFull', id)).catch(writeError);
     },
     moveCostumeImage(id, group, costume) {
       const x = costumeImgs.find(i => i.id === id);
       if (x) { x.group = group; x.costume = costume; }
-      setDoc(doc(fs, 'users', this.uid, 'costumeThumbs', id), { group, costume }, { merge: true }).catch(writeError);
+      setDoc(doc(fs, ...this.base(), 'costumeThumbs', id), { group, costume }, { merge: true }).catch(writeError);
     },
     async getFullImage(id) {
-      const s = await getDoc(doc(fs, 'users', this.uid, 'costumeFull', id));
+      const s = await getDoc(doc(fs, ...this.base(), 'costumeFull', id));
       return s.exists() ? s.data().data : '';
     },
     putPending(p) {
@@ -1239,22 +1385,72 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       const i = pendingData.findIndex(x => x.id === id);
       if (i >= 0) pendingData[i] = p; else pendingData.push(p);
       renderAll();
-      return setDoc(doc(fs, 'users', this.uid, 'pending', id), JSON.parse(JSON.stringify(body))).catch(writeError);
+      return setDoc(doc(fs, ...this.base(), 'pending', id), JSON.parse(JSON.stringify(body))).catch(writeError);
     },
     deletePending(id) {
       pendingData = pendingData.filter(x => x.id !== id);
       renderAll();
-      return deleteDoc(doc(fs, 'users', this.uid, 'pending', id)).catch(writeError);
+      return deleteDoc(doc(fs, ...this.base(), 'pending', id)).catch(writeError);
     },
     saveCandidates() {
       renderAll();
-      setDoc(doc(fs, 'users', this.uid, 'meta', 'candidates'), candToJSON(cand)).catch(writeError);
+      setDoc(doc(fs, ...this.base(), 'meta', 'candidates'), candToJSON(cand)).catch(writeError);
       return Promise.resolve();
+    },
+    // ----- 共有スペースを作る（今の自分の記録を共有に移す）-----
+    async createSpace(name, progress) {
+      if (this.space) throw new Error('すでに共有スペースに参加しています');
+      const sid = genId(), uid = this.uid;
+      await setDoc(doc(fs, 'spaces', sid), { owner: uid, ownerName: this.userName, name: name || 'セトリ記録帳', createdAt: Date.now() });
+      await setDoc(doc(fs, 'spaces', sid, 'meta', 'candidates'), candToJSON(cand));
+      const lives = this.personalRaw.filter(x => kindOf(x) === 'live' && !x.migrated && !x.deleted);
+      let n = 0;
+      for (let i = 0; i < lives.length; i += 20) {
+        await Promise.all(lives.slice(i, i + 20).map(async x => {
+          const { shared, personal } = splitEntry(x);
+          shared.createdBy = uid; shared.createdByName = this.userName;
+          await setDoc(doc(fs, 'spaces', sid, 'lives', x.id), shared);
+          await setDoc(doc(fs, 'users', uid, 'personal', x.id), personal);
+          await setDoc(doc(fs, 'users', uid, 'lives', x.id), { migrated: true }, { merge: true });
+        }));
+        n = Math.min(i + 20, lives.length); progress && progress(`ライブ ${n}/${lives.length}件`);
+      }
+      for (const im of costumeImgs) {
+        const full = await this.getFullImage(im.id).catch(() => '');
+        const { id, ...meta } = im;
+        await setDoc(doc(fs, 'spaces', sid, 'costumeFull', id), { data: full, createdBy: uid });
+        await setDoc(doc(fs, 'spaces', sid, 'costumeThumbs', id), { ...meta, createdBy: uid });
+      }
+      progress && progress(`衣装の写真 ${costumeImgs.length}枚`);
+      for (const pd of pendingData) { const { id, ...body } = pd; await setDoc(doc(fs, 'spaces', sid, 'pending', id), JSON.parse(JSON.stringify(body))); }
+      progress && progress(`確認待ち ${pendingData.length}件`);
+      await setDoc(doc(fs, 'users', uid, 'meta', 'profile'), { space: sid }, { merge: true });
+      return sid;
+    },
+    async createInvite() {
+      if (!this.isOwner()) throw new Error('招待できるのは管理者だけです');
+      const abc = 'abcdefghijkmnpqrstuvwxyz23456789'; const r = crypto.getRandomValues(new Uint8Array(14));
+      const code = [...r].map(x => abc[x % abc.length]).join('');
+      await setDoc(doc(fs, 'spaces', this.space.id, 'invites', code), { createdBy: this.uid, createdAt: Date.now() });
+      return `${location.origin}${location.pathname}?join=${this.space.id}.${code}`;
+    },
+    async join(sid, code) {
+      await setDoc(doc(fs, 'spaces', sid, 'members', this.uid), { code, name: this.userName, joinedAt: Date.now() });
+      await setDoc(doc(fs, 'users', this.uid, 'meta', 'profile'), { space: sid }, { merge: true });
+    },
+    async leave() {
+      if (!this.space) return;
+      if (!this.isOwner()) await deleteDoc(doc(fs, 'spaces', this.space.id, 'members', this.uid)).catch(() => {});
+      await setDoc(doc(fs, 'users', this.uid, 'meta', 'profile'), { space: '' }, { merge: true });
+    },
+    async removeMember(uid) {
+      if (!this.isOwner()) return;
+      await deleteDoc(doc(fs, 'spaces', this.space.id, 'members', uid));
     },
   };
   function writeError(e) {
     const c = (e && e.code) || '';
-    const msg = c.includes('permission-denied') ? '保存できませんでした。Firestoreのセキュリティルールが設定されているか確認してください。'
+    const msg = c.includes('permission-denied') ? (Store.space ? '保存できませんでした。この記録を変更できるのは、作った人と管理者だけです（またはFirestoreのルールが未設定です）。' : '保存できませんでした。Firestoreのセキュリティルールが設定されているか確認してください。')
       : c.includes('resource-exhausted') ? 'Firebaseの無料枠の上限に達しました。しばらくしてからお試しください。'
       : '保存できませんでした。通信状態を確認して、もう一度お試しください。';
     console.error(e);
@@ -1760,6 +1956,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       venue: kind === 'online' ? '' : F.venue.value.trim(), group: F.group.value.trim(),
       members: live ? (currentLineup && lineupMap.get(currentLineup) ? [...lineupMap.get(currentLineup).members] : [...currentMembers]) : [], lineup: live ? (currentLineup || '') : '',
       memo: [formTT ? formTT.block : '', F.memo.value.trim()].filter(Boolean).join('\n'),
+      shareMemo: $('shareMemo').checked, shareCheki: $('shareCheki').checked,
       createdAt: old?.createdAt || Date.now(), updatedAt: Date.now(),
     }, parts.length ? parts : [emptyPartSafe()]);
     if (formTT && formTT.id) { entry.timetreeId = formTT.id; if (formTT.cal) entry.timetreeCal = formTT.cal; }
@@ -1782,7 +1979,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       if (add.length) { cand.setoriTags[entry.group] = [...cur, ...add]; Store.saveCandidates(); learned += `。#${add.join('、#')} をセトリ用ハッシュタグとして覚えました`; }
     }
     resetForm();
-    Store.putLive(entry); toast((wasEdit ? '更新しました' : '保存しました') + learned);
+    if (Store.putLive(entry)) toast((wasEdit ? '更新しました' : '保存しました') + learned);
     if (donePending) { if (donePendingData) learnFromConfirm(donePendingData, entry); Store.deletePending(donePending); showTab('pending'); }
   });
   $('cancelEditButton').addEventListener('click', () => { resetForm(); toast('編集をやめました'); });
@@ -1824,6 +2021,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     currentMembers = [...(d.members || [])];
     formParts = clone(partsOf(d)); loadPartToForm(0);
     $('liveAttended').checked = attended(d);
+    $('shareMemo').checked = !!d.shareMemo; $('shareCheki').checked = !!d.shareCheki;
     setKind(kindOf(d));
     currentLineup = liveLineup.get(d.id) || ''; lineupManual = true;
     renderCheki(); refreshLineupSelect(false);
@@ -1873,7 +2071,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         <span class="sub">${scope === 'all' ? (attended(d) ? '<span class="tag att">行った</span>' : '<span class="tag noatt">行っていない</span>') : ''}${isLive(d) && !hasSetlist(d) ? '<span class="tag nosl">セトリ未記入</span>' : ''}${d.liveType ? `<span class="tag">${esc(d.liveType)}</span>` : ''}<span class="tag parts">${ps.length}ステージ</span><b>${esc(d.group || '—')}</b> ／ ${esc(d.venue || '会場未記録')}</span>
         ${memberLine(d)}
         ${ps.map((p, i) => `<div class="part-block"><span class="plabel">${esc(partName(p, i))}${p.costume ? `<span class="note" style="font-weight:400;color:var(--muted)"> ／ 衣装: ${esc(p.costume)}</span>` : ''}</span>${partHTML(d, p, deleted, false)}${deleted ? '' : `<div><button type="button" class="btn sm" data-act="cheki-part" data-id="${esc(d.id)}" data-part="${i}">＋このステージのチェキを追加</button></div>`}</div>`).join('')}
-        ${deleted ? '' : memoHTML(d)}
+        ${deleted ? '' : memoHTML(d) + spaceNotesHTML(d)}
       </div>
       <div class="btns">${btns}</div>
     </article>`;
@@ -1889,7 +2087,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         <span class="name">${esc(d.liveName || KIND_LABEL[k])}</span>
         <span class="sub"><span class="tag kind-${k}">${KIND_LABEL[k]}</span><b>${esc(d.group || '—')}</b>${k === 'cheki' && d.venue ? ` ／ ${esc(d.venue)}` : ''}${d.costume ? ` ／ 衣装: ${esc(d.costume)}` : ''} ／ チェキ ${chekiSum(d)}枚</span>
         ${partHTML(d, partsOf(d)[0], deleted, false).replace(/<details><summary>セットリスト[\s\S]*?<\/details>/, '')}
-        ${deleted ? '' : memoHTML(d)}
+        ${deleted ? '' : memoHTML(d) + spaceNotesHTML(d)}
       </div>
       <div class="btns">${btns}</div>
     </article>`;
@@ -1909,7 +2107,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         ${cheki ? `<span class="sub">チェキ: ${cheki}</span>` : ''}
         ${!deleted && d.chekiTweets && d.chekiTweets.length ? `<details class="tweets"><summary>チェキツイート（${d.chekiTweets.length}件）</summary><div class="tweet-embeds">${d.chekiTweets.map(t => `<a href="${esc(t.url)}" target="_blank" rel="noopener" data-tweet="${esc(tweetId(t.url))}">${esc(t.text ? (t.text.length > 60 ? t.text.slice(0, 60) + '…' : t.text) : t.url)}</a>`).join('')}</div></details>` : ''}
         ${deleted ? '' : `<details><summary>セットリスト（${songs.length}曲）</summary><ol>${songs.map(s => `<li>${esc(s)}</li>`).join('')}</ol></details>`}
-        ${deleted ? '' : memoHTML(d)}
+        ${deleted ? '' : memoHTML(d) + spaceNotesHTML(d)}
       </div>
       <div class="btns">${btns}</div>
     </article>`;
@@ -2154,6 +2352,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       }
       else if (b.dataset.act === 'copy') copyText(JSON.stringify(stripMeta(d), null, 2), 'このライブをコピーしました');
       else if (b.dataset.act === 'delete') {
+        if (!Store.canEdit(d)) return Store.denied(d);
         if (!await confirmBox('このライブを削除しますか？「最近削除したライブ」から復元できます。')) return;
         if (editingId === id) resetForm();
         Store.putLive({ ...d, deleted: true, deletedAt: Date.now() }); toast('削除しました');
@@ -3905,6 +4104,12 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.0', date: '2026/12/11', items: [
+      'みんなで共有：共有スペースを作ると、グループ全体の記録（ライブ・セトリ・衣装・候補・確認待ち）を招待した人と一緒に読み書きできる',
+      '「行った」の印は人ごとに分かれる。チェキとメモは1件ずつ「みんなに公開」を選べる',
+      '共有の記録のセトリなどを変更・削除できるのは、作った本人と管理者だけ',
+      '候補の管理に「みんなで共有」：共有スペースの作成・招待リンク・参加している人の管理',
+    ] },
     { v: '4.2', date: '2026/12/11', items: [
       '確認待ちを「フォームで確認・修正」で開くと、記録画面に元のツイートの文章とTimeTreeの予定を表示（TimeTreeの名前をボタンでライブ名にできる）',
       'ライブ名は、ツイートの文の切れ端（「開催🎸」など）よりTimeTreeの予定名を優先して選ぶ',
@@ -4669,6 +4874,81 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   });
   $('autoStop').addEventListener('click', () => { autoStop = true; $('autoStop').hidden = true; });
 
+
+  // ================= みんなで共有（共有スペース・招待・参加） =================
+  function spaceNotesHTML(d) {
+    if (!Store.space || d.personalOnly || kindOf(d) !== 'live') return '';
+    const others = Store.notes.filter(n => n.liveId === d.id && n.uid !== Store.uid);
+    const by = d.createdByName && d.createdBy !== Store.uid ? `<div class="creator">作成: ${esc(d.createdByName)}さん${Store.canEdit(d) ? '' : '（セトリなどは作った人と管理者だけが変更できます）'}</div>` : '';
+    if (!others.length) return by;
+    const cheki = n => (n.cheki || []).flatMap(c => c.chekiDetails || []).map(c => `${esc(c.name)}×${c.count}`).join('、');
+    return by + `<details class="notes-box"><summary>みんなのメモ・チェキ（${others.length}人）</summary>${others.map(n => `<div class="note"><b>${esc(n.name || '参加者')}</b>${n.memo ? '\n' + linkify(n.memo) : ''}${cheki(n) ? `\nチェキ: ${cheki(n)}` : ''}</div>`).join('')}</details>`;
+  }
+  let lastInvite = '';
+  const inviteHTML = () => lastInvite ? `<input class="field invite-url" readonly value="${esc(lastInvite)}"><button type="button" class="btn sm" id="inviteCopy" style="margin-top:6px">コピー</button>` : '';
+  function renderShare() {
+    const box = $('shareBody'), badge = $('spaceBadge');
+    $('shareOpts').hidden = !Store.space;
+    if (!Store.uid) { box.innerHTML = ''; badge.hidden = true; return; }
+    if (!Store.space) {
+      badge.hidden = true;
+      box.innerHTML = `<p class="hint">いまは<b>自分だけの記録</b>です。共有スペースを作ると、グループ全体の記録（ライブ・セトリ・衣装・候補・確認待ち）を招待した人と一緒に読み書きできます。「行った」の印は人ごとに分かれ、チェキとメモは公開するかを1件ずつ選べます。</p>
+        <p class="hint">作ると、今のあなたのライブ${Store.personalRaw.filter(x => kindOf(x) === 'live' && !x.deleted).length}件を共有スペースに移します（元のデータは消さずに残すので、共有をやめると元に戻せます）。先にFirebaseで共有用のルールを公開しておいてください。</p>
+        <div class="row" style="flex-wrap:wrap;align-items:flex-end"><div class="grow"><label class="lbl" for="spaceName">共有スペースの名前</label><input id="spaceName" class="field" value="セトリ記録帳"></div>
+        <button type="button" id="spaceCreate" class="btn primary">共有スペースを作る</button></div>
+        <p id="spaceProgress" class="hint"></p>`;
+      return;
+    }
+    const owner = Store.isOwner();
+    badge.hidden = false; badge.textContent = `共有: ${Store.space.name || '共有スペース'}`;
+    const ownerRow = `<div class="member-row"><span><b>${esc(Store.space.ownerName || '管理者')}</b> <span class="hint">管理者${owner ? '（あなた）' : ''}</span></span></div>`;
+    const rows = Store.members.sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0)).map(m => `<div class="member-row"><span>${esc(m.name || '参加者')}${m.uid === Store.uid ? ' <span class="hint">（あなた）</span>' : ''}</span>${owner && m.uid !== Store.uid ? `<button type="button" class="btn sm danger" data-rmmember="${esc(m.uid)}" data-name="${esc(m.name || '')}">参加を取り消す</button>` : ''}</div>`).join('');
+    box.innerHTML = `<p class="hint">共有スペース「${esc(Store.space.name)}」に${owner ? '管理者として' : ''}参加しています。グループ全体の記録はみんなで共有し、「行った」の印と、公開しないチェキ・メモはあなただけのものです。記録のセトリなどを変えられるのは、作った人と管理者だけです。</p>
+      <h3>参加している人</h3>${ownerRow}${rows || '<p class="hint">まだ誰も参加していません</p>'}
+      ${owner ? `<h3>招待する</h3><p class="hint">招待リンクを作って、参加してほしい人に送ってください。相手がログインしてリンクを開くと参加できます。リンクは何人でも使えるので、知らない人には渡さないでください。</p>
+        <button type="button" id="inviteCreate" class="btn">招待リンクを作る</button><div id="inviteOut" style="margin-top:8px">${inviteHTML()}</div>` : ''}
+      <div class="actions"><button type="button" id="spaceLeave" class="btn">${owner ? '共有スペースから離れる（自分だけの記録に戻す）' : '共有スペースから抜ける'}</button></div>`;
+  }
+  $('shareBody').addEventListener('click', async e => {
+    const t = e.target.closest('button');
+    if (!t) return;
+    try {
+      if (t.id === 'spaceCreate') {
+        if (!await confirmBox('共有スペースを作って、今の記録を移しますか？\\n（Firebaseで共有用のルールを公開してから押してください）')) return;
+        t.disabled = true;
+        await Store.createSpace($('spaceName').value.trim(), m => { $('spaceProgress').textContent = '移しています… ' + m; });
+        toast('共有スペースを作りました。「招待リンクを作る」で仲間を招待できます');
+      } else if (t.id === 'inviteCreate') {
+        lastInvite = await Store.createInvite();
+        $('inviteOut').innerHTML = inviteHTML();
+      } else if (t.id === 'inviteCopy') {
+        const inp = $('inviteOut').querySelector('input'); inp.select();
+        try { await navigator.clipboard.writeText(inp.value); toast('招待リンクをコピーしました'); } catch (err) { toast('リンクを長押しまたは選択してコピーしてください'); }
+      } else if (t.id === 'spaceLeave') {
+        if (!await confirmBox(Store.isOwner() ? '共有スペースから離れて、自分だけの記録（共有する前のデータ）に戻しますか？共有スペースと仲間の記録はそのまま残り、あとで戻れます。' : '共有スペースから抜けますか？もう一度参加するには、招待リンクが必要です。')) return;
+        await Store.leave(); toast('自分だけの記録に戻しました');
+      } else if (t.dataset.rmmember) {
+        if (!await confirmBox(`${t.dataset.name || 'この人'}さんの参加を取り消しますか？`)) return;
+        await Store.removeMember(t.dataset.rmmember); toast('参加を取り消しました');
+      }
+    } catch (err) { console.error(err); toast('できませんでした: ' + (err.code || err.message || err), 'error'); t.disabled = false; }
+  });
+  // 招待リンク（?join=スペースID.コード）を開いたとき
+  let joinAsked = false;
+  async function checkJoinLink() {
+    const q = new URLSearchParams(location.search).get('join');
+    if (!q || joinAsked || !Store.uid || Store.profileSpace == null) return;
+    joinAsked = true;
+    const [sid, code] = q.split('.');
+    const clean = () => history.replaceState(null, '', location.pathname);
+    if (!sid || !code) { clean(); return toast('招待リンクの形が正しくありません', 'error'); }
+    if (Store.space && Store.space.id === sid) { clean(); return toast('すでにこの共有スペースに参加しています'); }
+    if (!await confirmBox(`招待された共有スペースに参加しますか？${Store.space ? '\\n（今参加している共有スペースからは抜けます）' : ''}\\n参加すると、グループ全体の記録をみんなと一緒に読み書きできます。`)) { clean(); return; }
+    try { if (Store.space) await Store.leave(); await Store.join(sid, code); toast('共有スペースに参加しました'); }
+    catch (err) { console.error(err); toast('参加できませんでした。招待リンクが古いか、取り消された可能性があります。', 'error'); }
+    clean();
+  }
+
   // ================= 描画まとめ =================
   function renderAll() {
     rebuildView();
@@ -4685,6 +4965,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     renderPending();
     renderAutoGroups();
     renderAutoWordsInfo();
+    renderShare();
+    checkJoinLink();
     updateXSearchBtn();
   }
 

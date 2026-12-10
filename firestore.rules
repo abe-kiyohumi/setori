@@ -1,0 +1,79 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===== 自分だけのデータ（users/自分のID/以下）=====
+    // 「行った」の印・自分のメモとチェキ・チェキ会のみの記録・共有する前のデータ など
+    match /users/{uid}/{document=**} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+
+    // ===== みんなで共有するデータ（spaces/共有スペースのID/以下）=====
+    match /spaces/{sid} {
+      function signedIn() { return request.auth != null; }
+      function spaceDoc() { return get(/databases/$(database)/documents/spaces/$(sid)).data; }
+      function isOwner() { return signedIn() && spaceDoc().owner == request.auth.uid; }
+      function isMember() {
+        return signedIn() && (isOwner() || exists(/databases/$(database)/documents/spaces/$(sid)/members/$(request.auth.uid)));
+      }
+
+      // 共有スペースそのもの：作るのは本人（管理者になる）。中身を見られるのは参加者だけ
+      allow get: if isMember();
+      allow create: if signedIn() && request.resource.data.owner == request.auth.uid;
+      allow update: if isOwner() && request.resource.data.owner == resource.data.owner;
+      allow delete: if false;
+
+      // 招待コード：作る・消すのは管理者だけ。コードを知っている人だけが確かめられる（一覧は管理者だけ）
+      match /invites/{code} {
+        allow get: if signedIn();
+        allow list, create, delete: if isOwner();
+        allow update: if false;
+      }
+
+      // 参加者：正しい招待コードを持っている本人だけが自分を追加できる。取り消しは管理者か本人
+      match /members/{uid} {
+        allow read: if isMember();
+        allow create: if signedIn() && request.auth.uid == uid
+          && exists(/databases/$(database)/documents/spaces/$(sid)/invites/$(request.resource.data.code));
+        allow update: if signedIn() && request.auth.uid == uid && request.resource.data.code == resource.data.code;
+        allow delete: if isOwner() || (signedIn() && request.auth.uid == uid);
+      }
+
+      // ライブの記録：参加者はだれでも追加できる。変更・削除は作った本人と管理者だけ
+      match /lives/{id} {
+        allow read: if isMember();
+        allow create: if isMember() && request.resource.data.createdBy == request.auth.uid;
+        allow update: if isMember() && (resource.data.createdBy == request.auth.uid || isOwner())
+          && request.resource.data.createdBy == resource.data.createdBy;
+        allow delete: if isMember() && (resource.data.createdBy == request.auth.uid || isOwner());
+      }
+
+      // みんなに公開したメモ・チェキ：書けるのは本人だけ
+      match /notes/{id} {
+        allow read: if isMember();
+        allow create, update: if isMember() && request.resource.data.uid == request.auth.uid;
+        allow delete: if isMember() && resource.data.uid == request.auth.uid;
+      }
+
+      // 衣装の写真：参加者はだれでも追加できる。変更・削除は載せた本人と管理者だけ
+      match /costumeThumbs/{id} {
+        allow read: if isMember();
+        allow create: if isMember() && request.resource.data.createdBy == request.auth.uid;
+        allow update, delete: if isMember() && (resource.data.createdBy == request.auth.uid || isOwner());
+      }
+      match /costumeFull/{id} {
+        allow read: if isMember();
+        allow create: if isMember() && request.resource.data.createdBy == request.auth.uid;
+        allow update, delete: if isMember() && (resource.data.createdBy == request.auth.uid || isOwner());
+      }
+
+      // 候補の管理・確認待ち：参加者みんなで読み書き
+      match /meta/{d} {
+        allow read, write: if isMember();
+      }
+      match /pending/{id} {
+        allow read, write: if isMember();
+      }
+    }
+  }
+}
