@@ -573,6 +573,7 @@ section.tab:not([hidden]) { animation: uiFadeUp .38s var(--ease); }
 .look-chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 4px 12px; font: inherit; font-size: .86rem; cursor: pointer; transition: background .2s, border-color .2s, box-shadow .2s; max-width: 100%; overflow-wrap: anywhere; text-align: left; }
 .look-chip .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--gc); flex: 0 0 auto; }
 .look-chip.on { border-color: var(--gc, var(--accent)); background: color-mix(in srgb, var(--gc, var(--accent)) 15%, var(--surface)); font-weight: 700; box-shadow: 0 0 0 2px color-mix(in srgb, var(--gc, var(--accent)) 22%, transparent); }
+.look-order { align-self: auto; flex-wrap: nowrap; }
 .look-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
 .look-stats > div { background: var(--surface-2); border-radius: 12px; padding: 8px 12px; min-width: 0; }
 .look-stats span { display: block; font-size: .78rem; color: var(--muted); }
@@ -1000,6 +1001,7 @@ body.look-mode:not(.look-filters-open) #filterPanel h2 { font-size: 1rem; }
     <div class="panel look-head">
       <div class="look-quick"><span class="lbl">グループ</span><div id="lookGroups" class="look-chips"></div></div>
       <div class="look-quick"><span class="lbl">種類</span><div id="lookTypes" class="look-chips"></div></div>
+      <div class="look-quick"><span class="lbl">並び順</span><div class="scopebar look-order" role="group" aria-label="振り返りの並び順（古い順：年の始まりから下へ新しく）"><button type="button" data-look-order="asc" aria-pressed="true">古い順</button><button type="button" data-look-order="desc" aria-pressed="false">新しい順</button></div></div>
       <div id="lookStats" class="look-stats"></div>
       <div class="row" style="align-items:center"><button type="button" id="lookMoreBtn" class="btn sm" aria-expanded="false">くわしい絞り込み（年・体制・会場・曲など）</button><span class="hint">ライブ一覧・ランキングと同じ条件です。色は「候補の管理」→「グループの色」で変えられます。</span></div>
     </div>
@@ -5381,6 +5383,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     return gAuto.get(g) || G_PALETTE[0];
   }
   const WD = '日月火水木金土';
+  let lookOrder = 'asc';   // 振り返りの並び順（asc：古い順＝年の始まりから下へ新しく／desc：新しい順）
+  try { if (localStorage.getItem('setori-look-order') === 'desc') lookOrder = 'desc'; } catch (e) { }
   function lookItem(d) {
     const ps = partsOf(d), songs = ps.flatMap(p => splitSongs(p.setlist));
     const costumes = [...new Set(ps.map(p => p.costume).filter(Boolean))];
@@ -5400,7 +5404,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   }
   function renderLook() {
     const box = $('lookList'); if (!box) return;
-    const list = filtered().sort((a, b) => (sortOrder === 'desc' ? -1 : 1) * ((a.date || '').localeCompare(b.date || '') || (a.createdAt || 0) - (b.createdAt || 0)));
+    const list = filtered().sort((a, b) => (lookOrder === 'desc' ? -1 : 1) * ((a.date || '').localeCompare(b.date || '') || (a.createdAt || 0) - (b.createdAt || 0)));
+    document.querySelectorAll('[data-look-order]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.lookOrder === lookOrder)));
     // すぐ押せるグループ・種類のボタン（上の「絞り込み」と同じ条件を切り替える）
     const groups = sortJa(view.groups);
     $('lookGroups').innerHTML = [['all', 'すべて']].concat(groups.map(g => [g, g])).map(([v, t]) =>
@@ -5435,6 +5440,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     if (g) { const v = g.dataset.lookG; fGroup = fGroup === v ? 'all' : v; fLineup = 'all'; renderAll(); return; }
     const t = e.target.closest('[data-look-t]');
     if (t) { const v = t.dataset.lookT; fType = fType === v ? 'all' : v; renderAll(); return; }
+    const o = e.target.closest('[data-look-order]');
+    if (o) { lookOrder = o.dataset.lookOrder; try { localStorage.setItem('setori-look-order', lookOrder); } catch (err) { } renderLook(); return; }
     const r = e.target.closest('[data-gcolor-reset]');
     if (r) { const c = { ...(cand.groupColors || {}) }; delete c[r.dataset.gcolorReset]; cand.groupColors = c; Store.saveCandidates(); renderAll(); toast(`「${r.dataset.gcolorReset}」を自動の色に戻しました`); }
   });
