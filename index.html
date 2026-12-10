@@ -1293,7 +1293,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       let all;
       if (!this.space) all = this.personalRaw;
       else {
-        const own = this.personalRaw.filter(x => !x.migrated).map(x => (kindOf(x) === 'live' ? { ...x, personalOnly: true } : x));
+        // 共有スペースに入っていない自分のライブは、自分だけの記録として表示したままにする（「移した」印があっても共有に無ければ表示）
+        const sharedIds = new Set(this.sharedRaw.map(x => x.id));
+        const own = this.personalRaw.filter(x => !sharedIds.has(x.id)).map(x => (kindOf(x) === 'live' ? { ...x, personalOnly: true } : x));
         all = [...this.sharedRaw.map(x => mergePersonal(x, this.personalMap.get(x.id))), ...own];
       }
       liveData = all.filter(x => !x.deleted);
@@ -1436,6 +1438,31 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       } finally { renderPaused = false; }
       await setDoc(doc(fs, 'users', uid, 'meta', 'profile'), { space: sid }, { merge: true });
       return sid;
+    },
+    // まだ共有スペースに入っていない自分のライブ（参加する前の記録など）
+    notShared() {
+      if (!this.space) return [];
+      const ids = new Set(this.sharedRaw.map(x => x.id));
+      return this.personalRaw.filter(x => kindOf(x) === 'live' && !x.deleted && !ids.has(x.id));
+    },
+    async addOwnToSpace(progress) {
+      const list = this.notShared(), sid = this.space.id, uid = this.uid;
+      let batch = writeBatch(fs), n = 0;
+      const flush = async () => { if (n) { await batch.commit(); batch = writeBatch(fs); n = 0; } };
+      const put = async (ref, data, opt) => { if (opt) batch.set(ref, data, opt); else batch.set(ref, data); n++; if (n >= 400) await flush(); };
+      renderPaused = true;
+      try {
+        for (const x of list) {
+          const { personalOnly, migrated, ...e } = x;
+          const { shared, personal } = splitEntry(e);
+          shared.createdBy = uid; shared.createdByName = this.userName;
+          await put(doc(fs, 'spaces', sid, 'lives', x.id), shared);
+          await put(doc(fs, 'users', uid, 'personal', x.id), personal);
+          await put(doc(fs, 'users', uid, 'lives', x.id), { migrated: true }, { merge: true });
+        }
+        await flush();
+      } finally { renderPaused = false; renderAll(); }
+      return list.length;
     },
     async createInvite() {
       if (!this.isOwner()) throw new Error('招待できるのは管理者だけです');
@@ -4114,6 +4141,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.0.2', date: '2026/12/11', items: [
+      '共有に入っていない自分のライブは見えたままにし、「共有に追加する」ボタンで追加できるように',
+    ] },
     { v: '5.0.1', date: '2026/12/11', items: [
       '共有スペースを作るときに画面が固まって止まってしまう問題を修正（まとめて書き込み、その間は画面の描き直しを止める）',
     ] },
@@ -4917,6 +4947,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const ownerRow = `<div class="member-row"><span><b>${esc(Store.space.ownerName || '管理者')}</b> <span class="hint">管理者${owner ? '（あなた）' : ''}</span></span></div>`;
     const rows = Store.members.sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0)).map(m => `<div class="member-row"><span>${esc(m.name || '参加者')}${m.uid === Store.uid ? ' <span class="hint">（あなた）</span>' : ''}</span>${owner && m.uid !== Store.uid ? `<button type="button" class="btn sm danger" data-rmmember="${esc(m.uid)}" data-name="${esc(m.name || '')}">参加を取り消す</button>` : ''}</div>`).join('');
     box.innerHTML = `<p class="hint">共有スペース「${esc(Store.space.name)}」に${owner ? '管理者として' : ''}参加しています。グループ全体の記録はみんなで共有し、「行った」の印と、公開しないチェキ・メモはあなただけのものです。記録のセトリなどを変えられるのは、作った人と管理者だけです。</p>
+      ${Store.notShared().length ? `<div class="dupbox"><b>まだ共有に入っていないあなたのライブが${Store.notShared().length}件あります</b>（参加する前に記録したものなど）。今はあなただけに見えています。<div style="margin-top:6px"><button type="button" id="addOwnShared" class="btn sm primary">共有に追加する</button></div></div>` : ''}
       <h3>参加している人</h3>${ownerRow}${rows || '<p class="hint">まだ誰も参加していません</p>'}
       ${owner ? `<h3>招待する</h3><p class="hint">招待リンクを作って、参加してほしい人に送ってください。相手がログインしてリンクを開くと参加できます。リンクは何人でも使えるので、知らない人には渡さないでください。</p>
         <button type="button" id="inviteCreate" class="btn">招待リンクを作る</button><div id="inviteOut" style="margin-top:8px">${inviteHTML()}</div>` : ''}
@@ -4932,6 +4963,12 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         toast('共有スペースを作っています…（1〜2分かかります。画面を閉じないでください）');
         await Store.createSpace($('spaceName').value.trim(), m => { const el = $('spaceProgress'); if (el) el.textContent = '移しています… ' + m; toast('移しています… ' + m); });
         toast('共有スペースを作りました。「招待リンクを作る」で仲間を招待できます');
+      } else if (t.id === 'addOwnShared') {
+        const n = Store.notShared().length;
+        if (!await confirmBox(`まだ共有に入っていないあなたのライブ${n}件を、共有スペースに追加しますか？`)) return;
+        t.disabled = true;
+        const done = await Store.addOwnToSpace();
+        toast(`${done}件のライブを共有に追加しました`);
       } else if (t.id === 'inviteCreate') {
         lastInvite = await Store.createInvite();
         $('inviteOut').innerHTML = inviteHTML();
