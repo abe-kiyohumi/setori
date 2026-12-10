@@ -571,13 +571,15 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
     </div>
     <details id="autoRunBox" class="panel inset">
       <summary style="cursor:pointer"><b>今すぐ自動チェック</b> <span class="hint">（Claudeを使わずにサイトだけで探します）</span></summary>
-      <p class="hint">候補の管理で登録したグループのXアカウントの最近の投稿を読み、TimeTreeの予定・記録済みのライブと照らし合わせて、見つけたセトリを「確認待ち」に入れます。確定はしません。アカウント1つにつき30秒ほどかかります。</p>
+      <p class="hint">候補の管理で登録したグループのXアカウントの最近の投稿のうち、<b>セトリ用ハッシュタグか検索の言葉が入っている投稿だけ</b>を読み、TimeTreeの予定・記録済みのライブと照らし合わせて、見つけたセトリを「確認待ち」に入れます。確定はしません。アカウント1つにつき30秒ほどかかります。</p>
       <div class="row" style="flex-wrap:wrap;align-items:flex-end">
         <div><label class="lbl" for="autoDays">さかのぼる期間</label><select id="autoDays" class="field"><option value="7">直近7日</option><option value="14">直近14日</option><option value="21" selected>直近21日</option><option value="30">直近30日</option></select></div>
         <div><label class="lbl" for="autoGroup">グループ</label><select id="autoGroup" class="field"><option value="all">登録したすべてのグループ</option></select></div>
+        <div class="grow" style="min-width:200px"><label class="lbl" for="autoWords">この回だけ使うハッシュタグ・文字（空欄なら登録したもの）</label><input id="autoWords" class="field" placeholder="例：#手羽センセトリ セットリスト"></div>
         <button type="button" id="autoRun" class="btn primary">自動チェックを始める</button>
         <button type="button" id="autoStop" class="btn" hidden>止める</button>
       </div>
+      <p id="autoWordsInfo" class="hint" style="margin-top:6px"></p>
       <div id="autoProgress" class="auto-log" hidden></div>
     </details>
     <div id="pendingList" class="lives"></div>
@@ -3886,6 +3888,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '4.1', date: '2026/12/10', items: [
+      '今すぐ自動チェックは、セトリ用ハッシュタグか検索の言葉が入っている投稿だけを読み取るように（この回だけ使う言葉も入力できる）',
+    ] },
     { v: '4.0', date: '2026/12/10', items: [
       '「確認待ち」タブに「今すぐ自動チェック」：Claudeを使わずにサイトだけで、登録アカウントの投稿からセトリを探して確認待ちに追加',
     ] },
@@ -4458,7 +4463,19 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     }
     return out;
   }
-  const SETLIST_HINT = /セトリ|セットリスト|set\s*list|(^|\n)\s*[MＭmｍ]\s*[0-9０-９]|(^|\n)\s*[0-9０-９]{1,2}\s*[.．)）]|(^|\n)\s*[①②③]/i;
+  // 読み取る言葉：この回だけの入力があればそれ、なければそのグループのセトリ用ハッシュタグ・検索の言葉
+  const autoWordsOf = g => {
+    const once = $('autoWords').value.split(/[\s、,，]+/).map(w => w.trim()).filter(Boolean);
+    if (once.length) return once;
+    return [...(cand.setoriTags[g] || []).map(t => '#' + t), ...(cand.searchWords[g] || [])];
+  };
+  function renderAutoWordsInfo() {
+    const gsel = $('autoGroup').value;
+    const groups = [...new Set(Object.values(cand.accounts || {}))].filter(g => g && (gsel === 'all' || g === gsel)).sort((a, b) => a.localeCompare(b, 'ja'));
+    $('autoWordsInfo').textContent = groups.length ? '読み取る投稿：' + groups.map(g => { const w = autoWordsOf(g); return `${g}＝${w.length ? w.join('・') : '（未登録のため読み取りません）'}`; }).join('　') : '';
+  }
+  $('autoWords').addEventListener('input', renderAutoWordsInfo);
+  $('autoGroup').addEventListener('change', renderAutoWordsInfo);
   $('autoRun').addEventListener('click', async () => {
     const A = window.__setoriAuto;
     if (!A.ready()) return toast('データの読み込みが終わってから押してください', 'error');
@@ -4476,17 +4493,19 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       const byGroup = new Map(), seen = new Set();
       for (const [acc, g] of accs) {
         if (autoStop) break;
-        log(`@${acc}（${g}）の投稿を読み込み中…`);
-        const words = [...(cand.setoriTags[g] || []).map(t => '#' + t), ...(cand.searchWords[g] || [])].map(w => norm(w)).filter(Boolean);
+        const words = autoWordsOf(g).map(w => norm(w)).filter(Boolean);
+        if (!words.length) { log(`@${acc}（${g}）：セトリ用ハッシュタグも検索の言葉も登録されていないので読み取りません（候補の管理で登録してください）`); continue; }
+        log(`@${acc}（${g}）の投稿を読み込み中…（${autoWordsOf(g).join('・')} が入っている投稿だけ）`);
         const tl = await accountTimeline(acc, sinceMs, log);
         const hits = tl.filter(t => {
           const at = (t.created_timestamp || 0) * 1000;
           if (!at || at < sinceMs || at > Date.parse(to + 'T00:00:00+09:00') + 2 * 86400000) return false;
           const text = String(t.raw_text && t.raw_text.text || t.text || '');
-          return SETLIST_HINT.test(text) || words.some(w => norm(text).includes(w)) || t.is_note_tweet;
+          const nt = norm(text);
+          return words.some(w => nt.includes(w));
         }).map(t => t.url).filter(u => u && !seen.has(u));
         hits.forEach(u => seen.add(u));
-        log(`　${tl.length}件の投稿から、セトリらしい投稿 ${hits.length}件`);
+        log(`　${tl.length}件の投稿のうち、ハッシュタグ・文字が入っている投稿 ${hits.length}件`);
         if (!byGroup.has(g)) byGroup.set(g, []);
         byGroup.get(g).push(...hits);
       }
@@ -4494,7 +4513,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       let added = 0, skipped = 0; const undecided = [], errors = [];
       for (const [g, urls] of byGroup) {
         if (autoStop) break;
-        if (!urls.length) { log(`【${g}】セトリらしい投稿はありませんでした`); continue; }
+        if (!urls.length) { log(`【${g}】ハッシュタグ・文字が入っている投稿はありませんでした`); continue; }
         const tweets = [];
         for (let i = 0; i < urls.length && !autoStop; i += 4) {
           const got = await Promise.all(urls.slice(i, i + 4).map(async u => { for (let k = 0; k < 3; k++) { try { const t = await A.tweet(u); if (t.ok) return t; } catch (e) { /* もう一度 */ } await sleep(1000); } return null; }));
@@ -4536,6 +4555,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     renderTTGroups();
     renderPending();
     renderAutoGroups();
+    renderAutoWordsInfo();
     updateXSearchBtn();
   }
 
