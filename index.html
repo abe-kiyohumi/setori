@@ -350,6 +350,13 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
   .tag.nosl { background: var(--warn-soft); color: var(--warn); }
   .auto-log { margin-top: 10px; padding: 10px 12px; border-radius: var(--r); background: var(--surface-2); font-size: .85rem; line-height: 1.6; max-height: 320px; overflow: auto; white-space: pre-wrap; }
   .auto-log b { color: var(--accent); }
+  .src-panel { margin: 8px 0 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface-2); }
+  .src-panel > summary { cursor: pointer; }
+  .src-panel .src-item { margin-top: 10px; }
+  .src-panel .src-item h4 { margin: 0 0 4px; font-size: .85rem; color: var(--muted); }
+  .src-panel .src-text { white-space: pre-wrap; font-size: .88rem; line-height: 1.55; max-height: 260px; overflow: auto; padding: 8px 10px; background: var(--surface); border-radius: 8px; border: 1px solid var(--line); }
+  .src-panel .src-pick { margin-left: 6px; }
+  .pend .guess { font-size: .78rem; color: var(--muted); }
 </style>
 </head>
 <body class="signed-out">
@@ -464,6 +471,10 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
 
     <form id="liveEntryForm" class="panel" autocomplete="off">
       <h2 id="formTitle">ライブを記録</h2>
+      <details id="srcPanel" class="src-panel" open hidden>
+        <summary><b>元の情報（ツイート・TimeTree）</b> <span class="hint">見比べながら直せます</span></summary>
+        <div id="srcBody"></div>
+      </details>
       <div class="kindbar" role="radiogroup" aria-label="記録の種類">
         <label><input type="radio" name="recKind" value="live" checked> ライブ</label>
         <label><input type="radio" name="recKind" value="cheki"> チェキ会・特典会のみ</label>
@@ -954,6 +965,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   let tweetPostDate = ''; // URLから読み込んだツイートの投稿日
   let pendingData = [];   // 確認待ち（自動で見つけたセトリ）
   let pendingEditId = ''; // フォームで確認中の確認待ちID
+  let pendingEditData = null; // その確認待ち（保存したときに学習に使う）
   let costumeAuto = '', typeAuto = ''; // 自動で入れた衣装・種類（手で変えたら上書きしない）
   let formTT = null;      // 編集中のライブの TimeTree 情報 { block, id, cal }
   let tweetAccount = '';  // URLから読み込んだツイートのアカウント（小文字・@なし）
@@ -972,7 +984,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   let liveLineup = new Map();       // ライブID → 体制key
 
   function emptyCandidates() {
-    return { venues: new Set(), groups: new Set(), liveTypes: new Set(DEFAULT_TYPES), member: new Map(), song: new Map(), costume: new Map(), cheki: new Map(), lineups: [], accounts: {}, mergeIgnore: [], timetree: { worker: '', cals: {} }, setoriTags: {}, searchWords: {} };
+    return { venues: new Set(), groups: new Set(), liveTypes: new Set(DEFAULT_TYPES), member: new Map(), song: new Map(), costume: new Map(), cheki: new Map(), lineups: [], accounts: {}, mergeIgnore: [], timetree: { worker: '', cals: {} }, setoriTags: {}, searchWords: {}, learn: { names: {}, types: {}, venues: {} } };
   }
   function candToJSON(c) {
     const o = { venues: [...c.venues], groups: [...c.groups], liveTypes: [...c.liveTypes] };
@@ -983,6 +995,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     o.setoriTags = Object.fromEntries(Object.entries(c.setoriTags || {}).map(([g, t]) => [g, [...t]]));
     o.searchWords = Object.fromEntries(Object.entries(c.searchWords || {}).map(([g, t]) => [g, [...t]]));
     o.timetree = { worker: (c.timetree && c.timetree.worker) || '', cals: { ...((c.timetree && c.timetree.cals) || {}) } };
+    const L = c.learn || {};
+    o.learn = { names: { ...(L.names || {}) }, types: { ...(L.types || {}) }, venues: { ...(L.venues || {}) } };
     return o;
   }
   function candFromJSON(o) {
@@ -996,6 +1010,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     c.mergeIgnore = Array.isArray(o.mergeIgnore) ? [...o.mergeIgnore] : [];
     c.setoriTags = o.setoriTags && typeof o.setoriTags === 'object' ? Object.fromEntries(Object.entries(o.setoriTags).filter(([, t]) => Array.isArray(t)).map(([g, t]) => [g, [...t]])) : {};
     c.searchWords = o.searchWords && typeof o.searchWords === 'object' ? Object.fromEntries(Object.entries(o.searchWords).filter(([, t]) => Array.isArray(t)).map(([g, t]) => [g, [...t]])) : {};
+    const LL = o.learn && typeof o.learn === 'object' ? o.learn : {};
+    const obj = x => (x && typeof x === 'object' ? { ...x } : {});
+    c.learn = { names: obj(LL.names), types: obj(LL.types), venues: obj(LL.venues) };
     const tt = o.timetree && typeof o.timetree === 'object' ? o.timetree : {};
     c.timetree = { worker: typeof tt.worker === 'string' ? tt.worker : '', cals: tt.cals && typeof tt.cals === 'object' ? { ...tt.cals } : {} };
     return c;
@@ -1752,7 +1769,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       .filter(([, v]) => !v).map(([k]) => k);
     if (missing.length) { toast(`${missing.join('・')}を入力してください`, 'error'); return; }
     const wasEdit = !!editingId;
-    const donePending = pendingEditId;
+    const donePending = pendingEditId, donePendingData = pendingEditData;
     let learned = '';
     if (tweetAccount && entry.group && !groupOfAccount(tweetAccount)) {
       cand.accounts[tweetAccount] = entry.group; Store.saveCandidates();
@@ -1766,7 +1783,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     }
     resetForm();
     Store.putLive(entry); toast((wasEdit ? '更新しました' : '保存しました') + learned);
-    if (donePending) { Store.deletePending(donePending); showTab('pending'); }
+    if (donePending) { if (donePendingData) learnFromConfirm(donePendingData, entry); Store.deletePending(donePending); showTab('pending'); }
   });
   $('cancelEditButton').addEventListener('click', () => { resetForm(); toast('編集をやめました'); });
   $('editFloat').addEventListener('click', () => { resetForm(); toast('編集をやめました'); });
@@ -1779,7 +1796,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   }
   const ttIdFromUrl = u => { const m = String(u || '').match(/timetr\.ee\/p\/[^/\s]+\/([^/?#\s]+)/); return m ? m[1] : ''; };
   function resetForm() {
-    formTT = null; showFormTT(); pendingEditId = '';
+    formTT = null; showFormTT(); pendingEditId = ''; pendingEditData = null; if (typeof showSourcePanel === 'function') showSourcePanel(null);
     $('liveEntryForm').reset();
     currentCheki = []; currentMembers = []; currentLineup = ''; lineupManual = false; currentChekiTweets = []; renderChekiTweets();
     tweetAccount = ''; lastFetched = ''; currentHints = []; renderHints([]); $('parseResult').hidden = true; $('tweetUrl').value = ''; $('tweetText').value = '';
@@ -3888,6 +3905,13 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '4.2', date: '2026/12/11', items: [
+      '確認待ちを「フォームで確認・修正」で開くと、記録画面に元のツイートの文章とTimeTreeの予定を表示（TimeTreeの名前をボタンでライブ名にできる）',
+      'ライブ名は、ツイートの文の切れ端（「開催🎸」など）よりTimeTreeの予定名を優先して選ぶ',
+      'ライブの種類は、ツイート全体（告知の文を含む）ではなく、選んだライブ名から推測する',
+      '確定・保存した内容（TimeTreeの名前→記録した名前、シリーズ→種類、会場の書き方）を覚えて、次からの確認待ちに使う',
+      '同じ日にライブが2つあり、1つのツイートにセトリが2つあるときは、ステージ名と開演時間の順で割り当てて2件にする',
+    ] },
     { v: '4.1', date: '2026/12/10', items: [
       '今すぐ自動チェックは、セトリ用ハッシュタグか検索の言葉が入っている投稿だけを読み取るように（この回だけ使う言葉も入力できる）',
     ] },
@@ -4135,8 +4159,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       const tgt = t.live
         ? (hasSetlist(t.live) ? '<span class="target warn">記録済みのライブ（セトリあり）に上書き</span>' : '<span class="target">記録済みのライブに追加</span>')
         : t.same > 1 ? `<span class="target warn">新しいライブとして作成（同じ日の記録が${t.same}件あり）</span>` : '<span class="target new">新しいライブとして作成</span>';
-      const name = p.liveName || (t.live && t.live.liveName) || (p.timetree && p.timetree.title) || 'ライブ';
-      const venue = p.venue || (t.live && t.live.venue) || (p.timetree && p.timetree.venue) || '';
+      const best = pendBest(p);
+      const name = (t.live && t.live.liveName) || best.liveName || 'ライブ';
+      const venue = (t.live && t.live.venue) || best.venue || '';
       const songs = parts.map((x, i) => `${multi ? `<b>${esc(x.label || `ステージ${i + 1}`)}</b>${x.costume ? `<span class="sub"> ／ 衣装: ${esc(x.costume)}</span>` : ''}` : ''}<ol>${splitSongs(x.setlist).map(s => `<li>${esc(s)}</li>`).join('')}</ol>`).join('');
       const n = parts.reduce((m, x) => m + splitSongs(x.setlist).length, 0);
       const btns = rejected
@@ -4144,7 +4169,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         : `<button type="button" class="btn sm primary" data-pend="ok" data-id="${esc(p.id)}">確定</button><button type="button" class="btn sm" data-pend="form" data-id="${esc(p.id)}">フォームで確認・修正</button><button type="button" class="btn sm danger" data-pend="reject" data-id="${esc(p.id)}">却下</button>`;
       return `<article class="pend${rejected ? ' rejected' : ''}">
         <div class="head"><span><span class="sub">${esc(fmtDate(p.date))}</span>　<span class="name">${esc(name)}</span></span><span class="row" style="gap:4px">${p.timetree && p.timetree.id ? '<span class="target">TimeTreeの予定あり</span>' : '<span class="target warn">TimeTreeの予定なし</span>'}${tgt}</span></div>
-        <span class="sub"><b>${esc(p.group || '—')}</b> ／ ${esc(venue || '会場未記録')}${p.liveType ? ` ／ ${esc(p.liveType)}` : ''}${!multi && p.costume ? ` ／ 衣装: ${esc(p.costume)}` : ''}${(p.members || []).length ? ` ／ メンバー: ${esc(p.members.join('、'))}` : ''}</span>
+        <span class="sub"><b>${esc(p.group || '—')}</b> ／ ${esc(venue || '会場未記録')}${((t.live && t.live.liveType) || best.liveType) ? ` ／ ${esc((t.live && t.live.liveType) || best.liveType)}` : ''}${!multi && p.costume ? ` ／ 衣装: ${esc(p.costume)}` : ''}${(p.members || []).length ? ` ／ メンバー: ${esc(p.members.join('、'))}` : ''}</span>
         ${rejected ? '' : `<details${n <= 30 ? ' open' : ''}><summary class="sub" style="cursor:pointer">セットリスト（${n}曲）</summary>${songs}</details>`}
         ${(p.tweets || []).length ? `<div class="tw">${p.tweets.map(x => `<div><a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.account ? '@' + x.account : 'ツイート')}${x.date ? ' ' + esc(fmtDate(x.date)) : ''}</a></div>`).join('')}</div>` : ''}
         ${p.reason ? `<span class="why">見つけた理由: ${esc(p.reason)}</span>` : ''}
@@ -4157,6 +4182,74 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     $('rejectedList').innerHTML = rej.map(p => card(p, true)).join('');
   }
 
+
+  // ================= 確認待ちの精度アップ：ライブ名・種類の選び方と、確定した内容からの学習 =================
+  const nkey = x => norm(String(x || '').replace(/[『』「」【】]/g, ''));
+  // ツイートの文から取ったライブ名にありがちな「名前ではない」言葉
+  const JUNK_NAME = /(ありがとう|開催|いよいよ|明日|本日|当日|お知らせ|告知|info|決定|発売|チケット|予約|ご来場|お越し|配信|リリース(?!イベント)|出演|お待ち|撮影|ルール|募集|受付|詳細|こちら|now|today|tomorrow|thank)/i;
+  function nameJunk(x) {
+    const t = String(x || '').trim();
+    if (!t) return 99;
+    let bad = 0;
+    if (JUNK_NAME.test(t)) bad += 3;
+    if (/^[&＆、。・\s]|さん主催|^さん|^は|^に|^を|^の/.test(t)) bad += 3;           // 文の途中から始まっている
+    if ((t.match(/[『「【]/g) || []).length !== (t.match(/[』」】]/g) || []).length) bad += 2; // かっこが閉じていない
+    if (/[\u{1F300}-\u{1FAFF}☀-➿]/u.test(t)) bad += 1;                         // 絵文字
+    if (t.length > 40) bad += 2;
+    if (/^(vol|#|no)\.?\s*\d+$/i.test(t)) bad += 3;                                       // 番号だけ
+    return bad;
+  }
+  // 確認待ちの「いちばんよさそうな」ライブ名・種類・会場（学習した内容 → TimeTreeの予定 → ツイート の順）
+  function pendBest(p) {
+    const tt = p.timetree || null, L = cand.learn || { names: {}, types: {}, venues: {} };
+    const ttName = tt ? String(tt.title || '').trim() : '';
+    const twName = String(p.liveName || '').trim();
+    let liveName = '', from = '';
+    const learned = ttName && L.names[nkey(ttName)];
+    if (learned) { liveName = learned; from = '以前の確定内容'; }
+    else if (ttName && (nameJunk(ttName) <= nameJunk(twName) || nameJunk(twName) >= 2 || nkey(twName).includes(nkey(ttName)))) { liveName = ttName; from = 'TimeTree'; }
+    else if (twName && nameJunk(twName) < 2) { liveName = twName; from = 'ツイート'; }
+    else { liveName = ttName || twName; from = ttName ? 'TimeTree' : 'ツイート'; }
+    const sk = seriesKey(liveName);
+    const lt = (sk.length >= 2 && L.types[sk]) || guessLiveType(liveName, p.group) || '';
+    const rawVenue = p.venue || (tt && tt.venue) || '';
+    const venue = (rawVenue && L.venues[nkey(rawVenue)]) || canonical(rawVenue, [...view.venues]) || rawVenue;
+    return { liveName, liveType: lt, venue, nameFrom: from };
+  }
+  // 確定したときに「TimeTreeの名前 → 実際に記録した名前」などを覚える（次からの確認待ちに使う）
+  function learnFromConfirm(p, final) {
+    if (!final) return;
+    cand.learn = cand.learn || { names: {}, types: {}, venues: {} };
+    const L = cand.learn, cap = (o, n = 1500) => { const k = Object.keys(o); if (k.length > n) k.slice(0, k.length - n).forEach(x => delete o[x]); };
+    const tt = p.timetree || null;
+    if (tt && tt.title && final.liveName) L.names[nkey(tt.title)] = final.liveName;
+    const sk = seriesKey(final.liveName || '');
+    if (sk.length >= 2 && final.liveType) L.types[sk] = final.liveType;
+    const rawVenue = p.venue || (tt && tt.venue) || '';
+    if (rawVenue && final.venue && nkey(rawVenue) !== nkey(final.venue)) L.venues[nkey(rawVenue)] = final.venue;
+    cap(L.names); cap(L.types); cap(L.venues);
+    Store.saveCandidates();
+  }
+  // 記録画面に、元のツイートの文章とTimeTreeの情報を出す
+  function showSourcePanel(p) {
+    const box = $('srcPanel');
+    if (!p) { box.hidden = true; $('srcBody').innerHTML = ''; return; }
+    const tt = p.timetree || null, best = pendBest(p);
+    const ttHtml = tt ? `<div class="src-item"><h4>TimeTreeの予定</h4><div class="src-text">${esc([tt.title ? '■ ' + tt.title : '', `日付: ${fmtDate(p.date)}${tt.time ? ' ' + tt.time : ''}`, tt.venue ? '会場: ' + tt.venue : '', tt.note ? '\n' + tt.note : ''].filter(Boolean).join('\n'))}</div>
+      ${tt.url ? `<a href="${esc(tt.url)}" target="_blank" rel="noopener">TimeTreeで開く</a>` : ''}
+      ${tt.title ? `<button type="button" class="btn sm src-pick" data-srcname="${esc(tt.title)}">この名前をライブ名にする</button>` : ''}</div>` : '<div class="src-item"><h4>TimeTreeの予定</h4><p class="hint">一致する予定はありませんでした</p></div>';
+    const twHtml = (p.tweets || []).map((t, i) => `<div class="src-item"><h4>ツイート${(p.tweets || []).length > 1 ? i + 1 : ''}：${t.account ? '@' + esc(t.account) : ''}${t.date ? ' ' + esc(fmtDate(t.date)) : ''}</h4><div class="src-text">${linkify(t.text || '（本文なし）')}</div><a href="${esc(t.url)}" target="_blank" rel="noopener">Xで開く</a></div>`).join('');
+    const why = `<p class="hint" style="margin:6px 0 0">ライブ名は${esc(best.nameFrom)}から選びました。${p.reason ? '見つけた理由：' + esc(p.reason) : ''}</p>`;
+    $('srcBody').innerHTML = why + ttHtml + twHtml;
+    box.hidden = false; box.open = true;
+  }
+  $('srcBody').addEventListener('click', e => {
+    const b = e.target.closest('[data-srcname]');
+    if (!b) return;
+    F.name.value = b.dataset.srcname; typeAuto = ''; F.type.value = ''; autoFill();
+    toast('ライブ名を入れ替えました');
+  });
+
   // 確定：ライブ一覧に書き込む
   async function confirmPending(p) {
     const t = pendTarget(p), parts = pendParts(p);
@@ -4165,9 +4258,11 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       const d = t.live;
       if (hasSetlist(d) && !await confirmBox(`「${d.liveName || 'このライブ'}」にはもうセットリストがあります。見つけたセットリストで上書きしますか？`)) return;
       const memo = [d.memo || '', ...pendTweetMemo(p, d.memo)].filter(Boolean).join('\n');
-      const next = { ...d, liveName: d.liveName || p.liveName || '', venue: d.venue || p.venue || '', liveType: d.liveType || p.liveType || '', memo, updatedAt: Date.now() };
+      const best = pendBest(p);
+      const next = { ...d, liveName: d.liveName || best.liveName || '', venue: d.venue || best.venue || '', liveType: d.liveType || best.liveType || '', memo, updatedAt: Date.now() };
       if (!(d.members || []).length && (p.members || []).length) next.members = [...p.members];
       Store.putLive(withParts(next, mergeParts(partsOf(d), parts)));
+      learnFromConfirm(p, next);
       toast(`「${next.liveName || 'ライブ'}」にセットリストを記録しました`);
     } else {
       if (t.same > 1 && !await confirmBox(`${fmtDate(p.date)}の${p.group}には、記録済みのライブが${t.same}件あります。新しいライブとして作成しますか？\n（既存のライブに入れたいときは「フォームで確認・修正」ではなく、一覧からそのライブを編集してください）`)) return;
@@ -4178,12 +4273,13 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       const members = (p.members || []).length ? [...p.members] : l ? [...l.members] : [];
       const entry = withParts({
         id: genId(), kind: 'live', attended: false, date: p.date, group: p.group,
-        liveName: p.liveName || (tt && tt.title) || '', liveType: p.liveType || (tt ? ttGuessType(tt.title || '') : ''), venue: p.venue || (tt && tt.venue) || '',
+        liveName: pendBest(p).liveName, liveType: pendBest(p).liveType, venue: pendBest(p).venue,
         members, lineup: l && (!(p.members || []).length || lineupKey(p.group, members) === l.key) ? l.key : '',
         memo, createdAt: Date.now(), updatedAt: Date.now(),
       }, parts);
       if (tt && tt.id) { entry.timetreeId = String(tt.id); if (tt.alias) entry.timetreeCal = tt.alias; }
       Store.putLive(entry);
+      learnFromConfirm(p, entry);
       toast(`「${entry.liveName || 'ライブ'}」を記録しました（グループ全体・行っていない扱い）`);
     }
     Store.deletePending(p.id);
@@ -4196,16 +4292,18 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       editLive(t.live.id);
       formParts = mergeParts(partsOf(t.live), parts);
       loadPartToForm(0);
-      if (!F.name.value && p.liveName) F.name.value = p.liveName;
-      if (!F.venue.value && p.venue) F.venue.value = p.venue;
-      if (!F.type.value && p.liveType) F.type.value = p.liveType;
+      const best = pendBest(p);
+      if (!F.name.value && best.liveName) F.name.value = best.liveName;
+      if (!F.venue.value && best.venue) F.venue.value = best.venue;
+      if (!F.type.value && best.liveType) F.type.value = best.liveType;
     } else {
       resetForm();
       setKind('live');
       const tt = p.timetree || null;
       F.date.value = p.date || ''; F.group.value = p.group || '';
-      F.name.value = p.liveName || (tt && tt.title) || ''; F.venue.value = p.venue || (tt && tt.venue) || '';
-      F.type.value = p.liveType || (tt ? ttGuessType(tt.title || '') : '');
+      const best = pendBest(p);
+      F.name.value = best.liveName; F.venue.value = best.venue;
+      F.type.value = best.liveType; typeAuto = best.liveType;
       $('liveAttended').checked = false; applyAttend();
       lineupManual = false; refreshLineupSelect(true);
       if ((p.members || []).length) { currentMembers = [...p.members]; renderMembers(); }
@@ -4215,7 +4313,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     }
     const urls = pendTweetMemo(p, F.memo.value);
     if (urls.length) F.memo.value = [F.memo.value, ...urls].filter(Boolean).join('\n');
-    pendingEditId = p.id;
+    pendingEditId = p.id; pendingEditData = p;
+    showSourcePanel(p);
     $('formTitle').textContent = `確認待ちを修正中: ${p.date} ${p.group}`;
     $('cancelEditButton').hidden = false; $('editFloats').hidden = false;
     renderPartTabs(); renderCostumePreview();
@@ -4365,7 +4464,37 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         let pick = null;
         if (cs.length === 1 || cs.every(c => N(c.name) === N(cs[0].name))) pick = cs.find(c => c.liveId) || cs[0];
         else { const sc = cs.map(c => [c, score(c, text)]).sort((a, b) => b[1] - a[1]); if (sc[0][1] > 0 && sc[0][1] > sc[1][1]) pick = sc[0][0]; }
-        if (!pick) { report.push({ ...rep, status: `同じ日に${cs.length}件あり判断できない（${cs.map(c => c.name).join('／')}）` }); continue; }
+        if (!pick) {
+          // 1つのツイートにセトリが同じ日のライブの数だけあるとき：ステージ名・ライブ名で対応づけ、残りは開演時間の順に割り当てる
+          const secs2 = r.sections || [];
+          if (secs2.length >= 2 && secs2.length === cs.length) {
+            const order = [...cs].sort((a, b) => ((a.tt && a.tt.time) || '99').localeCompare((b.tt && b.tt.time) || '99'));
+            const used = new Set(), pairs = secs2.map(sec => {
+              let bc = null, bs = 0;
+              order.forEach(c => { if (used.has(c)) return; const sc = score(c, sec.label || ''); if (sc > bs) { bs = sc; bc = c; } });
+              if (bc) used.add(bc);
+              return [sec, bc];
+            });
+            const rest = order.filter(c => !used.has(c));
+            pairs.forEach(pr => { if (!pr[1]) pr[1] = rest.shift(); });
+            pairs.forEach(([sec, c], i) => {
+              if (!c) return;
+              if (c.hasSetlist) { report.push({ ...rep, status: `セトリ記録済み（${c.name}）` }); return; }
+              items.push({
+                date: liveDate, group: tw.group, liveId: c.liveId || '', ttMatch: c.tt ? 'tt' : 'live',
+                timetree: c.tt ? { id: c.tt.id, alias: c.tt.alias, title: c.tt.title, venue: c.tt.venue, time: c.tt.time, note: c.tt.note, url: c.tt.url } : null,
+                liveName: '', liveType: '', venue: '', costume: sec.costume || (i === 0 ? r.costume || '' : ''),
+                setlist: sec.songs, members: r.members || [],
+                tweets: [{ url: tw.url, text: tw.text, account: tw.account, date: tw.date }],
+                reason: `同じ日のライブ${cs.length}件に、ツイートの${secs2.length}つのセトリを${sec.label ? `「${sec.label}」の名前と` : ''}開演時間の順で割り当て（${c.name}）`,
+                splitKey: tw.url + '#' + i,
+              });
+              report.push({ ...rep, status: `一致（${c.name}・セトリ${i + 1}つ目）`, songs: sec.songs.length });
+            });
+            continue;
+          }
+          report.push({ ...rep, status: `同じ日に${cs.length}件あり判断できない（${cs.map(c => c.name).join('／')}）` }); continue;
+        }
         if (pick.hasSetlist) { report.push({ ...rep, status: `セトリ記録済み（${pick.name}）` }); continue; }
         const secs = r.sections || [];
         items.push({
@@ -4423,7 +4552,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         if (t.live && hasSetlist(t.live) && !it.force) { why('そのライブはもうセトリが記録されています'); continue; }
         const id = genId();
         await Store.putPending({ ...p, id });
-        p.tweets.forEach(x => usedUrls.add(tweetId(x.url)));
+        if (!it.splitKey) p.tweets.forEach(x => usedUrls.add(tweetId(x.url))); // 1つのツイートを同じ日の2ライブに分けたときは、2件目も入れる
         if (p.timetree) usedTT.add(p.timetree.id);
         added.push({ id, date: p.date, group: p.group, liveName: p.liveName || (p.timetree && p.timetree.title) || '' });
       }
