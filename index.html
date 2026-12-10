@@ -365,6 +365,12 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
   .creator { font-size: .75rem; color: var(--muted); }
   .member-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
   .invite-url { width: 100%; font-size: .8rem; }
+  .log-list { display: flex; flex-direction: column; margin-top: 8px; }
+  .log-row { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .log-row:last-child { border-bottom: 0; }
+  .log-row input { margin-top: 4px; width: 18px; height: 18px; accent-color: var(--accent); }
+  .log-row .log-main { flex: 1; min-width: 0; }
+  .log-row .log-who { font-size: .8rem; color: var(--muted); }
 </style>
 </head>
 <body class="signed-out">
@@ -605,6 +611,16 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
       </div>
       <p id="autoWordsInfo" class="hint" style="margin-top:6px"></p>
       <div id="autoProgress" class="auto-log" hidden></div>
+    </details>
+    <details id="logBox" class="panel inset" open hidden>
+      <summary style="cursor:pointer"><b id="logTitle">みんなが記録したもの</b></summary>
+      <p class="hint">共有スペースのほかの人が、確認待ちから記録したライブです。内容を見て問題なければ「確認済みにする」で消せます（あなたの画面からだけ消えます）。</p>
+      <div class="row" style="flex-wrap:wrap;gap:6px;align-items:center">
+        <label class="hint"><input type="checkbox" id="logAll"> すべて選ぶ</label>
+        <button type="button" id="logDismissSel" class="btn sm">選んだものを確認済みにする</button>
+        <button type="button" id="logDismissAll" class="btn sm">すべて確認済みにする</button>
+      </div>
+      <div id="logList" class="log-list"></div>
     </details>
     <div id="pendingList" class="lives"></div>
     <details id="rejectedBox" class="panel inset" hidden>
@@ -1217,7 +1233,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
 
   const Store = {
     mode: 'connecting', uid: null, userName: '', unsubs: [], dataUnsubs: [], candChain: Promise.resolve(), loaded: { lives: false, cand: false },
-    space: null, members: [], sharedRaw: [], personalRaw: [], personalMap: new Map(), notes: [], profileSpace: null, deniedAt: 0,
+    space: null, members: [], logs: [], seenLogs: {}, sharedRaw: [], personalRaw: [], personalMap: new Map(), notes: [], profileSpace: null, deniedAt: 0,
     isOwner() { return !!(this.space && this.space.owner === this.uid); },
     base() { return this.space ? ['spaces', this.space.id] : ['users', this.uid]; },
     // このライブの共有の内容（セトリなど）を変えてよいか：作った本人か管理者
@@ -1247,7 +1263,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     async startData(sid) {
       this.stopData();
       liveData = []; deletedLiveData = []; cand = emptyCandidates(); costumeImgs = []; pendingData = [];
-      this.sharedRaw = []; this.personalRaw = []; this.personalMap = new Map(); this.notes = []; this.members = []; this.space = null;
+      this.sharedRaw = []; this.personalRaw = []; this.personalMap = new Map(); this.notes = []; this.members = []; this.logs = []; this.seenLogs = {}; this.space = null;
       this.loaded = { lives: false, cand: false };
       if (sid) {
         try {
@@ -1273,6 +1289,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         sub(collection(fs, ...U, 'personal'), false, snap => { this.personalMap = new Map(snap.docs.map(d => [d.id, d.data()])); this.rebuild(); });
         sub(collection(fs, ...B, 'notes'), false, snap => { this.notes = snap.docs.map(d => ({ ...d.data(), id: d.id })); renderAll(); });
         sub(collection(fs, ...B, 'members'), false, snap => { this.members = snap.docs.map(d => ({ ...d.data(), uid: d.id })); renderAll(); });
+        // だれが確認待ちを記録したか（共有の meta に1件ずつ）と、自分が「確認済み」にしたもの
+        sub(collection(fs, ...B, 'meta'), false, snap => { this.logs = snap.docs.filter(d => d.id.startsWith('log_')).map(d => ({ ...d.data(), id: d.id })); renderAll(); });
+        sub(doc(fs, ...U, 'meta', 'seenLogs'), false, snap => { this.seenLogs = (snap.exists() && snap.data().ids) || {}; renderAll(); });
       }
       // 衣装の写真（小さいサムネイルだけ購読。大きい写真は開いたときに読む）
       sub(collection(fs, ...B, 'costumeThumbs'), false, snap => {
@@ -1438,6 +1457,24 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       } finally { renderPaused = false; }
       await setDoc(doc(fs, 'users', uid, 'meta', 'profile'), { space: sid }, { merge: true });
       return sid;
+    },
+    // 確認待ちを記録したことを、共有スペースのみんなに知らせる
+    addLog(e) {
+      if (!this.space) return;
+      const id = 'log_' + genId();
+      const body = { uid: this.uid, name: this.userName, at: Date.now(), ...e };
+      this.logs.push({ ...body, id });
+      setDoc(doc(fs, 'spaces', this.space.id, 'meta', id), JSON.parse(JSON.stringify(body))).catch(writeError);
+    },
+    // 自分の画面で「確認済み」にする（ほかの人の表示には影響しない）
+    dismissLogs(ids) {
+      const next = { ...this.seenLogs };
+      ids.forEach(id => { next[id] = 1; });
+      // 古い印は消して、ドキュメントが大きくなりすぎないようにする
+      const live = new Set(this.logs.map(l => l.id));
+      Object.keys(next).forEach(k => { if (!live.has(k)) delete next[k]; });
+      this.seenLogs = next; renderAll();
+      setDoc(doc(fs, 'users', this.uid, 'meta', 'seenLogs'), { ids: next }).catch(writeError);
     },
     // まだ共有スペースに入っていない自分のライブ（参加する前の記録など）
     notShared() {
@@ -2017,7 +2054,11 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     }
     resetForm();
     if (Store.putLive(entry)) toast((wasEdit ? '更新しました' : '保存しました') + learned);
-    if (donePending) { if (donePendingData) learnFromConfirm(donePendingData, entry); Store.deletePending(donePending); showTab('pending'); }
+    if (donePending) {
+      if (donePendingData) learnFromConfirm(donePendingData, entry);
+      Store.addLog({ type: 'pending', how: 'フォームで修正して保存', liveId: entry.id, date: entry.date, group: entry.group, liveName: entry.liveName || '', songs: partsOf(entry).reduce((a, x) => a + splitSongs(x.setlist).length, 0) });
+      Store.deletePending(donePending); showTab('pending');
+    }
   });
   $('cancelEditButton').addEventListener('click', () => { resetForm(); toast('編集をやめました'); });
   $('editFloat').addEventListener('click', () => { resetForm(); toast('編集をやめました'); });
@@ -4141,6 +4182,10 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.1', date: '2026/12/11', items: [
+      '共有スペースでほかの人が確認待ちから記録したとき、確認待ちタブに「だれが・どのライブを記録したか」を表示',
+      '表示は1件ずつ、選んだもの、すべてをまとめて「確認済み」にして消せる（自分の画面からだけ消える）',
+    ] },
     { v: '5.0.2', date: '2026/12/11', items: [
       '共有に入っていない自分のライブは見えたままにし、「共有に追加する」ボタンで追加できるように',
     ] },
@@ -4511,6 +4556,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       if (!(d.members || []).length && (p.members || []).length) next.members = [...p.members];
       Store.putLive(withParts(next, mergeParts(partsOf(d), parts)));
       learnFromConfirm(p, next);
+      Store.addLog({ type: 'pending', how: '確定', liveId: next.id, date: next.date, group: next.group, liveName: next.liveName || '', songs: partsOf(next).reduce((a, x) => a + splitSongs(x.setlist).length, 0) });
       toast(`「${next.liveName || 'ライブ'}」にセットリストを記録しました`);
     } else {
       if (t.same > 1 && !await confirmBox(`${fmtDate(p.date)}の${p.group}には、記録済みのライブが${t.same}件あります。新しいライブとして作成しますか？\n（既存のライブに入れたいときは「フォームで確認・修正」ではなく、一覧からそのライブを編集してください）`)) return;
@@ -4528,6 +4574,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       if (tt && tt.id) { entry.timetreeId = String(tt.id); if (tt.alias) entry.timetreeCal = tt.alias; }
       Store.putLive(entry);
       learnFromConfirm(p, entry);
+      Store.addLog({ type: 'pending', how: '確定', liveId: entry.id, date: entry.date, group: entry.group, liveName: entry.liveName || '', songs: partsOf(entry).reduce((a, x) => a + splitSongs(x.setlist).length, 0) });
       toast(`「${entry.liveName || 'ライブ'}」を記録しました（グループ全体・行っていない扱い）`);
     }
     Store.deletePending(p.id);
@@ -5000,6 +5047,49 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     clean();
   }
 
+
+  // ================= みんなが記録したもの（確認待ちから記録した人とライブ） =================
+  function renderLogs() {
+    const box = $('logBox');
+    if (!Store.space) { box.hidden = true; return; }
+    const list = Store.logs.filter(l => l.uid !== Store.uid && !Store.seenLogs[l.id]).sort((a, b) => (b.at || 0) - (a.at || 0));
+    box.hidden = !list.length;
+    if (!list.length) return;
+    $('logTitle').textContent = `みんなが記録したもの（${list.length}件）`;
+    const keep = new Set([...document.querySelectorAll('#logList .log-chk:checked')].map(c => c.value));
+    const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 60 ? `${Math.max(m, 1)}分前` : m < 1440 ? `${Math.round(m / 60)}時間前` : `${Math.round(m / 1440)}日前`; };
+    $('logList').innerHTML = list.map(l => {
+      const d = liveData.find(x => x.id === l.liveId);
+      return `<div class="log-row"><input type="checkbox" class="log-chk" value="${esc(l.id)}" ${keep.has(l.id) ? 'checked' : ''} aria-label="選ぶ">
+        <div class="log-main"><div><b>${esc(fmtDate(l.date))}</b> ${esc(l.group || '')}　${esc(l.liveName || (d && d.liveName) || 'ライブ')}${l.songs ? `<span class="hint">（${l.songs}曲）</span>` : ''}</div>
+        <div class="log-who">${esc(l.name || '参加者')}さんが${esc(l.how || '記録')}・${ago(l.at || Date.now())}</div></div>
+        <div class="row" style="gap:4px">${d ? `<button type="button" class="btn sm" data-logview="${esc(l.id)}">見る</button>` : '<span class="hint">削除済み</span>'}<button type="button" class="btn sm" data-logok="${esc(l.id)}">確認済み</button></div></div>`;
+    }).join('');
+    $('logAll').checked = list.length > 0 && list.every(l => keep.has(l.id));
+  }
+  $('logAll').addEventListener('change', e => { document.querySelectorAll('#logList .log-chk').forEach(c => { c.checked = e.target.checked; }); });
+  $('logDismissSel').addEventListener('click', () => {
+    const ids = [...document.querySelectorAll('#logList .log-chk:checked')].map(c => c.value);
+    if (!ids.length) return toast('確認済みにするものを選んでください', 'error');
+    Store.dismissLogs(ids); toast(`${ids.length}件を確認済みにしました`);
+  });
+  $('logDismissAll').addEventListener('click', async () => {
+    const ids = Store.logs.filter(l => l.uid !== Store.uid && !Store.seenLogs[l.id]).map(l => l.id);
+    if (!ids.length) return;
+    if (!await confirmBox(`${ids.length}件をすべて確認済みにしますか？`)) return;
+    Store.dismissLogs(ids); toast(`${ids.length}件を確認済みにしました`);
+  });
+  $('logList').addEventListener('click', e => {
+    const ok = e.target.closest('[data-logok]'), view = e.target.closest('[data-logview]');
+    if (ok) { Store.dismissLogs([ok.dataset.logok]); toast('確認済みにしました'); return; }
+    if (view) {
+      const l = Store.logs.find(x => x.id === view.dataset.logview);
+      if (!l) return;
+      if (scope !== 'all') setScope('all');
+      calMonth = (l.date || '').slice(0, 7); setDay(l.date); showTab('list');
+    }
+  });
+
   // ================= 描画まとめ =================
   let renderPaused = false; // 大量に書き込む間は画面の描き直しを止める
   function renderAll() {
@@ -5019,6 +5109,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     renderAutoGroups();
     renderAutoWordsInfo();
     renderShare();
+    renderLogs();
     checkJoinLink();
     updateXSearchBtn();
   }
