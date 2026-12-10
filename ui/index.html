@@ -563,6 +563,58 @@ section.tab:not([hidden]) { animation: uiFadeUp .38s var(--ease); }
   .ui-bg { display: none; }
 }
 </style>
+<style id="ui-look">
+/* ===== 振り返り（タイムライン）とグループの色 ===== */
+.live::before { background: var(--gc, var(--grad)); }
+.look-head { gap: 12px; }
+.look-quick { display: flex; gap: 8px; align-items: flex-start; }
+.look-quick > .lbl { flex: 0 0 4.2em; margin: 6px 0 0; }
+.look-chips { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.look-chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 4px 12px; font: inherit; font-size: .86rem; cursor: pointer; transition: background .2s, border-color .2s, box-shadow .2s; max-width: 100%; overflow-wrap: anywhere; text-align: left; }
+.look-chip .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--gc); flex: 0 0 auto; }
+.look-chip.on { border-color: var(--gc, var(--accent)); background: color-mix(in srgb, var(--gc, var(--accent)) 15%, var(--surface)); font-weight: 700; box-shadow: 0 0 0 2px color-mix(in srgb, var(--gc, var(--accent)) 22%, transparent); }
+.look-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
+.look-stats > div { background: var(--surface-2); border-radius: 12px; padding: 8px 12px; min-width: 0; }
+.look-stats span { display: block; font-size: .78rem; color: var(--muted); }
+.look-stats b { font-family: var(--f-display); font-size: 1.35rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.look-stats b.sm { font-size: .95rem; line-height: 1.4; display: block; padding-top: 4px; }
+.look-month { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 22px 0 10px; font-family: var(--f-display); font-size: 1.15rem; }
+.look-month:first-child { margin-top: 4px; }
+.look-month .hint { font-family: var(--f-body); }
+.look-line { margin-left: 8px; }
+.look-item { position: relative; padding: 0 0 18px 22px; border-left: 2px solid color-mix(in srgb, var(--gc) 50%, var(--line)); display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.look-line > .look-item:last-child { border-left-color: transparent; }
+.look-dot { position: absolute; left: -8px; top: 5px; width: 14px; height: 14px; border-radius: 50%; background: var(--gc); box-shadow: 0 0 0 3px var(--bg), 0 0 12px color-mix(in srgb, var(--gc) 55%, transparent); transition: transform .2s var(--ease); }
+.look-item.noatt .look-dot { background: var(--bg); border: 2px solid var(--gc); box-shadow: 0 0 0 3px var(--bg); }
+.look-item.noatt .look-name { color: var(--muted); }
+@media (hover: hover) { .look-item:hover .look-dot { transform: scale(1.25); } }
+.look-date { font-size: .82rem; color: var(--muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.look-name { font-family: var(--f-display); font-weight: 700; font-size: 1.06rem; overflow-wrap: anywhere; }
+.look-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.look-tags .tag { margin: 0; }
+.look-g { font-size: .75rem; padding: 1px 8px; border-radius: 999px; font-weight: 700; background: color-mix(in srgb, var(--gc) 16%, var(--surface)); color: color-mix(in srgb, var(--gc) 72%, var(--ink)); }
+.look-sl { font-size: .86rem; }
+.look-sl > summary { cursor: pointer; color: var(--muted); overflow-wrap: anywhere; }
+.look-sl[open] > summary { color: var(--ink); }
+.look-sl ol { margin: 6px 0 0; padding-left: 1.8em; }
+.look-ops { display: flex; gap: 6px; margin-top: 2px; }
+.ui-stagger .look-line > :nth-child(-n+8) { animation: uiRise .45s var(--ease) both; }
+.ui-stagger .look-line > :nth-child(2) { animation-delay: .05s; } .ui-stagger .look-line > :nth-child(3) { animation-delay: .1s; }
+.ui-stagger .look-line > :nth-child(4) { animation-delay: .15s; } .ui-stagger .look-line > :nth-child(5) { animation-delay: .2s; }
+.ui-stagger .look-line > :nth-child(6) { animation-delay: .25s; } .ui-stagger .look-line > :nth-child(7) { animation-delay: .3s; }
+.ui-stagger .look-line > :nth-child(8) { animation-delay: .35s; }
+.color-list { display: flex; flex-direction: column; }
+.color-row { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.color-row:last-child { border-bottom: 0; }
+.color-row input[type="color"] { width: 42px; height: 32px; border: 1px solid var(--line); border-radius: 8px; padding: 2px; background: var(--surface); cursor: pointer; flex: 0 0 auto; }
+.color-row .cname { flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; font-weight: 500; }
+/* 振り返りでは絞り込みをたたむ（条件の文と「条件をクリア」だけ見せる） */
+body.look-mode:not(.look-filters-open) #filterPanel > .grid2,
+body.look-mode:not(.look-filters-open) #filterPanel > #moreFilters { display: none; }
+body.look-mode:not(.look-filters-open) #filterPanel { padding-block: 12px; gap: 6px; }
+body.look-mode:not(.look-filters-open) #filterPanel h2 { font-size: 1rem; }
+@media (prefers-reduced-motion: reduce) { .look-dot { transition: none; } }
+</style>
 </head>
 <body class="signed-out">
 <div class="ui-bg" aria-hidden="true"><i></i><i></i><i></i></div>
@@ -586,6 +638,7 @@ section.tab:not([hidden]) { animation: uiFadeUp .38s var(--ease); }
       <button role="tab" data-tab="entry" aria-selected="true"><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>記録する</button>
       <button role="tab" data-tab="pending" aria-selected="false"><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>確認待ち<span id="pendingBadge" class="badge" hidden></span></button>
       <button role="tab" data-tab="list" aria-selected="false"><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/></svg>ライブ一覧</button>
+      <button role="tab" data-tab="look" aria-selected="false"><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18"/><circle cx="12" cy="7" r="2.2"/><circle cx="12" cy="16" r="2.2"/><path d="M15 7h5M15 16h5M4 11h5"/></svg>振り返り</button>
       <button role="tab" data-tab="ranking" aria-selected="false"><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0Z"/><path d="M17 5h3a3 3 0 0 1-3 4M7 5H4a3 3 0 0 0 3 4"/></svg>ランキング</button>
       <button role="tab" data-tab="cheki" aria-selected="false"><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><rect x="7" y="6" width="10" height="9" rx="1"/></svg>チェキ一括</button>
       <button role="tab" data-tab="manage" aria-selected="false"><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>候補の管理</button>
@@ -943,6 +996,16 @@ section.tab:not([hidden]) { animation: uiFadeUp .38s var(--ease); }
   </section>
 
   <!-- ========== ランキング ========== -->
+  <section class="tab" id="tab-look" hidden>
+    <div class="panel look-head">
+      <div class="look-quick"><span class="lbl">グループ</span><div id="lookGroups" class="look-chips"></div></div>
+      <div class="look-quick"><span class="lbl">種類</span><div id="lookTypes" class="look-chips"></div></div>
+      <div id="lookStats" class="look-stats"></div>
+      <div class="row" style="align-items:center"><button type="button" id="lookMoreBtn" class="btn sm" aria-expanded="false">くわしい絞り込み（年・体制・会場・曲など）</button><span class="hint">ライブ一覧・ランキングと同じ条件です。色は「候補の管理」→「グループの色」で変えられます。</span></div>
+    </div>
+    <div id="lookList"></div>
+  </section>
+
   <section class="tab" id="tab-ranking" hidden>
     <div class="cards">
       <div class="panel"><h3>セットリスト</h3><ol id="setlistRanking" class="rank"></ol></div>
@@ -1001,6 +1064,11 @@ section.tab:not([hidden]) { animation: uiFadeUp .38s var(--ease); }
       <div id="shareBody"></div>
     </details>
     <p class="hint">ここに登録した候補は、入力欄で文字の一部を打つと表示されます。ライブで使った項目は自動で候補に入ります。</p>
+    <div class="panel" id="colorManage">
+      <h2>グループの色</h2>
+      <p class="hint">振り返り・ライブ一覧で使うグループの色です。色の四角を押して選びます。共有中はみんなの画面の色も変わります。</p>
+      <div id="colorList" class="color-list"></div>
+    </div>
     <div class="panel" id="lineupManage">
       <h2>グループ・体制・メンバー</h2>
       <div><label class="lbl" for="lmGroup">グループ</label><select id="lmGroup" class="field"><option value="">グループを選択…</option></select></div>
@@ -1211,7 +1279,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   let liveLineup = new Map();       // ライブID → 体制key
 
   function emptyCandidates() {
-    return { venues: new Set(), groups: new Set(), liveTypes: new Set(DEFAULT_TYPES), member: new Map(), song: new Map(), costume: new Map(), cheki: new Map(), lineups: [], accounts: {}, mergeIgnore: [], timetree: { worker: '', cals: {} }, setoriTags: {}, searchWords: {}, learn: { names: {}, types: {}, venues: {} } };
+    return { venues: new Set(), groups: new Set(), liveTypes: new Set(DEFAULT_TYPES), member: new Map(), song: new Map(), costume: new Map(), cheki: new Map(), lineups: [], accounts: {}, mergeIgnore: [], timetree: { worker: '', cals: {} }, setoriTags: {}, searchWords: {}, learn: { names: {}, types: {}, venues: {} }, groupColors: {} };
   }
   function candToJSON(c) {
     const o = { venues: [...c.venues], groups: [...c.groups], liveTypes: [...c.liveTypes] };
@@ -1224,6 +1292,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     o.timetree = { worker: (c.timetree && c.timetree.worker) || '', cals: { ...((c.timetree && c.timetree.cals) || {}) } };
     const L = c.learn || {};
     o.learn = { names: { ...(L.names || {}) }, types: { ...(L.types || {}) }, venues: { ...(L.venues || {}) } };
+    o.groupColors = { ...(c.groupColors || {}) }; // グループの色（UI試作版で設定。こちらでは消さずに残す）
     return o;
   }
   function candFromJSON(o) {
@@ -1240,6 +1309,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const LL = o.learn && typeof o.learn === 'object' ? o.learn : {};
     const obj = x => (x && typeof x === 'object' ? { ...x } : {});
     c.learn = { names: obj(LL.names), types: obj(LL.types), venues: obj(LL.venues) };
+    c.groupColors = obj(o.groupColors);
     const tt = o.timetree && typeof o.timetree === 'object' ? o.timetree : {};
     c.timetree = { worker: typeof tt.worker === 'string' ? tt.worker : '', cals: tt.cals && typeof tt.cals === 'object' ? { ...tt.cals } : {} };
     return c;
@@ -1820,7 +1890,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   function showTab(name) {
     document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === name)));
     document.querySelectorAll('section.tab').forEach(s => { s.hidden = s.id !== 'tab-' + name; });
-    $('filterPanel').hidden = !(name === 'list' || name === 'ranking');
+    $('filterPanel').hidden = !(name === 'list' || name === 'ranking' || name === 'look');
+    document.body.classList.toggle('look-mode', name === 'look');
     try { localStorage.setItem('setori-tab', name); } catch (e) { }
     window.scrollTo({ top: 0 });
   }
@@ -2336,7 +2407,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       const btns = deleted
         ? `<button class="btn sm" data-act="restore" data-id="${esc(d.id)}">復元</button><button class="btn sm danger" data-act="purge" data-id="${esc(d.id)}">完全に削除</button>`
         : `<a class="btn sm" href="${esc(xSearchURL(d.group, d.date))}" target="_blank" rel="noopener">Xでセトリを探す</a><button class="btn sm" data-act="edit" data-id="${esc(d.id)}">編集</button><button class="btn sm" data-act="copy" data-id="${esc(d.id)}">コピー</button><button class="btn sm" data-act="split" data-id="${esc(d.id)}">ステージごとに分ける</button><button class="btn sm danger" data-act="delete" data-id="${esc(d.id)}">削除</button>`;
-      return `<article class="live">
+      return `<article class="live" style="--gc:${gColor(d.group)}">
       <div class="meta">
         <span class="date">${esc(d.date)}</span>
         <span class="name">${esc(d.liveName || d.liveType || 'ライブ')}</span>
@@ -2353,7 +2424,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       const btns = deleted
         ? `<button class="btn sm" data-act="restore" data-id="${esc(d.id)}">復元</button><button class="btn sm danger" data-act="purge" data-id="${esc(d.id)}">完全に削除</button>`
         : `<button class="btn sm" data-act="edit" data-id="${esc(d.id)}">編集</button><button class="btn sm" data-act="copy" data-id="${esc(d.id)}">コピー</button><button class="btn sm danger" data-act="delete" data-id="${esc(d.id)}">削除</button>`;
-      return `<article class="live">
+      return `<article class="live" style="--gc:${gColor(d.group)}">
       <div class="meta">
         <span class="date">${esc(d.date)}</span>
         <span class="name">${esc(d.liveName || KIND_LABEL[k])}</span>
@@ -2369,7 +2440,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const btns = deleted
       ? `<button class="btn sm" data-act="restore" data-id="${esc(d.id)}">復元</button><button class="btn sm danger" data-act="purge" data-id="${esc(d.id)}">完全に削除</button>`
       : `<a class="btn sm" href="${esc(xSearchURL(d.group, d.date))}" target="_blank" rel="noopener">Xでセトリを探す</a><button class="btn sm" data-act="edit" data-id="${esc(d.id)}">編集</button><button class="btn sm" data-act="copy" data-id="${esc(d.id)}">コピー</button><button class="btn sm danger" data-act="delete" data-id="${esc(d.id)}">削除</button>`;
-    return `<article class="live">
+    return `<article class="live" style="--gc:${gColor(d.group)}">
       <div class="meta">
         <span class="date">${esc(d.date)}</span>
         <span class="name">${esc(d.liveName || d.liveType || 'ライブ')}</span>
@@ -2609,6 +2680,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const stages = lives.reduce((n, d) => n + partsOf(d).length, 0);
     $('stageCount').textContent = stages; $('stageStat').hidden = stages === lives.length;
     renderMergePanel();
+    renderLook();
   }
   document.addEventListener('click', async e => {
     const b = e.target.closest('button[data-act]');
@@ -5284,6 +5356,111 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     }
   });
 
+  // ================= 振り返り（タイムライン）とグループの色（UI試作版） =================
+  const G_PALETTE = ['#e0457b', '#7b61ff', '#f07a2e', '#1d9e75', '#2f8fd8', '#c99a00', '#b84fd1', '#2aa6a0', '#d9534f', '#5b6ee1'];
+  const okColor = c => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c);
+  let gAuto = new Map(), gAutoKey = '';
+  function gColor(g) {
+    g = String(g || '').trim();
+    const own = cand.groupColors || {};
+    if (okColor(own[g])) return own[g];
+    // 自分で決めた色がないグループは、名前から自動で決める（ほかのグループと重ならない色を選ぶ）
+    const all = sortJa(new Set([...cand.groups, ...view.groups, g].filter(Boolean)));
+    const key = all.join('\n') + '|' + JSON.stringify(own);
+    if (key !== gAutoKey) {
+      gAutoKey = key; gAuto = new Map();
+      const used = new Set(Object.values(own).filter(okColor).map(c => c.toLowerCase()));
+      all.forEach(n => {
+        if (okColor(own[n])) return;
+        let h = 0; for (const ch of n) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+        let c = G_PALETTE[h % G_PALETTE.length];
+        for (let k = 0; k < G_PALETTE.length; k++) { const x = G_PALETTE[(h + k) % G_PALETTE.length]; if (!used.has(x)) { c = x; break; } }
+        used.add(c); gAuto.set(n, c);
+      });
+    }
+    return gAuto.get(g) || G_PALETTE[0];
+  }
+  const WD = '日月火水木金土';
+  function lookItem(d) {
+    const ps = partsOf(d), songs = ps.flatMap(p => splitSongs(p.setlist));
+    const costumes = [...new Set(ps.map(p => p.costume).filter(Boolean))];
+    const ck = chekiSum(d), k = kindOf(d);
+    const dt = d.date ? new Date(d.date + 'T00:00:00') : null;
+    const dl = dt && !isNaN(dt) ? `${+d.date.slice(5, 7)}/${+d.date.slice(8, 10)}（${WD[dt.getDay()]}）` : esc(d.date || '日付なし');
+    const pics = costumes.length ? imgsOf(d.group, costumes[0]) : [];
+    return `<article class="look-item${attended(d) ? '' : ' noatt'}" style="--gc:${gColor(d.group)}">
+      <span class="look-dot" aria-hidden="true"></span>
+      <div class="look-date">${dl}${d.venue ? ` ・ ${esc(d.venue)}` : ''}</div>
+      <div class="look-name">${esc(d.liveName || d.liveType || KIND_LABEL[k])}</div>
+      <div class="look-tags"><span class="look-g">${esc(d.group || '—')}</span>${d.liveType ? `<span class="tag">${esc(d.liveType)}</span>` : ''}${k !== 'live' ? `<span class="tag kind-${k}">${KIND_LABEL[k]}</span>` : ''}${ps.length > 1 ? `<span class="tag parts">${ps.length}ステージ</span>` : ''}${costumes.map(c => `<span class="tag">衣装: ${esc(c)}</span>`).join('')}${ck ? `<span class="tag">チェキ ${ck}枚</span>` : ''}${scope === 'all' && !attended(d) ? '<span class="tag noatt">行っていない</span>' : ''}</div>
+      ${pics.length ? `<div class="thumbs">${pics.slice(0, 3).map(x => thumbTag(x, 'sm')).join('')}</div>` : ''}
+      ${songs.length ? `<details class="look-sl"><summary>${esc(songs.slice(0, 3).join(' → '))}${songs.length > 3 ? ' …' : ''}<span class="hint">（全${songs.length}曲）</span></summary><ol>${songs.map(s => `<li>${esc(s)}</li>`).join('')}</ol></details>` : (k === 'live' ? '<div class="hint">セトリ未記入</div>' : '')}
+      <div class="look-ops"><button type="button" class="btn sm" data-act="edit" data-id="${esc(d.id)}">編集</button></div>
+    </article>`;
+  }
+  function renderLook() {
+    const box = $('lookList'); if (!box) return;
+    const list = filtered().sort((a, b) => (sortOrder === 'desc' ? -1 : 1) * ((a.date || '').localeCompare(b.date || '') || (a.createdAt || 0) - (b.createdAt || 0)));
+    // すぐ押せるグループ・種類のボタン（上の「絞り込み」と同じ条件を切り替える）
+    const groups = sortJa(view.groups);
+    $('lookGroups').innerHTML = [['all', 'すべて']].concat(groups.map(g => [g, g])).map(([v, t]) =>
+      `<button type="button" class="look-chip${fGroup === v ? ' on' : ''}" data-look-g="${esc(v)}" aria-pressed="${fGroup === v}"${v === 'all' ? '' : ` style="--gc:${gColor(v)}"`}>${v === 'all' ? '' : '<span class="dot"></span>'}${esc(t)}</button>`).join('');
+    const types = sortJa(new Set(liveData.map(d => d.liveType).filter(Boolean)));
+    $('lookTypes').innerHTML = [['all', 'すべて']].concat(types.map(t => [t, t])).map(([v, t]) =>
+      `<button type="button" class="look-chip${fType === v ? ' on' : ''}" data-look-t="${esc(v)}" aria-pressed="${fType === v}">${esc(t)}</button>`).join('');
+    // まとめの数字
+    const lives = list.filter(isLive);
+    const vc = new Map(), sc = new Map();
+    lives.forEach(d => { if (d.venue) vc.set(d.venue, (vc.get(d.venue) || 0) + 1); partsOf(d).forEach(p => splitSongs(p.setlist).forEach(s => sc.set(s, (sc.get(s) || 0) + 1))); });
+    const top = m => [...m.entries()].sort((a, b) => b[1] - a[1])[0];
+    const tv = top(vc), ts = top(sc), nSongs = [...sc.values()].reduce((a, b) => a + b, 0);
+    $('lookStats').innerHTML = `<div><span>ライブ</span><b>${lives.length}</b></div><div><span>曲（のべ）</span><b>${nSongs}</b></div>`
+      + `<div><span>いちばん行った会場</span><b class="sm">${tv ? `${esc(tv[0])}（${tv[1]}回）` : '—'}</b></div><div><span>いちばん聴いた曲</span><b class="sm">${ts ? `${esc(ts[0])}（${ts[1]}回）` : '—'}</b></div>`;
+    if (!list.length) { box.innerHTML = '<div class="panel"><p class="empty">条件に合うライブがありません。</p></div>'; return; }
+    const mc = {}; list.forEach(d => { const m = (d.date || '').slice(0, 7); mc[m] = (mc[m] || 0) + 1; });
+    let html = '', cur = null;
+    list.forEach(d => {
+      const m = (d.date || '').slice(0, 7);
+      if (m !== cur) {
+        if (cur !== null) html += '</div>';
+        cur = m;
+        html += `<h3 class="look-month"><span>${/^\d{4}-\d{2}$/.test(m) ? `${m.slice(0, 4)}年${+m.slice(5)}月` : '日付なし'}</span><span class="hint">${mc[m]}件</span></h3><div class="look-line">`;
+      }
+      html += lookItem(d);
+    });
+    box.innerHTML = html + '</div>';
+  }
+  document.addEventListener('click', e => {
+    const g = e.target.closest('[data-look-g]');
+    if (g) { const v = g.dataset.lookG; fGroup = fGroup === v ? 'all' : v; fLineup = 'all'; renderAll(); return; }
+    const t = e.target.closest('[data-look-t]');
+    if (t) { const v = t.dataset.lookT; fType = fType === v ? 'all' : v; renderAll(); return; }
+    const r = e.target.closest('[data-gcolor-reset]');
+    if (r) { const c = { ...(cand.groupColors || {}) }; delete c[r.dataset.gcolorReset]; cand.groupColors = c; Store.saveCandidates(); renderAll(); toast(`「${r.dataset.gcolorReset}」を自動の色に戻しました`); }
+  });
+  // 振り返りでは、上の「絞り込み」をたたんでおき、ボタンで開く
+  document.addEventListener('click', e => {
+    if (!e.target.closest('#lookMoreBtn')) return;
+    const open = document.body.classList.toggle('look-filters-open');
+    $('lookMoreBtn').setAttribute('aria-expanded', String(open));
+    $('lookMoreBtn').textContent = open ? 'くわしい絞り込みを閉じる' : 'くわしい絞り込み（年・体制・会場・曲など）';
+    if (open) $('filterPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+  // 候補の管理：グループの色
+  function renderGroupColors() {
+    const box = $('colorList'); if (!box) return;
+    const groups = sortJa(new Set([...cand.groups, ...view.groups]));
+    box.innerHTML = groups.length ? groups.map(g => {
+      const own = !!(cand.groupColors && cand.groupColors[g]);
+      return `<div class="color-row"><input type="color" value="${gColor(g)}" data-gcolor="${esc(g)}" aria-label="${esc(g)}の色"><span class="cname">${esc(g)}</span>${own ? `<button type="button" class="btn sm" data-gcolor-reset="${esc(g)}">自動の色に戻す</button>` : '<span class="hint">自動の色</span>'}</div>`;
+    }).join('') : '<p class="empty">グループがまだありません。</p>';
+  }
+  document.addEventListener('change', e => {
+    const i = e.target.closest('[data-gcolor]'); if (!i) return;
+    cand.groupColors = { ...(cand.groupColors || {}), [i.dataset.gcolor]: i.value };
+    Store.saveCandidates(); renderAll(); toast(`「${i.dataset.gcolor}」の色を変えました`);
+  });
+
   // ================= 描画まとめ =================
   let renderPaused = false; // 大量に書き込む間は画面の描き直しを止める
   function renderAll() {
@@ -5294,6 +5471,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     renderCalendar();
     renderRankings();
     renderManage();
+    renderGroupColors();
     renderChekiBulk();
     refreshLineupSelect(false);
     renderCostumePreview();

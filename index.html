@@ -1017,7 +1017,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   let liveLineup = new Map();       // ライブID → 体制key
 
   function emptyCandidates() {
-    return { venues: new Set(), groups: new Set(), liveTypes: new Set(DEFAULT_TYPES), member: new Map(), song: new Map(), costume: new Map(), cheki: new Map(), lineups: [], accounts: {}, mergeIgnore: [], timetree: { worker: '', cals: {} }, setoriTags: {}, searchWords: {}, learn: { names: {}, types: {}, venues: {} } };
+    return { venues: new Set(), groups: new Set(), liveTypes: new Set(DEFAULT_TYPES), member: new Map(), song: new Map(), costume: new Map(), cheki: new Map(), lineups: [], accounts: {}, mergeIgnore: [], timetree: { worker: '', cals: {} }, setoriTags: {}, searchWords: {}, learn: { names: {}, types: {}, venues: {} }, groupColors: {} };
   }
   function candToJSON(c) {
     const o = { venues: [...c.venues], groups: [...c.groups], liveTypes: [...c.liveTypes] };
@@ -1030,6 +1030,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     o.timetree = { worker: (c.timetree && c.timetree.worker) || '', cals: { ...((c.timetree && c.timetree.cals) || {}) } };
     const L = c.learn || {};
     o.learn = { names: { ...(L.names || {}) }, types: { ...(L.types || {}) }, venues: { ...(L.venues || {}) } };
+    o.groupColors = { ...(c.groupColors || {}) }; // グループの色（UI試作版で設定。こちらでは消さずに残す）
     return o;
   }
   function candFromJSON(o) {
@@ -1046,6 +1047,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const LL = o.learn && typeof o.learn === 'object' ? o.learn : {};
     const obj = x => (x && typeof x === 'object' ? { ...x } : {});
     c.learn = { names: obj(LL.names), types: obj(LL.types), venues: obj(LL.venues) };
+    c.groupColors = obj(o.groupColors);
     const tt = o.timetree && typeof o.timetree === 'object' ? o.timetree : {};
     c.timetree = { worker: typeof tt.worker === 'string' ? tt.worker : '', cals: tt.cals && typeof tt.cals === 'object' ? { ...tt.cals } : {} };
     return c;
