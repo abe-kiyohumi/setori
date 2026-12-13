@@ -21,6 +21,11 @@ body { margin: 0; }
 /* スマホで横にはみ出して右に空白ができないように（clip は上の見出しの固定表示を邪魔しない）。横向きで文字が勝手に大きくなるのも止める */
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; overflow-x: clip; }
 body { overflow-x: clip; max-width: 100%; }
+/* iPhone（Safari）は長いURL・長い選択肢・長い名前に合わせて画面を横に広げてしまうので、枠の中で折り返す・縮めるようにする */
+body { overflow-wrap: anywhere; }
+.panel > *, .grid2 > *, .cards > *, .row > *, .kindbar > *, .chips > *, details, summary { min-width: 0; max-width: 100%; }
+.field, select, input, textarea, iframe, img, video { max-width: 100%; }
+select.field { min-width: 0; text-overflow: ellipsis; }
 :root { padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
 
 /* Layout: 1カラムの作業帳。上部固定タブで「記録する / 一覧 / ランキング / 候補」を切り替え。ペンライトのピンクをアクセントに一点だけ使う */
@@ -4209,7 +4214,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     { v: '5.2', date: '2026/12/13', items: [
       'ver の画面に「改善メモ」：思いついた改善点を書いておくと自動で保存され、次に開いたときも残る（ログイン中はほかの端末とも同じ）。メモがあると ver の横に印',
       '絞り込みの書き込み状況に「チェキ未書き込み」（行った日で、チェキが0枚の記録）',
-      'スマホで横にはみ出して右側に空白ができないように（横向きで文字が大きくなるのも止める）',
+      'スマホで横にはみ出して右側に空白ができないように（長いURL・長い選択肢・長い名前は枠の中で折り返す。横向きで文字が大きくなるのも止める）',
     ] },
     { v: '5.1', date: '2026/12/11', items: [
       '共有スペースでほかの人が確認待ちから記録したとき、確認待ちタブに「だれが・どのライブを記録したか」を表示',
