@@ -228,6 +228,19 @@ h4 { margin: 0; font-size: 0.88rem; color: var(--muted); letter-spacing: 0.03em;
 .bulk-row.has .t::after { content: " ●"; color: var(--accent); font-size: 0.7rem; }
 .stepper { display: inline-flex; align-items: center; gap: 4px; }
 .stepper button { width: 34px; height: 34px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: 1.1rem; cursor: pointer; }
+.ck-list { display: flex; flex-direction: column; gap: 6px; }
+.ck-row { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; padding: 6px 8px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); }
+.ck-row.oshi { border-color: var(--accent); }
+.ck-row.zero .ck-name { color: var(--muted); }
+.ck-row .ck-name { flex: 1 1 auto; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.ck-row .ck-u { font-size: .85rem; color: var(--muted); flex: none; }
+.ck-row .stepper, .ck-row .ck-del { flex: none; }
+.ck-row .ck-del { border: 0; background: transparent; color: var(--muted); width: 30px; height: 30px; border-radius: 50%; cursor: pointer; font-size: 1rem; }
+.ck-row .ck-del:hover { background: var(--danger-soft); color: var(--danger); }
+.ck-list.off .ck-row { opacity: .5; }
+.ck-star { color: var(--accent); margin-right: 3px; }
+.oshi-pick button { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 4px 12px; font: inherit; font-size: .88rem; cursor: pointer; }
+.oshi-pick button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); font-weight: 700; }
 .stepper input { width: 54px; text-align: center; padding: 6px 4px; font-variant-numeric: tabular-nums; }
 .bulk-save { position: sticky; bottom: calc(10px + env(safe-area-inset-bottom, 0px)); z-index: 15; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow); padding: 10px 14px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
 .rank li.rank-sep { border-bottom: 1px solid var(--line); padding-top: 14px; color: var(--muted); font-size: 0.8rem; font-weight: 700; letter-spacing: 0.05em; }
@@ -568,7 +581,9 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
 
       <div class="panel inset" id="chekiPanel">
         <h3 id="chekiHead">チェキ</h3>
-        <div id="chekiChips" class="chips"></div>
+        <label class="attend" id="noChekiRow"><input type="checkbox" id="noCheki"> チェキをとらなかった <span class="hint">（未書き込みの絞り込みに出さない）</span></label>
+        <div id="chekiChips" class="ck-list"></div>
+        <p class="hint" id="chekiOshiHint"></p>
         <div class="row">
           <div class="grow"><input id="chekiPartnerInput" class="field" placeholder="チェキ相手（一部で候補表示）"></div>
           <input id="chekiCountInput" class="field count" type="number" min="1" value="1" aria-label="枚数">
@@ -670,7 +685,7 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
         <option value="setlist">セトリ書き込み済み</option>
         <option value="nosetlist">セトリ未書き込み</option>
         <option value="nocostume">衣装 未書き込み</option>
-        <option value="nocheki">チェキ未書き込み（行った日のみ）</option>
+        <option value="nocheki">チェキ未書き込み（行った日のみ・とらなかったは除く）</option>
       </select></div>
     </div>
     <details id="moreFilters">
@@ -797,6 +812,7 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
           <option value="has">チェキを入力済みのライブだけ</option>
         </select></div>
       </div>
+      <div id="bkPeople" class="chips oshi-pick"></div>
       <p id="bkSummary" class="hint"></p>
     </div>
     <div id="bkBody" class="panel" hidden>
@@ -829,6 +845,16 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
       <div id="shareBody"></div>
     </details>
     <p class="hint">ここに登録した候補は、入力欄で文字の一部を打つと表示されます。ライブで使った項目は自動で候補に入ります。</p>
+    <div class="panel" id="oshiManage">
+      <h2>推しメン</h2>
+      <p class="hint">グループごとに何人でも設定できます。ライブを記録するとき、チェキの欄に推しメンが最初から入るので、枚数を入れるだけで記録できます（0枚のままなら保存されません）。推しメンは自分だけの設定です（共有スペースのほかの人には見えません）。</p>
+      <div><label class="lbl" for="oshiGroup">グループ</label><select id="oshiGroup" class="field"><option value="">グループを選択…</option></select></div>
+      <div id="oshiBody" hidden>
+        <p class="hint" style="margin-bottom:6px">メンバーを押すと推しメンに追加・解除できます（★が推しメン）</p>
+        <div id="oshiPick" class="chips oshi-pick"></div>
+        <div class="row" style="margin-top:10px"><div class="grow"><input id="oshiInput" class="field" placeholder="メンバーにいない人は名前を入力して追加"></div><button type="button" id="oshiAdd" class="btn">追加</button></div>
+      </div>
+    </div>
     <div class="panel" id="lineupManage">
       <h2>グループ・体制・メンバー</h2>
       <div><label class="lbl" for="lmGroup">グループ</label><select id="lmGroup" class="field"><option value="">グループを選択…</option></select></div>
@@ -1040,7 +1066,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   let fFill = 'all';
   const hasCostume = d => partsOf(d).some(p => p.costume);
   // チェキ未書き込み：行った（これからの日は除く）のにチェキが0枚の記録。チェキ会のみ・オンラインチェキも含む
-  const fillOk = d => fFill === 'all' || (fFill === 'nocheki' ? attended(d) && (d.date || '') <= todayStr() && !chekiSum(d)
+  const fillOk = d => fFill === 'all' || (fFill === 'nocheki' ? attended(d) && !d.noCheki && (d.date || '') <= todayStr() && !chekiSum(d)
     : isLive(d) && (fFill === 'setlist' ? hasSetlist(d) : fFill === 'nosetlist' ? !hasSetlist(d) : !hasCostume(d)));
   let fKind = 'all', fType = 'all', fFrom = '', fTo = '', fSong = '', fVenue = '', fCostume = '', fMember = '';
   let lineupMap = new Map();        // key → 体制（名前・期間付き）
@@ -1232,7 +1258,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ----- 共有スペース：みんなで共有する記録と、人ごとの「行った・チェキ・メモ」を分けて保存する -----
   // 共有：spaces/{スペースID}/lives・meta/candidates・pending・costumeThumbs・costumeFull・notes（公開したメモ・チェキ）・members・invites
   // 個人：users/{自分のID}/personal/{ライブID}（行った・自分のメモ・チェキ・公開するか）、users/{ID}/lives（チェキ会のみ・オンラインチェキの記録）
-  const PERSONAL_TOP = ['attended', 'memo', 'chekiDetails', 'chekiTweets', 'shareMemo', 'shareCheki', 'personalOnly', 'info'];
+  const PERSONAL_TOP = ['attended', 'memo', 'chekiDetails', 'chekiTweets', 'shareMemo', 'shareCheki', 'personalOnly', 'info', 'noCheki'];
   // メモのうち、TimeTreeの情報と「元ツイート」の行はみんなで共有、それ以外は自分のメモ
   function splitSharedMemo(memo) {
     const tt = splitTTMemo(memo);
@@ -1248,7 +1274,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     shared.info = m.info;
     if (Array.isArray(e.parts)) shared.parts = e.parts.map(({ chekiDetails, chekiTweets, ...q }) => q);
     const personal = {
-      attended: e.attended !== false, memo: m.mine, shareMemo: !!e.shareMemo, shareCheki: !!e.shareCheki, updatedAt: Date.now(),
+      attended: e.attended !== false, memo: m.mine, shareMemo: !!e.shareMemo, shareCheki: !!e.shareCheki, noCheki: !!e.noCheki, updatedAt: Date.now(),
       cheki: partsOf(e).map(x => ({ chekiDetails: x.chekiDetails || [], chekiTweets: x.chekiTweets || [] })),
     };
     return { shared: JSON.parse(JSON.stringify(shared)), personal: JSON.parse(JSON.stringify(personal)) };
@@ -1259,7 +1285,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       return { ...x, chekiDetails: c.chekiDetails || [], chekiTweets: c.chekiTweets || [] };
     });
     const memo = [sh.info || '', (pe && pe.memo) || ''].filter(Boolean).join('\n');
-    return withParts({ ...sh, attended: pe ? pe.attended !== false : false, memo, shareMemo: !!(pe && pe.shareMemo), shareCheki: !!(pe && pe.shareCheki) }, parts);
+    return withParts({ ...sh, attended: pe ? pe.attended !== false : false, memo, shareMemo: !!(pe && pe.shareMemo), shareCheki: !!(pe && pe.shareCheki), noCheki: !!(pe && pe.noCheki) }, parts);
   }
   const sharedSig = x => { const { updatedAt, updatedBy, updatedByName, ...r } = x || {}; return JSON.stringify(r, Object.keys(r).sort()); };
 
@@ -1280,10 +1306,11 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         liveData = []; deletedLiveData = []; cand = emptyCandidates(); costumeImgs = []; pendingData = [];
         this.space = null; this.profileSpace = null;
         showAuth(user);
-        if (!user) { this.uid = null; this.mode = 'signedout'; setSync(); devMemoUser(null); renderAll(); return; }
+        if (!user) { this.uid = null; this.mode = 'signedout'; setSync(); devMemoUser(null); oshiUser(null); renderAll(); return; }
         this.uid = user.uid; this.userName = user.displayName || user.email || ''; this.mode = 'cloud'; setSync();
         // 改善メモ（自分だけ。users/自分のID/meta/devMemo）
-        devMemoUser(user.uid);
+        devMemoUser(user.uid); oshiUser(user.uid);
+        this.unsubs.push(onSnapshot(doc(fs, 'users', user.uid, 'meta', 'oshi'), snap => oshiRemote(snap.exists() ? snap.data() : null), () => { }));
         this.unsubs.push(onSnapshot(doc(fs, 'users', user.uid, 'meta', 'devMemo'), snap => devMemoRemote(snap.exists() ? snap.data() : null), () => { }));
         // 自分のプロフィール（参加している共有スペース）が変わったら、読み込み先を切り替える
         this.unsubs.push(onSnapshot(doc(fs, 'users', user.uid, 'meta', 'profile'), snap => {
@@ -1295,6 +1322,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       });
     },
     stopData() { this.dataUnsubs.forEach(u => u()); this.dataUnsubs = []; },
+    saveOshi(o) { if (this.uid) setDoc(doc(fs, 'users', this.uid, 'meta', 'oshi'), JSON.parse(JSON.stringify(o))).catch(writeError); },
     saveDevMemo(m) { if (this.uid) setDoc(doc(fs, 'users', this.uid, 'meta', 'devMemo'), m).catch(writeError); },
     async startData(sid) {
       this.stopData();
@@ -1686,14 +1714,16 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const hide = () => { box.hidden = true; active = -1; };
     function render() {
       const raw = input.value, q = norm(raw);
-      const matched = getItems().filter(Boolean).map(v => ({ v, n: norm(v) })).filter(o => !q || o.n.includes(q));
+      const matched = getItems().filter(Boolean).map((v, i) => ({ v, n: norm(v), i })).filter(o => !q || o.n.includes(q));
+      // opts.top（推しメンなど）は上に、opts.ordered なら渡した順（体制の並び）のまま
+      const top = new Set((opts.top ? opts.top() : []).map(norm)), isTop = o => top.has(o.n) ? 0 : 1;
       // カバー曲は候補のいちばん下にまとめる
-      matched.sort((a, b) => (isCover(a.v) - isCover(b.v)) || ((a.n.startsWith(q) ? 0 : 1) - (b.n.startsWith(q) ? 0 : 1)) || a.v.localeCompare(b.v, 'ja'));
+      matched.sort((a, b) => (isTop(a) - isTop(b)) || (isCover(a.v) - isCover(b.v)) || ((a.n.startsWith(q) ? 0 : 1) - (b.n.startsWith(q) ? 0 : 1)) || (opts.ordered ? a.i - b.i : a.v.localeCompare(b.v, 'ja')));
       items = matched.map(o => o.v); // 件数で切らずに全部出す（枠の中でスクロール）
       if (!items.length || (items.length === 1 && items[0] === raw)) { hide(); return; }
       const firstCover = items.findIndex(isCover);
       box.innerHTML = items.map((v, i) => (i === firstCover && i > 0 ? '<li class="ac-more">カバー曲</li>' : '')
-        + `<li class="ac-item${i === active ? ' active' : ''}" data-i="${i}">${highlight(v, raw)}</li>`).join('');
+        + `<li class="ac-item${i === active ? ' active' : ''}" data-i="${i}">${top.has(norm(v)) ? '<span class="ck-star" aria-label="推しメン">★</span>' : ''}${highlight(v, raw)}</li>`).join('');
       box.hidden = false;
     }
     function pick(i) {
@@ -1732,7 +1762,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   attachAutocomplete(F.group, () => [...view.groups]);
   attachAutocomplete(F.costume, () => gItems('costume', curGroup()));
   attachAutocomplete($('memberInput'), () => gItems('member', curGroup()).filter(m => !currentMembers.includes(m)), { onPick: addMember, onEnter: addMember });
-  attachAutocomplete($('chekiPartnerInput'), () => [...new Set([...gItems('cheki', curGroup()), ...gItems('member', curGroup())])], { onEnter: () => addCheki() });
+  attachAutocomplete($('chekiPartnerInput'), () => chekiCands().filter(n => !currentCheki.some(c => norm(c.name) === norm(n) && (+c.count || 0) > 0)), { onEnter: () => addCheki(), top: () => oshiOf(curGroup()), ordered: true });
   attachAutocomplete($('addSongInput'), () => gItems('song', curGroup()), { onPick: addSong, onEnter: addSong });
   $('liveEntryForm').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') e.preventDefault(); });
 
@@ -1763,7 +1793,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     currentLineup = key;
     const l = lineupMap.get(key);
     if (l) currentMembers = [...l.members];
-    renderMembers();
+    renderMembers(); renderCheki();
   }
   // 体制の選択肢を更新。auto=true なら日付から自動で選ぶ（手で選んだ後は変えない）
   function refreshLineupSelect(auto) {
@@ -1779,7 +1809,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     sel.innerHTML = !g ? '<option value="">先にグループを入力してください</option>'
       : '<option value="">（体制を選ばない）</option>' + list.map(l => `<option value="${esc(l.key)}">${esc(l.name)}（${esc(l.period)}）</option>`).join('');
     sel.value = currentLineup;
-    renderMembers();
+    renderMembers(); renderCheki();
   }
   $('lineupSelect').addEventListener('change', e => { lineupManual = true; if (e.target.value) setLineup(e.target.value); else { currentLineup = ''; renderMembers(); } });
   F.group.addEventListener('change', () => refreshLineupSelect(true));
@@ -1794,18 +1824,123 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   }
   $('addMemberBtn').addEventListener('click', () => addMember($('memberInput').value));
 
-  function renderCheki() {
-    $('chekiChips').innerHTML = currentCheki.length
-      ? currentCheki.map((c, i) => `<span class="chip">${esc(c.name)} ×${c.count}<button type="button" data-i="${i}" aria-label="削除">×</button></span>`).join('')
-      : '<p class="empty">チェキなし</p>';
+  // ================= 推しメン（自分だけの設定。users/自分のID/meta/oshi） =================
+  // 端末の中（localStorage）とアカウント（Firestore）の両方に保存し、新しく変えたほうを使う
+  var oshiData = { groups: {}, at: 0 }, oshiKey = 'setori-oshi:guest';
+  function oshiOf(g) { return (oshiData.groups && oshiData.groups[String(g || '').trim()]) || []; }
+  function isOshi(g, n) { return oshiOf(g).some(x => norm(x) === norm(n)); }
+  function oshiLocal() { try { const o = JSON.parse(localStorage.getItem(oshiKey) || 'null'); return o && o.groups ? o : null; } catch (e) { return null; } }
+  function oshiApply(o) {
+    oshiData = { groups: o.groups || {}, at: o.at || 0 };
+    try { localStorage.setItem(oshiKey, JSON.stringify(oshiData)); } catch (e) { }
+    renderCheki(); renderOshiManage(); if (typeof renderChekiBulk === 'function') renderChekiBulk();
   }
-  $('chekiChips').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { currentCheki.splice(+b.dataset.i, 1); renderCheki(); } });
+  function oshiUser(uid) { oshiKey = 'setori-oshi:' + (uid || 'guest'); oshiApply(oshiLocal() || { groups: {}, at: 0 }); }
+  function oshiRemote(r) {
+    const local = oshiLocal();
+    if (r && (r.at || 0) >= (local ? local.at : 0)) { if (JSON.stringify(r.groups || {}) !== JSON.stringify(oshiData.groups)) oshiApply(r); }
+    else if (local && local.at) Store.saveOshi(local); // 端末のほうが新しいので送る
+  }
+  function setOshi(g, names) {
+    g = String(g || '').trim(); if (!g) return;
+    const groups = { ...oshiData.groups };
+    const list = [...new Map(names.filter(Boolean).map(n => [norm(n), n])).values()];
+    if (list.length) groups[g] = list; else delete groups[g];
+    const o = { groups, at: Date.now() };
+    oshiApply(o); Store.saveOshi(o);
+  }
+  function toggleOshi(g, n) {
+    const cur = oshiOf(g);
+    setOshi(g, isOshi(g, n) ? cur.filter(x => norm(x) !== norm(n)) : [...cur, n]);
+  }
+  // グループのメンバー全員（新しい体制の並び順 → それ以外）
+  function groupMembers(g) {
+    g = String(g || '').trim(); if (!g) return [];
+    const out = [], add = m => { if (m && !out.some(x => norm(x) === norm(m))) out.push(m); };
+    lineupsOfGroup(g).slice().reverse().forEach(l => l.members.forEach(add));
+    gItems('member', g).forEach(add);
+    return out;
+  }
+  // その日に出ていたメンバー（体制 → 手で入れたメンバー）。わからなければ null
+  function chekiStage() {
+    if (getKind() !== 'live') return null;
+    const l = currentLineup && lineupMap.get(currentLineup);
+    if (l) return [...l.members];
+    return currentMembers.length ? [...currentMembers] : null;
+  }
+  // 記録のときのチェキ相手の候補：推しメン → その日の体制（なければグループ全員）。ほかのグループの人は出さない
+  function chekiCands() {
+    const g = curGroup(), st = chekiStage();
+    let base = st || groupMembers(g);
+    if (!base.length) base = gItems('cheki', g); // メンバーが登録されていないグループだけ、以前のチェキ相手
+    const os = oshiOf(g).filter(o => !st || st.some(m => norm(m) === norm(o)));
+    return [...new Map([...os, ...base].map(n => [norm(n), n])).values()];
+  }
+  // チェキ一括の相手：推しメン → グループのメンバー全員
+  function bkPeople(g) {
+    let base = groupMembers(g);
+    if (!base.length) base = gItems('cheki', g);
+    return [...new Map([...oshiOf(g), ...base].map(n => [norm(n), n])).values()];
+  }
+  // チェキ欄に推しメンを入れておく（0枚＝まだ入力していない。0枚のままなら保存しない）
+  var chekiRemoved = new Set();
+  function ensureOshiCheki() {
+    const g = curGroup(), os = oshiOf(g), st = chekiStage();
+    const inStage = n => !st || st.some(m => norm(m) === norm(n));
+    // 自動で入れた空欄（0枚）のうち、いまのグループの推しメンでない・その日の体制にいない人は外す（グループや体制を変えたとき）
+    currentCheki = currentCheki.filter(c => (+c.count || 0) > 0 || !c.auto || (os.some(o => norm(o) === norm(c.name)) && inStage(c.name)));
+    os.forEach(o => {
+      if (!inStage(o)) return; // その日の体制にいない推しメンは入れない
+      if (chekiRemoved.has(norm(o)) || currentCheki.some(c => norm(c.name) === norm(o))) return;
+      currentCheki.push({ name: o, count: 0, auto: true });
+    });
+    const rank = c => isOshi(g, c.name) ? 0 : 1;
+    currentCheki = currentCheki.map((c, i) => [c, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(x => x[0]);
+  }
+  function renderCheki() {
+    ensureOshiCheki();
+    const g = curGroup(), live = getKind() === 'live';
+    $('noChekiRow').hidden = !live;
+    $('chekiChips').classList.toggle('off', live && $('noCheki').checked);
+    $('chekiChips').innerHTML = currentCheki.length
+      ? currentCheki.map((c, i) => {
+        const n = +c.count || 0, o = isOshi(g, c.name);
+        return `<div class="ck-row${o ? ' oshi' : ''}${n ? '' : ' zero'}"><span class="ck-name">${o ? '<span class="ck-star" title="推しメン">★</span>' : ''}${esc(c.name)}</span>`
+          + `<span class="stepper"><button type="button" data-ck-step="-1" data-i="${i}" aria-label="${esc(c.name)}を1枚減らす">−</button><input class="field" type="number" min="0" inputmode="numeric" value="${n}" data-ck-in="${i}" aria-label="${esc(c.name)}の枚数"><button type="button" data-ck-step="1" data-i="${i}" aria-label="${esc(c.name)}を1枚増やす">＋</button></span>`
+          + `<span class="ck-u">枚</span><button type="button" class="ck-del" data-ck-del="${i}" aria-label="${esc(c.name)}を外す">×</button></div>`;
+      }).join('')
+      : '<p class="empty">チェキなし</p>';
+    $('chekiOshiHint').textContent = !g ? '' : oshiOf(g).length
+      ? '★は推しメンです。枚数を入れるだけで記録できます（0枚のままなら保存されません）。'
+      : '「候補の管理」で推しメンを設定すると、ここに最初から入るようになります。';
+  }
+  const chekiTook = () => { if ($('noCheki').checked) { $('noCheki').checked = false; $('chekiChips').classList.remove('off'); } };
+  $('chekiChips').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.ckDel !== undefined) {
+      const c = currentCheki[+b.dataset.ckDel];
+      if (c) { chekiRemoved.add(norm(c.name)); currentCheki.splice(+b.dataset.ckDel, 1); }
+    } else if (b.dataset.ckStep) {
+      const c = currentCheki[+b.dataset.i];
+      if (c) { c.count = Math.max(0, (+c.count || 0) + (+b.dataset.ckStep)); if (c.count) chekiTook(); }
+    }
+    renderCheki();
+  });
+  $('chekiChips').addEventListener('input', e => {
+    const inp = e.target.closest('[data-ck-in]'); if (!inp) return;
+    const c = currentCheki[+inp.dataset.ckIn]; if (!c) return;
+    c.count = Math.max(0, parseInt(inp.value, 10) || 0);
+    inp.closest('.ck-row').classList.toggle('zero', !c.count);
+    if (c.count) chekiTook();
+  });
+  $('noCheki').addEventListener('change', () => $('chekiChips').classList.toggle('off', $('noCheki').checked));
   function addCheki() {
     const name = $('chekiPartnerInput').value.trim(), count = parseInt($('chekiCountInput').value, 10);
     if (!name) { toast('チェキ相手の名前を入力してください', 'error'); return; }
     if (!(count > 0)) { toast('枚数は1以上で入力してください', 'error'); return; }
     const ex = currentCheki.find(c => norm(c.name) === norm(name));
-    if (ex) ex.count += count; else currentCheki.push({ name, count });
+    if (ex) ex.count = (+ex.count || 0) + count; else currentCheki.push({ name, count });
+    chekiRemoved.delete(norm(name)); chekiTook();
     $('chekiPartnerInput').value = ''; $('chekiCountInput').value = '1';
     renderCheki();
   }
@@ -1999,7 +2134,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       setKind('live');
       return toast('ステージが2つ以上あるので切り替えられません。先にステージを1つにしてください', 'error');
     }
-    applyKind();
+    applyKind(); renderCheki();
   }));
 
   // ----- ステージ・部の切り替え -----
@@ -2044,7 +2179,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   $('delPartBtn').addEventListener('click', async () => {
     savePartFromForm();
     const p = formParts[activePart];
-    const hasData = p.costume || splitSongs(p.setlist).length || p.chekiDetails.length || p.chekiTweets.length;
+    const hasData = p.costume || splitSongs(p.setlist).length || p.chekiDetails.some(c => (+c.count || 0) > 0) || p.chekiTweets.length;
     if (hasData && !await confirmBox(`「${partName(p, activePart)}」を削除しますか？このステージの衣装・チェキ・セットリストも消えます。`)) return;
     formParts.splice(activePart, 1);
     if (!formParts.length) formParts = [emptyPartSafe()];
@@ -2057,8 +2192,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     if ($('memberInput').value.trim()) addMember($('memberInput').value);
     const old = editingId ? liveData.find(x => x.id === editingId) : null;
     savePartFromForm();
-    // 何も入っていないステージは捨てる
-    const parts = formParts.filter((p, i) => formParts.length === 1 || p.label || p.costume || splitSongs(p.setlist).length || p.chekiDetails.length || p.chekiTweets.length);
+    // チェキは0枚（推しメンの空欄など）を捨てる。何も入っていないステージは捨てる
+    const cleanParts = formParts.map(p => ({ ...p, chekiDetails: (p.chekiDetails || []).map(c => ({ name: c.name, count: parseInt(c.count, 10) || 0 })).filter(c => c.count > 0) }));
+    const parts = cleanParts.filter((p, i) => cleanParts.length === 1 || p.label || p.costume || splitSongs(p.setlist).length || p.chekiDetails.length || p.chekiTweets.length);
     const kind = getKind(), live = kind === 'live';
     const entry = withParts({
       id: editingId || genId(), kind, attended: kind !== 'live' || $('liveAttended').checked,
@@ -2071,6 +2207,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     }, parts.length ? parts : [emptyPartSafe()]);
     if (formTT && formTT.id) { entry.timetreeId = formTT.id; if (formTT.cal) entry.timetreeCal = formTT.cal; }
     if (!live) { entry.setlist = ''; delete entry.parts; }
+    entry.noCheki = live && $('noCheki').checked && !chekiSum(entry); // チェキをとらなかった（1枚でも入っていれば外す）
     // 新しく記録するときはセットリスト（チェキのみの記録はチェキ）も必須。編集のときは日付とグループだけ
     const missing = [['日付', entry.date], ['グループ', entry.group], ...(editingId ? [] : [live ? ['セットリスト', entry.setlist] : ['チェキ（相手と枚数）', entry.chekiDetails.length]])]
       .filter(([, v]) => !v).map(([k]) => k);
@@ -2109,7 +2246,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   function resetForm() {
     formTT = null; showFormTT(); pendingEditId = ''; pendingEditData = null; if (typeof showSourcePanel === 'function') showSourcePanel(null);
     $('liveEntryForm').reset();
-    currentCheki = []; currentMembers = []; currentLineup = ''; lineupManual = false; currentChekiTweets = []; renderChekiTweets();
+    currentCheki = []; chekiRemoved = new Set(); currentMembers = []; currentLineup = ''; lineupManual = false; currentChekiTweets = []; renderChekiTweets();
     tweetAccount = ''; lastFetched = ''; currentHints = []; renderHints([]); $('parseResult').hidden = true; $('tweetUrl').value = ''; $('tweetText').value = '';
     loadedTweets = []; if (typeof renderLoaded === 'function') renderLoaded();
     formParts = [emptyPartSafe()]; activePart = 0; renderPartTabs();
@@ -2132,7 +2269,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     formTT = tm ? { block: tm.block, id: d.timetreeId || ttIdFromUrl(tm.url), cal: d.timetreeCal || '' } : (d.timetreeId ? { block: '', id: d.timetreeId, cal: d.timetreeCal || '' } : null);
     F.memo.value = tm ? tm.rest : (d.memo || '');
     showFormTT();
-    currentMembers = [...(d.members || [])];
+    currentMembers = [...(d.members || [])]; chekiRemoved = new Set();
+    $('noCheki').checked = !!d.noCheki;
     formParts = clone(partsOf(d)); loadPartToForm(0);
     $('liveAttended').checked = attended(d);
     $('shareMemo').checked = !!d.shareMemo; $('shareCheki').checked = !!d.shareCheki;
@@ -2168,7 +2306,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const pics = p.costume ? imgsOf(d.group, p.costume) : [];
     return `${withCostume ? `<span class="sub">衣装: ${esc(p.costume || '未記録')}</span>` : ''}
         ${pics.length && !deleted ? `<div class="thumbs">${pics.slice(0, 4).map(x => thumbTag(x, 'sm')).join('')}</div>` : ''}
-        ${cheki ? `<span class="sub">チェキ: ${cheki}</span>` : ''}
+        ${cheki ? `<span class="sub">チェキ: ${cheki}</span>` : d.noCheki ? '<span class="sub">チェキ: とらなかった</span>' : ''}
         ${!deleted && p.chekiTweets.length ? `<details class="tweets"><summary>チェキツイート（${p.chekiTweets.length}件）</summary><div class="tweet-embeds">${p.chekiTweets.map(t => `<a href="${esc(t.url)}" target="_blank" rel="noopener" data-tweet="${esc(tweetId(t.url))}">${esc(t.text ? (t.text.length > 60 ? t.text.slice(0, 60) + '…' : t.text) : t.url)}</a>`).join('')}</div></details>` : ''}
         ${deleted ? '' : `<details><summary>セットリスト（${songs.length}曲）</summary><ol>${songs.map(s => `<li>${esc(s)}</li>`).join('')}</ol></details>`}`;
   }
@@ -2218,7 +2356,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         <span class="sub">${scope === 'all' ? (attended(d) ? '<span class="tag att">行った</span>' : '<span class="tag noatt">行っていない</span>') : ''}${isLive(d) && !hasSetlist(d) ? '<span class="tag nosl">セトリ未記入</span>' : ''}${d.liveType ? `<span class="tag">${esc(d.liveType)}</span>` : ''}<b>${esc(d.group || '—')}</b> ／ ${esc(d.venue || '会場未記録')} ／ 衣装: ${esc(d.costume || '未記録')}</span>
         ${d.costume && !deleted && imgsOf(d.group, d.costume).length ? `<div class="thumbs">${imgsOf(d.group, d.costume).slice(0, 4).map(x => thumbTag(x, 'sm')).join('')}</div>` : ''}
         ${memberLine(d)}
-        ${cheki ? `<span class="sub">チェキ: ${cheki}</span>` : ''}
+        ${cheki ? `<span class="sub">チェキ: ${cheki}</span>` : d.noCheki ? '<span class="sub">チェキ: とらなかった</span>' : ''}
         ${!deleted && d.chekiTweets && d.chekiTweets.length ? `<details class="tweets"><summary>チェキツイート（${d.chekiTweets.length}件）</summary><div class="tweet-embeds">${d.chekiTweets.map(t => `<a href="${esc(t.url)}" target="_blank" rel="noopener" data-tweet="${esc(tweetId(t.url))}">${esc(t.text ? (t.text.length > 60 ? t.text.slice(0, 60) + '…' : t.text) : t.url)}</a>`).join('')}</div></details>` : ''}
         ${deleted ? '' : `<details><summary>セットリスト（${songs.length}曲）</summary><ol>${songs.map(s => `<li>${esc(s)}</li>`).join('')}</ol></details>`}
         ${deleted ? '' : memoHTML(d) + spaceNotesHTML(d)}
@@ -2673,7 +2811,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   const bkPerson = () => $('bkPerson').value.trim();
   // そのステージでのこの人の枚数（表記ゆれは同じ人として扱う）
   const countIn = (p, name) => p.chekiDetails.filter(c => norm(c.name) === norm(name)).reduce((n, c) => n + (parseInt(c.count, 10) || 0), 0);
-  attachAutocomplete($('bkPerson'), () => [...new Set([...gItems('member', bkGroup()), ...gItems('cheki', bkGroup())])], {
+  attachAutocomplete($('bkPerson'), () => bkPeople(bkGroup()), { top: () => oshiOf(bkGroup()), ordered: true,
     onPick: v => { $('bkPerson').value = v; bkEdits.clear(); renderChekiBulk(); },
   });
   function renderChekiBulk() {
@@ -2685,6 +2823,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const ySel = $('bkYear'), yKeep = ySel.value;
     ySel.innerHTML = '<option value="all">すべて</option>' + years.map(y => `<option value="${y}">${y}年</option>`).join('');
     ySel.value = years.includes(yKeep) ? yKeep : 'all';
+    const people = g ? bkPeople(g) : [];
+    $('bkPeople').innerHTML = people.map(n => `<button type="button" data-bkp="${esc(n)}" aria-pressed="${norm(n) === norm(person)}">${isOshi(g, n) ? '<span class="ck-star">★</span>' : ''}${esc(n)}</button>`).join('');
+    $('bkPeople').hidden = !people.length;
     $('bkBody').hidden = $('bkAddBox').hidden = !(g && person);
     if (!g || !person) {
       $('bkSummary').textContent = !g ? 'グループを選んでください。' : 'チェキ相手の名前を入力して候補から選ぶか、Enterを押してください。';
@@ -2746,6 +2887,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   $('bkSearch').addEventListener('input', renderChekiBulk);
   $('bkPerson').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { bkEdits.clear(); renderChekiBulk(); } });
   $('bkPerson').addEventListener('change', () => { bkEdits.clear(); renderChekiBulk(); });
+  $('bkPeople').addEventListener('click', e => { const b = e.target.closest('[data-bkp]'); if (!b) return; $('bkPerson').value = b.dataset.bkp; bkEdits.clear(); renderChekiBulk(); });
   $('bkDiscard').addEventListener('click', () => { bkEdits.clear(); renderChekiBulk(); toast('変更を取り消しました'); });
   $('bkSave').addEventListener('click', () => {
     const person = bkPerson();
@@ -2766,7 +2908,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         const rest = p.chekiDetails.filter(c => norm(c.name) !== norm(person));
         return { ...p, chekiDetails: v ? [...rest, { name: exist ? exist.name : person, count: v }] : rest };
       });
-      if (changed) { Store.putLive(withParts({ ...d, updatedAt: Date.now() }, ps)); n++; }
+      if (changed) { const nd = withParts({ ...d, updatedAt: Date.now() }, ps); if (chekiSum(nd)) nd.noCheki = false; Store.putLive(nd); n++; }
     });
     bkEdits.clear();
     renderChekiBulk();
@@ -2797,6 +2939,32 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       <ul id="list-${k}" class="cand"></ul></div>`;
   $('globalManage').innerHTML = Object.entries(GLOBAL).map(([k, l]) => panelHTML(k, l, false)).join('');
   $('scopedManage').innerHTML = Object.entries(SCOPED).map(([k, l]) => panelHTML(k, l, true)).join('');
+  // ----- 推しメン -----
+  function renderOshiManage() {
+    if (!$('oshiGroup')) return;
+    const sel = $('oshiGroup'), keep = sel.value, groups = sortJa(view.groups);
+    sel.innerHTML = '<option value="">グループを選択…</option>' + groups.map(g => `<option value="${esc(g)}">${esc(g)}${oshiOf(g).length ? `（推し${oshiOf(g).length}人）` : ''}</option>`).join('');
+    sel.value = groups.includes(keep) ? keep : '';
+    const g = sel.value;
+    $('oshiBody').hidden = !g;
+    if (!g) return;
+    const names = [...new Map([...groupMembers(g), ...oshiOf(g)].map(n => [norm(n), n])).values()];
+    $('oshiPick').innerHTML = names.length
+      ? names.map(n => `<button type="button" data-oshi="${esc(n)}" aria-pressed="${isOshi(g, n)}">${isOshi(g, n) ? '★ ' : ''}${esc(n)}</button>`).join('')
+      : '<p class="empty">このグループのメンバーがまだいません。下の欄に名前を入れて追加してください。</p>';
+  }
+  $('oshiGroup').addEventListener('change', renderOshiManage);
+  $('oshiPick').addEventListener('click', e => { const b = e.target.closest('[data-oshi]'); if (b) toggleOshi($('oshiGroup').value, b.dataset.oshi); });
+  attachAutocomplete($('oshiInput'), () => groupMembers($('oshiGroup').value).filter(n => !isOshi($('oshiGroup').value, n)), { ordered: true });
+  function addOshiFromInput() {
+    const g = $('oshiGroup').value, n = $('oshiInput').value.trim();
+    if (!g || !n) return toast('名前を入力してください', 'error');
+    if (!isOshi(g, n)) setOshi(g, [...oshiOf(g), n]);
+    $('oshiInput').value = '';
+    toast(`${n}を${g}の推しメンにしました`);
+  }
+  $('oshiAdd').addEventListener('click', addOshiFromInput);
+  $('oshiInput').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); addOshiFromInput(); } });
   // ----- グループ・体制・メンバー -----
   let lmPicked = [], lmEditKey = '';
   const lmGroup = () => $('lmGroup').value;
@@ -3754,7 +3922,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     } else refreshLineupSelect(true);
     if (r.songs.length) F.setlist.value = r.songs.join('\n');
     r.splitDone = false;
-    if (r.sections && r.sections.length > 1 && getKind() === 'live' && formParts.length === 1 && !currentCheki.length && !currentChekiTweets.length) {
+    if (r.sections && r.sections.length > 1 && getKind() === 'live' && formParts.length === 1 && !currentCheki.some(c => (+c.count || 0) > 0) && !currentChekiTweets.length) {
       formParts = r.sections.map((sec, i) => ({ label: sec.label || `ステージ${i + 1}`, costume: sec.costume || (i === 0 ? r.costume || '' : ''), setlist: sec.songs.join('\n'), chekiDetails: [], chekiTweets: [] }));
       loadPartToForm(0);
       r.splitDone = true;
@@ -4218,6 +4386,12 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.4', date: '2026/12/13', items: [
+      'チェキの欄で、記録したあとも枚数を変えられるように（−・＋・数字。×で外す）',
+      '推しメン：候補の管理でグループごとに何人でも設定・解除できる（自分だけの設定）。ライブを記録するとき（あとからチェキだけ足すときも）チェキの欄に最初から入り、枚数を入れるだけで記録できる。候補でもいちばん上に★付きで出る',
+      'チェキの欄に「このライブではチェキをとらなかった」。チェックしたライブは「チェキ未書き込み」の絞り込みに出ない',
+      'ライブを記録するときのチェキ相手の候補は、その日の体制（なければそのグループ）のメンバーだけに。チェキ一括はグループのメンバー全員をボタンで出す',
+    ] },
     { v: '5.3', date: '2026/12/13', items: [
       'ホーム画面のアプリで開いたとき、いちばん上で下に引っぱると読み込み直す（書きかけ・編集中のものがあるときは確認してから）',
     ] },
@@ -5182,6 +5356,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     renderRankings();
     renderManage();
     renderChekiBulk();
+    renderOshiManage();
     refreshLineupSelect(false);
     renderCostumePreview();
     renderImgModal();
