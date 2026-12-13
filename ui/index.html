@@ -18,6 +18,9 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700;900&family=Noto+Sans+JP:wght@400;500;700&display=swap">
 <style>
 body { margin: 0; }
+/* スマホで横にはみ出して右に空白ができないように（clip は上の見出しの固定表示を邪魔しない）。横向きで文字が勝手に大きくなるのも止める */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; overflow-x: clip; }
+body { overflow-x: clip; max-width: 100%; }
 :root { padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
 
 /* Layout: 1カラムの作業帳。上部固定タブで「記録する / 一覧 / ランキング / 候補」を切り替え。ペンライトのピンクをアクセントに一点だけ使う */
@@ -301,6 +304,12 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
   .to-top:focus-visible { outline: 3px solid var(--accent-soft); outline-offset: 2px; }
   .ver-badge { font: 600 .72rem var(--f-body); vertical-align: middle; margin-left: 4px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-2); color: var(--muted); cursor: pointer; }
   .ver-badge:hover { color: var(--accent); border-color: var(--accent); }
+  .ver-badge.has-memo::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-left: 5px; border-radius: 50%; background: var(--accent); vertical-align: middle; }
+  .devmemo { display: flex; flex-direction: column; gap: 6px; padding: 12px; border-radius: var(--r); background: var(--surface-2); }
+  .devmemo h3 { margin: 0; font-size: 1rem; }
+  .devmemo textarea { min-height: 8em; }
+  .devmemo .st { font-size: .78rem; color: var(--muted); }
+  .ver-h { margin: 4px 0 0; font-size: 1rem; }
   .ver-list { display: flex; flex-direction: column; gap: 14px; }
   .ver-item h3 { margin: 0 0 4px; font-size: 1rem; }
   .ver-item h3 .d { font-weight: 400; font-size: .8rem; color: var(--muted); margin-left: 6px; }
@@ -897,6 +906,7 @@ body.look-mode:not(.look-filters-open) #filterPanel h2 { font-size: 1rem; }
         <option value="setlist">セトリ書き込み済み</option>
         <option value="nosetlist">セトリ未書き込み</option>
         <option value="nocostume">衣装 未書き込み</option>
+        <option value="nocheki">チェキ未書き込み（行った日のみ）</option>
       </select></div>
     </div>
     <details id="moreFilters">
@@ -1155,9 +1165,15 @@ body.look-mode:not(.look-filters-open) #filterPanel h2 { font-size: 1rem; }
 <div id="verModal" class="modal" hidden>
   <div class="box" role="dialog" aria-modal="true" aria-labelledby="verTitle" style="max-height:85vh;overflow:auto">
     <div class="row" style="justify-content:space-between;align-items:center">
-      <h2 id="verTitle" style="margin:0">更新履歴</h2>
+      <h2 id="verTitle" style="margin:0">改善メモ・更新履歴</h2>
       <button type="button" id="verClose" class="btn sm">閉じる</button>
     </div>
+    <div class="devmemo">
+      <div class="row" style="justify-content:space-between;align-items:baseline"><h3><label for="devMemo">改善メモ</label></h3><span id="devMemoState" class="st"></span></div>
+      <p class="hint">思いついた改善点をその場で書いておけます。書くと自動で保存され、次に開いたときも残っています（ログイン中はほかの端末とも同じメモ）。</p>
+      <textarea id="devMemo" class="field" rows="6" placeholder="例：ライブ一覧で〇〇も絞り込めるようにしたい"></textarea>
+    </div>
+    <h3 class="ver-h">更新履歴</h3>
     <div id="verList" class="ver-list"></div>
   </div>
 </div>
@@ -1275,7 +1291,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   const todayStr = () => new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
   let fFill = 'all';
   const hasCostume = d => partsOf(d).some(p => p.costume);
-  const fillOk = d => fFill === 'all' || (isLive(d) && (fFill === 'setlist' ? hasSetlist(d) : fFill === 'nosetlist' ? !hasSetlist(d) : !hasCostume(d)));
+  // チェキ未書き込み：行った（これからの日は除く）のにチェキが0枚の記録。チェキ会のみ・オンラインチェキも含む
+  const fillOk = d => fFill === 'all' || (fFill === 'nocheki' ? attended(d) && (d.date || '') <= todayStr() && !chekiSum(d)
+    : isLive(d) && (fFill === 'setlist' ? hasSetlist(d) : fFill === 'nosetlist' ? !hasSetlist(d) : !hasCostume(d)));
   let fKind = 'all', fType = 'all', fFrom = '', fTo = '', fSong = '', fVenue = '', fCostume = '', fMember = '';
   let lineupMap = new Map();        // key → 体制（名前・期間付き）
   let liveLineup = new Map();       // ライブID → 体制key
@@ -1514,8 +1532,11 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         liveData = []; deletedLiveData = []; cand = emptyCandidates(); costumeImgs = []; pendingData = [];
         this.space = null; this.profileSpace = null;
         showAuth(user);
-        if (!user) { this.uid = null; this.mode = 'signedout'; setSync(); renderAll(); return; }
+        if (!user) { this.uid = null; this.mode = 'signedout'; setSync(); devMemoUser(null); renderAll(); return; }
         this.uid = user.uid; this.userName = user.displayName || user.email || ''; this.mode = 'cloud'; setSync();
+        // 改善メモ（自分だけ。users/自分のID/meta/devMemo）
+        devMemoUser(user.uid);
+        this.unsubs.push(onSnapshot(doc(fs, 'users', user.uid, 'meta', 'devMemo'), snap => devMemoRemote(snap.exists() ? snap.data() : null), () => { }));
         // 自分のプロフィール（参加している共有スペース）が変わったら、読み込み先を切り替える
         this.unsubs.push(onSnapshot(doc(fs, 'users', user.uid, 'meta', 'profile'), snap => {
           const sid = snap.exists() ? (snap.data().space || '') : '';
@@ -1526,6 +1547,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       });
     },
     stopData() { this.dataUnsubs.forEach(u => u()); this.dataUnsubs = []; },
+    saveDevMemo(m) { if (this.uid) setDoc(doc(fs, 'users', this.uid, 'meta', 'devMemo'), m).catch(writeError); },
     async startData(sid) {
       this.stopData();
       liveData = []; deletedLiveData = []; cand = emptyCandidates(); costumeImgs = []; pendingData = [];
@@ -2815,7 +2837,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const conds = [fAtt !== 'all' && (fAtt === 'yes' ? '行ったライブ' : '行っていないライブ'), fKind !== 'all' && KIND_LABEL[fKind], fYear !== 'all' && `${fYear}年`, fGroup !== 'all' && fGroup, fLineup !== 'all' && lineupMap.get(fLineup)?.short,
       fType !== 'all' && (fType === '__none' ? '種類未設定' : fType), (fFrom || fTo) && `${fmtDate(fFrom)}〜${fmtDate(fTo)}`,
       fSong && `曲「${fSong}」`, fVenue && `会場「${fVenue}」`, fCostume && `衣装「${fCostume}」`, fMember && `メンバー「${fMember}」`,
-      fFill !== 'all' && ({ setlist: 'セトリ書き込み済み', nosetlist: 'セトリ未書き込み', nocostume: '衣装 未書き込み' })[fFill]].filter(Boolean);
+      fFill !== 'all' && ({ setlist: 'セトリ書き込み済み', nosetlist: 'セトリ未書き込み', nocostume: '衣装 未書き込み', nocheki: 'チェキ未書き込み' })[fFill]].filter(Boolean);
     $('filterSummary').textContent = (scope === 'all' ? '【グループ全体】' : '【自分が行ったライブ】') + (conds.length ? `条件: ${conds.join(' ／ ')}（${filtered().length}件）` : `すべて（${filtered().length}件）`);
     $('clearFilters').hidden = !conds.length;
     const ls = fGroup === 'all' ? [] : lineupsOfGroup(fGroup);
@@ -4450,6 +4472,11 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.2', date: '2026/12/13', items: [
+      'ver の画面に「改善メモ」：思いついた改善点を書いておくと自動で保存され、次に開いたときも残る（ログイン中はほかの端末とも同じ）。メモがあると ver の横に印',
+      '絞り込みの書き込み状況に「チェキ未書き込み」（行った日で、チェキが0枚の記録）',
+      'スマホで横にはみ出して右側に空白ができないように（横向きで文字が大きくなるのも止める）',
+    ] },
     { v: '5.1', date: '2026/12/11', items: [
       '共有スペースでほかの人が確認待ちから記録したとき、確認待ちタブに「だれが・どのライブを記録したか」を表示',
       '表示は1件ずつ、選んだもの、すべてをまとめて「確認済み」にして消せる（自分の画面からだけ消える）',
@@ -4613,6 +4640,43 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   $('verClose').addEventListener('click', () => { $('verModal').hidden = true; });
   $('verModal').addEventListener('click', e => { if (e.target === $('verModal')) $('verModal').hidden = true; });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('verModal').hidden) $('verModal').hidden = true; });
+
+  // ================= 改善メモ（ver の画面） =================
+  // 端末の中（localStorage）とログイン中のアカウント（Firestore）の両方に保存。新しく書いたほう（at が大きいほう）を使う
+  let devMemoKey = 'setori-dev-memo:guest', devMemoTimer = null, devMemoCur = { text: '', at: 0 };
+  function devMemoLocal() { try { const m = JSON.parse(localStorage.getItem(devMemoKey) || 'null'); return m && typeof m.text === 'string' ? m : null; } catch (e) { return null; } }
+  function devMemoShow(m) {
+    devMemoCur = { text: m.text || '', at: m.at || 0 };
+    try { localStorage.setItem(devMemoKey, JSON.stringify(devMemoCur)); } catch (e) { }
+    if (document.activeElement !== $('devMemo')) $('devMemo').value = devMemoCur.text;
+    $('verBtn').classList.toggle('has-memo', !!devMemoCur.text.trim());
+    $('verBtn').setAttribute('aria-label', devMemoCur.text.trim() ? 'バージョンと更新履歴（改善メモあり）' : 'バージョンと更新履歴');
+  }
+  function devMemoUser(uid) {
+    clearTimeout(devMemoTimer); devMemoTimer = null;
+    devMemoKey = 'setori-dev-memo:' + (uid || 'guest');
+    devMemoShow(devMemoLocal() || { text: '', at: 0 });
+    $('devMemoState').textContent = '';
+  }
+  function devMemoRemote(r) {
+    if (devMemoTimer) return; // 書いている途中は上書きしない（書き終わると保存される）
+    const local = devMemoLocal();
+    if (r && (r.at || 0) >= (local ? local.at : 0)) { if (r.text !== devMemoCur.text || r.at !== devMemoCur.at) devMemoShow(r); }
+    else if (local && local.at) Store.saveDevMemo(local); // 端末のほうが新しい（ログインしていないときやオフラインで書いた）ので送る
+  }
+  $('devMemo').addEventListener('input', () => {
+    $('devMemoState').textContent = '保存中…';
+    clearTimeout(devMemoTimer);
+    devMemoTimer = setTimeout(() => {
+      devMemoTimer = null;
+      const m = { text: $('devMemo').value, at: Date.now() };
+      devMemoShow(m);
+      Store.saveDevMemo(m);
+      $('devMemoState').textContent = Store.uid ? '保存しました' : 'この端末に保存しました';
+    }, 600);
+  });
+  $('devMemo').addEventListener('blur', () => { if (devMemoTimer) { clearTimeout(devMemoTimer); devMemoTimer = null; const m = { text: $('devMemo').value, at: Date.now() }; devMemoShow(m); Store.saveDevMemo(m); $('devMemoState').textContent = Store.uid ? '保存しました' : 'この端末に保存しました'; } });
+  devMemoUser(null);
 
 
   // ================= 自動入力（衣装は前のライブから、種類はライブ名から） =================
