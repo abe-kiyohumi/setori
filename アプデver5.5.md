@@ -1,6 +1,6 @@
 # セトリ記録帳 アップデート資料（ver 5.5 時点）
 
-最終更新：2026/12/14（ver 5.5）
+最終更新：2026/12/15（ver 5.5・サイトのURLを Cloudflare Pages に）
 この資料を読めば、サイトの全体像・仕組み・これまでの変更・運用の手順がわかるようにまとめています。新しいバージョンが出たら、このファイルの名前（アプデver〇.md）と中身を書き換えて更新します。
 
 ---
@@ -10,8 +10,9 @@
 地下アイドルのライブ記録サイト。日付・ライブ名・種類・会場・グループ・体制（メンバー）・衣装・セットリスト・チェキ・メモを記録し、ランキングや絞り込みで振り返れる。
 X（旧Twitter）のセトリ投稿やTimeTreeの公式スケジュールから自動で記録の候補を作れる。ver 5.0 から、招待した仲間と「グループ全体の記録」を共有できる。
 
-- サイト：https://abe-kiyohumi.github.io/setori/
-- GitHub：https://github.com/abe-kiyohumi/setori（main に置くと1〜2分でサイトに反映）
+- サイト：https://idol-live-64a.pages.dev/ （Cloudflare Pages。2026/12/15 から。以前の https://abe-kiyohumi.github.io/setori/ も同じ中身でそのまま使える）
+- UI試作版：Cloudflare Pages の2つ目のプロジェクト（URLは作成後に追記）／ https://abe-kiyohumi.github.io/setori/ui/
+- GitHub：https://github.com/abe-kiyohumi/setori（main に置くと1〜2分で、Cloudflare Pages と GitHub Pages の両方に反映）
 - データ：Firebase（プロジェクト idol-live）の Firestore と Authentication
 - スマホ：ホーム画面に追加するとアプリのように使える（PWA）
 
@@ -21,7 +22,7 @@ X（旧Twitter）のセトリ投稿やTimeTreeの公式スケジュールから�
 |---|---|---|
 | index.html | サイト本体（画面・処理すべて。1ファイル） | GitHub・地下アイドル/setori_firebase |
 | firestore.rules | Firebase のセキュリティルール（Firebase のルール画面に貼って公開） | GitHub・地下アイドル/setori_firebase |
-| timetree-worker.js | TimeTree を読むための中継サーバー（Cloudflare Workers に貼る） | 地下アイドル/setori_firebase |
+| timetree-worker.js | TimeTree を読むための中継サーバー（Cloudflare Workers に貼る）。使ってよいサイトを `ALLOWED_ORIGINS` に並べている（サイトのURLを変えたらここにも追加） | 地下アイドル/setori_firebase |
 | manifest.webmanifest・sw.js・アイコン3つ | ホーム画面アプリ用 | GitHub |
 | アプデver〇.md | この資料 | GitHub・地下アイドル |
 | ui/index.html | **UI試作版**（index.html のコピーに見た目の層を足したもの。データ・処理は同じ） | GitHub の ui フォルダ・地下アイドル/setori_ui |
@@ -84,11 +85,19 @@ X（旧Twitter）のセトリ投稿やTimeTreeの公式スケジュールから�
 ## 7. 運用の手順
 
 - **サイトを直す**：index.html を変更 → 地下アイドル/setori_firebase に保存 → GitHub の main にコミット → 1〜2分で反映（サイトを開き直す）。
-- **UI試作版**：https://abe-kiyohumi.github.io/setori/ui/ 。見た目（背景の光・グラデーション・タブのアイコン・カードの動き・ランキングのバー）だけを変えた版。データはいつもの画面と共通。index.html の機能を直したら、試作版にも同じ変更を入れる（見た目の部分は `<style id="ui-style">` と最後の `<script>` にまとまっている）。気に入ったら index.html に取り込む。
+- **UI試作版**：Cloudflare Pages の2つ目のプロジェクト（または https://abe-kiyohumi.github.io/setori/ui/ ）。見た目（背景の光・グラデーション・タブのアイコン・カードの動き・ランキングのバー）だけを変えた版。データはいつもの画面と共通。index.html の機能を直したら、試作版にも同じ変更を入れる（見た目の部分は `<style id="ui-style">` と最後の `<script>` にまとまっている）。気に入ったら index.html に取り込む。
   - 試作版だけの機能：**振り返り**タブ（月ごとのタイムライン。グループ・種類のボタンで絞り込み、ライブ数・のべ曲数・いちばん行った会場・いちばん聴いた曲を表示。並び順は「古い順」（年の始まりから下へ新しく。最初はこちら）と「新しい順」を切り替えでき、選んだほうを覚える。くわしい条件は「絞り込み」と共通）。※グループの色は ver 5.5 からいつもの画面にも入った。
 - **ルールを変える**：firestore.rules を Firebase → Firestore Database → ルール に貼って「公開」（本人が操作）。
 - **仲間を招待**：候補の管理 → みんなで共有 → 招待リンクを作る → リンクを送る。相手はログインしてリンクを開く。
 - **共有をやめる**：みんなで共有 →「共有スペースから離れる」。共有する前の自分のデータに戻る（共有スペースは残る）。
+
+- **サイトの公開場所（Cloudflare Pages）**：GitHub の setori を Cloudflare Pages につないで公開している（2026/12/15〜）。Cloudflare には GitHub でログイン（メールとパスワードも設定済み）。commit すると自動で反映される。
+  - 本体（プロジェクト名 idol-live-64a）：フレームワーク None、ビルドコマンドなし、出力ディレクトリ空欄（リポジトリの一番上をそのまま公開）。URL の「-64a」は、idol-live という名前がすでにほかの人に使われていたため Cloudflare が自動で付けたもの（Pages はあとから名前を変えられない）。
+  - UI試作版：ビルドコマンドで ui/index.html とアイコンなどを dist にまとめ、`../` を `./` に、「いつもの画面」の行き先を本体のURLに書き換えて公開（出力ディレクトリ dist）。
+    `mkdir -p dist && cp ui/index.html sw.js manifest.webmanifest *.png dist/ && sed -i -e 's#href="\.\./"#href="https://idol-live-64a.pages.dev/"#' -e 's#\.\./#./#g' dist/index.html`
+  - Pages を作るときは、Workers の作成画面ではなく https://dash.cloudflare.com/?to=/:account/pages/new/provider/github から作る（Workers で作ると「○○.abe-kiyofumi-21.workers.dev」になる）。
+  - サイトのURLを増やしたら、① Firebase → Authentication → 設定 → 承認済みドメイン に追加（しないとログインできない）、② timetree-worker.js の ALLOWED_ORIGINS に追加して Cloudflare の Worker に貼り直す（しないと TimeTree を取り込めない）。中継サーバーのURL設定は Firestore に保存されているので、新しいURLでもそのまま使える。
+  - ホーム画面のアプリはURLごとに別扱い。新しいURLで追加し直す。
 
 ## 8. 注意点・わかっていること
 
