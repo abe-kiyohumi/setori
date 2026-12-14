@@ -11,7 +11,7 @@
 X（旧Twitter）のセトリ投稿やTimeTreeの公式スケジュールから自動で記録の候補を作れる。ver 5.0 から、招待した仲間と「グループ全体の記録」を共有できる。
 
 - サイト：https://idol-live-64a.pages.dev/ （Cloudflare Pages。2026/12/15 から。以前の https://abe-kiyohumi.github.io/setori/ も同じ中身でそのまま使える）
-- UI試作版：Cloudflare Pages の2つ目のプロジェクト（URLは作成後に追記）／ https://abe-kiyohumi.github.io/setori/ui/
+- UI試作版：https://idol-live-design.pages.dev/ （Cloudflare Pages。以前の https://abe-kiyohumi.github.io/setori/ui/ も使える）
 - GitHub：https://github.com/abe-kiyohumi/setori（main に置くと1〜2分で、Cloudflare Pages と GitHub Pages の両方に反映）
 - データ：Firebase（プロジェクト idol-live）の Firestore と Authentication
 - スマホ：ホーム画面に追加するとアプリのように使える（PWA）
@@ -85,7 +85,7 @@ X（旧Twitter）のセトリ投稿やTimeTreeの公式スケジュールから�
 ## 7. 運用の手順
 
 - **サイトを直す**：index.html を変更 → 地下アイドル/setori_firebase に保存 → GitHub の main にコミット → 1〜2分で反映（サイトを開き直す）。
-- **UI試作版**：Cloudflare Pages の2つ目のプロジェクト（または https://abe-kiyohumi.github.io/setori/ui/ ）。見た目（背景の光・グラデーション・タブのアイコン・カードの動き・ランキングのバー）だけを変えた版。データはいつもの画面と共通。index.html の機能を直したら、試作版にも同じ変更を入れる（見た目の部分は `<style id="ui-style">` と最後の `<script>` にまとまっている）。気に入ったら index.html に取り込む。
+- **UI試作版**：https://idol-live-design.pages.dev/ （または https://abe-kiyohumi.github.io/setori/ui/ ）。見た目（背景の光・グラデーション・タブのアイコン・カードの動き・ランキングのバー）だけを変えた版。データはいつもの画面と共通。index.html の機能を直したら、試作版にも同じ変更を入れる（見た目の部分は `<style id="ui-style">` と最後の `<script>` にまとまっている）。気に入ったら index.html に取り込む。
   - 試作版だけの機能：**振り返り**タブ（月ごとのタイムライン。グループ・種類のボタンで絞り込み、ライブ数・のべ曲数・いちばん行った会場・いちばん聴いた曲を表示。並び順は「古い順」（年の始まりから下へ新しく。最初はこちら）と「新しい順」を切り替えでき、選んだほうを覚える。くわしい条件は「絞り込み」と共通）。※グループの色は ver 5.5 からいつもの画面にも入った。
 - **ルールを変える**：firestore.rules を Firebase → Firestore Database → ルール に貼って「公開」（本人が操作）。
 - **仲間を招待**：候補の管理 → みんなで共有 → 招待リンクを作る → リンクを送る。相手はログインしてリンクを開く。
@@ -93,7 +93,7 @@ X（旧Twitter）のセトリ投稿やTimeTreeの公式スケジュールから�
 
 - **サイトの公開場所（Cloudflare Pages）**：GitHub の setori を Cloudflare Pages につないで公開している（2026/12/15〜）。Cloudflare には GitHub でログイン（メールとパスワードも設定済み）。commit すると自動で反映される。
   - 本体（プロジェクト名 idol-live-64a）：フレームワーク None、ビルドコマンドなし、出力ディレクトリ空欄（リポジトリの一番上をそのまま公開）。URL の「-64a」は、idol-live という名前がすでにほかの人に使われていたため Cloudflare が自動で付けたもの（Pages はあとから名前を変えられない）。
-  - UI試作版：ビルドコマンドで ui/index.html とアイコンなどを dist にまとめ、`../` を `./` に、「いつもの画面」の行き先を本体のURLに書き換えて公開（出力ディレクトリ dist）。
+  - UI試作版（プロジェクト名 idol-live-design）：ビルドコマンドで ui/index.html とアイコンなどを dist にまとめ、`../` を `./` に、「いつもの画面」の行き先を本体のURLに書き換えて公開（出力ディレクトリ dist）。
     `mkdir -p dist && cp ui/index.html sw.js manifest.webmanifest *.png dist/ && sed -i -e 's#href="\.\./"#href="https://idol-live-64a.pages.dev/"#' -e 's#\.\./#./#g' dist/index.html`
   - Pages を作るときは、Workers の作成画面ではなく https://dash.cloudflare.com/?to=/:account/pages/new/provider/github から作る（Workers で作ると「○○.abe-kiyofumi-21.workers.dev」になる）。
   - サイトのURLを増やしたら、① Firebase → Authentication → 設定 → 承認済みドメイン に追加（しないとログインできない）、② timetree-worker.js の ALLOWED_ORIGINS に追加して Cloudflare の Worker に貼り直す（しないと TimeTree を取り込めない）。中継サーバーのURL設定は Firestore に保存されているので、新しいURLでもそのまま使える。
