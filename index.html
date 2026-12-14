@@ -299,22 +299,87 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
   .xtag-g { font-size: .8rem; font-weight: 700; color: var(--muted); margin-right: 2px; }
   .xtag-box a.chip { text-decoration: none; color: var(--accent); cursor: pointer; }
   .xtag-box a.chip.acc { color: var(--ink); }
-  .cal-head { display: flex; gap: 6px; align-items: center; margin: 8px 0; }
-  .cal-head input { max-width: 170px; }
-  .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
-  .cal-grid .dow { text-align: center; font-size: .75rem; color: var(--muted); padding: 2px 0; }
-  .cal-grid .dow.sun, .cal-day.sun .n { color: var(--danger); }
-  .cal-grid .dow.sat, .cal-day.sat .n { color: #2f6fc2; }
-  .cal-day { min-height: 44px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); padding: 2px 4px; display: flex; flex-direction: column; align-items: flex-start; font: inherit; color: var(--ink); cursor: pointer; }
-  .cal-day.empty { visibility: hidden; }
-  .cal-day.none { opacity: .45; cursor: default; }
-  .cal-day.today { outline: 2px solid var(--accent-soft); }
-  .cal-day.sel { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
-  .cal-day.sel .n { color: var(--accent-ink); }
-  .cal-day .n { font-size: .8rem; }
-  .cal-day .c { align-self: center; margin-top: 2px; font-size: .72rem; font-weight: 700; padding: 0 6px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); }
-  .cal-day .c.fut { background: var(--surface-2); color: var(--muted); }
-  .cal-day.sel .c { background: var(--accent-ink); color: var(--accent); }
+  /* ===== ライブ一覧：カレンダー／リスト（推し好き風：パステル・丸み・グループの色で色分け） ===== */
+  :root { --oc-grad: linear-gradient(120deg, #ffd9e8 0%, #f3defb 35%, #dfe6ff 68%, #d6f3f1 100%); --oc-ink: #4a2f55; --oc-cell: #fbf8fd; }
+  :root[data-theme="dark"] { --oc-grad: linear-gradient(120deg, #4a2337 0%, #3d2a4f 40%, #283456 75%, #1f3f3e 100%); --oc-ink: #f6e9fb; --oc-cell: #261f2e; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --oc-grad: linear-gradient(120deg, #4a2337 0%, #3d2a4f 40%, #283456 75%, #1f3f3e 100%); --oc-ink: #f6e9fb; --oc-cell: #261f2e; } }
+  .oc-top { display: flex; flex-direction: column; gap: 10px; }
+  .oc-seg { align-self: center; display: inline-flex; background: var(--surface-2); border-radius: 999px; padding: 4px; gap: 2px; }
+  .oc-seg button { border: 0; background: transparent; color: var(--muted); font: inherit; font-family: var(--f-display); font-weight: 700; padding: 7px 26px; border-radius: 999px; cursor: pointer; }
+  .oc-seg button[aria-pressed="true"] { background: var(--surface); color: var(--accent); box-shadow: 0 2px 8px rgba(120, 40, 90, .16); }
+  .oc-groups { display: flex; gap: 6px; overflow-x: auto; padding: 2px 2px 6px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .oc-groups::-webkit-scrollbar { display: none; }
+  .oc-chip { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; border: 1.5px solid var(--gc, var(--line)); background: var(--surface); color: var(--ink); font: inherit; font-size: .85rem; font-weight: 700; padding: 5px 13px 5px 10px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
+  .oc-chip .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--gc); flex: 0 0 auto; }
+  .oc-chip.on { background: var(--gc, var(--accent)); border-color: var(--gc, var(--accent)); color: var(--gi, #fff); }
+  .oc-chip.on .dot { background: var(--gi, #fff); }
+  .oc-chip.all { --gc: var(--accent); padding-left: 13px; }
+  .oc-view { display: flex; flex-direction: column; gap: 12px; }
+  .oc-card { background: var(--surface); border-radius: 22px; box-shadow: 0 6px 22px rgba(120, 40, 90, .10); overflow: hidden; border: 1px solid var(--line); }
+  .oc-head { background: var(--oc-grad); color: var(--oc-ink); display: flex; align-items: center; justify-content: space-between; padding: 12px 10px; }
+  .oc-title { display: flex; flex-direction: column; align-items: center; line-height: 1.3; }
+  .oc-title b { font-family: var(--f-display); font-size: 1.25rem; letter-spacing: .04em; }
+  .oc-title span { font-size: .78rem; opacity: .85; }
+  .oc-arrow { border: 0; width: 38px; height: 38px; border-radius: 50%; background: rgba(255, 255, 255, .55); color: var(--oc-ink); font-size: 1.4rem; line-height: 1; cursor: pointer; }
+  :root[data-theme="dark"] .oc-arrow { background: rgba(255, 255, 255, .12); }
+  .oc-tools { display: flex; gap: 8px; align-items: center; justify-content: flex-end; padding: 8px 10px 0; }
+  .oc-tools input { max-width: 160px; padding: 4px 8px; font-size: .85rem; }
+  .oc-pill { border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: .82rem; font-weight: 700; padding: 4px 14px; border-radius: 999px; cursor: pointer; }
+  .oc-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; padding: 8px; touch-action: pan-y; }
+  .oc-grid .dow { text-align: center; font-size: .72rem; font-weight: 700; color: var(--muted); padding: 2px 0 4px; }
+  .oc-grid .dow.sun { color: #e0457b; } .oc-grid .dow.sat { color: #2f8fd8; }
+  .oc-cell { min-width: 0; min-height: 70px; border: 0; background: var(--oc-cell); border-radius: 12px; padding: 3px 2px 4px; display: flex; flex-direction: column; align-items: stretch; gap: 2px; font: inherit; color: var(--ink); cursor: pointer; text-align: left; overflow: hidden; }
+  .oc-cell.empty { background: transparent; cursor: default; }
+  .oc-cell .oc-n { align-self: center; font-size: .78rem; font-weight: 700; width: 22px; height: 22px; line-height: 22px; text-align: center; border-radius: 50%; }
+  .oc-cell.sun .oc-n { color: #e0457b; } .oc-cell.sat .oc-n { color: #2f8fd8; }
+  .oc-cell.past:not(.has) .oc-n { opacity: .55; }
+  .oc-cell.today .oc-n { background: var(--accent); color: var(--accent-ink); }
+  .oc-cell.sel { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
+  .oc-ev { display: block; min-width: 0; font-size: .62rem; line-height: 1.45; font-weight: 700; padding: 0 3px; border-radius: 5px; background: var(--gc); color: var(--gi, #fff); white-space: nowrap; overflow: hidden; text-overflow: clip; }
+  .oc-ev.noatt { background: color-mix(in srgb, var(--gc) 18%, var(--surface)); color: var(--gc); }
+  .oc-ev.fut { background: var(--surface); color: var(--gc); box-shadow: inset 0 0 0 1.5px var(--gc); }
+  .oc-ev.ck { border-radius: 999px; }
+  .oc-more { font-size: .6rem; color: var(--muted); text-align: center; font-weight: 700; }
+  .oc-legend { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; padding: 0 10px 12px; font-size: .72rem; color: var(--muted); }
+  .oc-legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .oc-legend .oc-ev.s { --gc: var(--accent); --gi: #fff; width: 18px; height: 10px; padding: 0; display: inline-block; }
+  .oc-nextlive { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; border: 0; border-radius: 18px; padding: 12px 16px; background: var(--oc-grad); color: var(--oc-ink); font: inherit; cursor: pointer; box-shadow: 0 4px 16px rgba(120, 40, 90, .10); }
+  .oc-nextlive .cd { font-family: var(--f-display); font-weight: 700; font-size: 1.5rem; line-height: 1; white-space: nowrap; }
+  .oc-nextlive .cd small { font-size: .75rem; margin-left: 2px; }
+  .oc-nextlive .nl { min-width: 0; display: flex; flex-direction: column; line-height: 1.4; }
+  .oc-nextlive .nl span { font-size: .75rem; opacity: .85; }
+  .oc-nextlive .nl b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .oc-day { display: flex; flex-direction: column; gap: 10px; }
+  .oc-day-head { display: flex; align-items: baseline; gap: 10px; padding: 0 4px; }
+  .oc-day-head b { font-family: var(--f-display); font-size: 1.1rem; }
+  .oc-day-head .cdn { margin-left: auto; font-size: .8rem; font-weight: 700; color: var(--accent); background: var(--accent-soft); padding: 1px 10px; border-radius: 999px; }
+  .oc-item { position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 12px 14px 12px 20px; display: flex; flex-direction: column; gap: 4px; overflow: hidden; }
+  .oc-item::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px; background: var(--gc); }
+  .oc-item.noatt { background: color-mix(in srgb, var(--gc) 5%, var(--surface)); }
+  .oc-item .oc-g { display: inline-flex; align-items: center; gap: 6px; font-size: .8rem; font-weight: 700; color: var(--gc); }
+  .oc-item .oc-g i { width: 9px; height: 9px; border-radius: 50%; background: var(--gc); }
+  .oc-item .oc-name { font-family: var(--f-display); font-weight: 700; font-size: 1.05rem; line-height: 1.4; }
+  .oc-item .oc-sub { font-size: .82rem; color: var(--muted); }
+  .oc-item details summary { cursor: pointer; font-size: .85rem; }
+  .oc-item details ol { margin: 6px 0 0; padding-left: 1.6em; font-size: .88rem; }
+  .oc-ops { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+  .oc-ops .btn { border-radius: 999px; }
+  .oc-add { border-radius: 999px; padding: 11px 16px; }
+  .oc-empty { text-align: center; color: var(--muted); font-size: .9rem; padding: 18px 10px 6px; }
+  .oc-listopts { flex-wrap: wrap; align-items: center; }
+  /* カレンダーのときは、上の「絞り込み」をたたんでおき、ボタンで開く */
+  #calMoreBtn { display: none; align-self: flex-start; border-radius: 999px; }
+  body.in-list.lview-cal #calMoreBtn { display: inline-flex; }
+  body.in-list.lview-cal:not(.cal-filters-open) #filterPanel > .grid2,
+  body.in-list.lview-cal:not(.cal-filters-open) #filterPanel > #moreFilters { display: none; }
+  body.in-list.lview-cal:not(.cal-filters-open) #filterPanel { padding-block: 12px; gap: 6px; }
+  body.in-list.lview-cal:not(.cal-filters-open) #filterPanel h2 { font-size: 1rem; }
+  .color-list { display: flex; flex-direction: column; }
+  .color-row { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .color-row:last-child { border-bottom: 0; }
+  .color-row input[type="color"] { width: 42px; height: 32px; border: 1px solid var(--line); border-radius: 8px; padding: 2px; background: var(--surface); cursor: pointer; flex: 0 0 auto; }
+  .color-row .cname { flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; font-weight: 500; }
+  @media (max-width: 420px) { .oc-cell { min-height: 62px; border-radius: 9px; } .oc-ev { font-size: .56rem; padding: 0 2px; } .oc-grid { gap: 2px; padding: 6px 4px; } }
   .live .memo a { color: var(--accent); word-break: break-all; }
   .to-top { position: fixed; right: calc(16px + env(safe-area-inset-right, 0px)); bottom: calc(18px + env(safe-area-inset-bottom, 0px)); z-index: 40; width: 48px; height: 48px; border-radius: 50%; border: 0; background: var(--accent); color: var(--accent-ink); box-shadow: var(--shadow); display: flex; align-items: center; justify-content: center; cursor: pointer; }
   .to-top[hidden] { display: none; }
@@ -700,10 +765,36 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
       </div>
     </details>
     <p id="filterSummary" class="hint"></p>
+    <button type="button" id="calMoreBtn" class="btn sm" aria-expanded="false">くわしい絞り込み（年・体制・会場・曲など）</button>
   </section>
 
   <!-- ========== 一覧 ========== -->
   <section class="tab" id="tab-list" hidden>
+    <div class="oc-top">
+      <div class="oc-seg" role="group" aria-label="ライブの見かた">
+        <button type="button" data-lview="cal" aria-pressed="true">カレンダー</button>
+        <button type="button" data-lview="list" aria-pressed="false">リスト</button>
+      </div>
+      <div class="oc-groups" id="ocGroups" role="group" aria-label="表示するグループ"></div>
+    </div>
+    <div id="calView" class="oc-view">
+      <button type="button" id="ocNext1" class="oc-nextlive" hidden></button>
+      <div class="oc-card">
+        <div class="oc-head">
+          <button type="button" class="oc-arrow" id="ocPrev" aria-label="前の月">‹</button>
+          <div class="oc-title"><b id="ocTitle"></b><span id="ocSum"></span></div>
+          <button type="button" class="oc-arrow" id="ocNext" aria-label="次の月">›</button>
+        </div>
+        <div class="oc-tools">
+          <button type="button" class="oc-pill" id="ocToday">今日</button>
+          <input type="month" id="ocMonth" class="field" aria-label="月を選ぶ">
+        </div>
+        <div class="oc-grid" id="ocGrid"></div>
+        <div class="oc-legend"><span><i class="oc-ev s"></i>行った</span><span><i class="oc-ev s fut"></i>これから</span><span id="ocLegendNo"><i class="oc-ev s noatt"></i>行っていない</span></div>
+      </div>
+      <div id="ocDay" class="oc-day"></div>
+    </div>
+    <div id="listView">
     <div class="panel">
       <div class="grid2">
         <div><label class="lbl" for="sortOrder">並び順</label><select id="sortOrder" class="field"><option value="desc">新しい順</option><option value="asc">古い順</option></select></div>
@@ -748,21 +839,11 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
       <div class="row" style="align-items:center"><span class="hint">参加:</span><button type="button" class="btn sm" data-bulk-att="yes">選択したライブを「行った」にする</button><button type="button" class="btn sm" data-bulk-att="no">「行っていない」にする</button></div>
       <p class="hint">上の「絞り込み」で、例えば「ライブの種類:（未設定）」にしてから「表示中をすべて選択」すると、種類が空のライブにまとめて設定できます。</p>
     </div>
-    <details id="calPanel" class="panel" open>
-      <summary style="cursor:pointer"><b>カレンダーから探す</b> <span id="calPicked" class="hint"></span></summary>
-      <div class="cal-head">
-        <button type="button" class="btn sm" id="calPrev" aria-label="前の月">‹</button>
-        <input type="month" id="calMonth" class="field">
-        <button type="button" class="btn sm" id="calNext" aria-label="次の月">›</button>
-        <button type="button" class="btn sm" id="calToday">今月</button>
-      </div>
-      <div class="cal-grid" id="calGrid"></div>
-      <div class="row" style="flex-wrap:wrap;align-items:center;margin-top:8px">
-        <label class="hint"><input type="checkbox" id="hideFuture"> これからのライブ（明日以降）を一覧に出さない</label>
-        <button type="button" class="btn sm" id="calClear" hidden>日付の選択を外す</button>
-      </div>
-      <p class="hint">日付を押すとその日のライブだけを表示します。数字はその日のライブ数です。</p>
-    </details>
+    <div class="row oc-listopts">
+      <label class="hint"><input type="checkbox" id="hideFuture"> これからのライブ（明日以降）を一覧に出さない</label>
+      <span id="calPicked" class="hint"></span>
+      <button type="button" class="btn sm" id="calClear" hidden>日付の選択を外す</button>
+    </div>
     <details id="mergePanel" class="panel inset" hidden>
       <summary style="cursor:pointer"><b id="mergeTitle">同じ日のライブをまとめる</b></summary>
       <p class="hint">同じ日・同じグループで別々に記録されているライブです。「1つにまとめる」を押すと、1つのライブの中のステージ・部として記録し直します（セトリ・衣装・チェキはステージごとに残ります）。</p>
@@ -783,6 +864,7 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
       </div>
     </div>
     <button type="button" id="clearAllData" class="btn danger block">すべてのデータを削除</button>
+    </div>
   </section>
 
   <!-- ========== ランキング ========== -->
@@ -845,6 +927,11 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
       <div id="shareBody"></div>
     </details>
     <p class="hint">ここに登録した候補は、入力欄で文字の一部を打つと表示されます。ライブで使った項目は自動で候補に入ります。</p>
+    <div class="panel" id="colorManage">
+      <h2>グループの色</h2>
+      <p class="hint">ライブ一覧のカレンダー・グループのボタンで使う色です。色の四角を押して選びます。決めていないグループは、ほかと重ならない色を自動で選びます。共有中はみんなの画面の色も変わります。</p>
+      <div id="colorList" class="color-list"></div>
+    </div>
     <div class="panel" id="oshiManage">
       <h2>推しメン</h2>
       <p class="hint">グループごとに何人でも設定できます。ライブを記録するとき、チェキの欄に推しメンが最初から入るので、枚数を入れるだけで記録できます（0枚のままなら保存されません）。推しメンは自分だけの設定です（共有スペースのほかの人には見えません）。</p>
@@ -1086,7 +1173,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     o.timetree = { worker: (c.timetree && c.timetree.worker) || '', cals: { ...((c.timetree && c.timetree.cals) || {}) } };
     const L = c.learn || {};
     o.learn = { names: { ...(L.names || {}) }, types: { ...(L.types || {}) }, venues: { ...(L.venues || {}) } };
-    o.groupColors = { ...(c.groupColors || {}) }; // グループの色（UI試作版で設定。こちらでは消さずに残す）
+    o.groupColors = { ...(c.groupColors || {}) }; // グループの色（候補の管理 → グループの色。カレンダーの色分けに使う）
     return o;
   }
   function candFromJSON(o) {
@@ -1691,6 +1778,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === name)));
     document.querySelectorAll('section.tab').forEach(s => { s.hidden = s.id !== 'tab-' + name; });
     $('filterPanel').hidden = !(name === 'list' || name === 'ranking');
+    document.body.classList.toggle('in-list', name === 'list');
     try { localStorage.setItem('setori-tab', name); } catch (e) { }
     window.scrollTo({ top: 0 });
   }
@@ -2510,7 +2598,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   $('bulkBarApply').addEventListener('click', () => $('bulkApply').click());
   $('bulkToggle').addEventListener('click', () => { bulkMode = !bulkMode; if (!bulkMode) bulkSel.clear(); renderList(); });
   $('bulkClose').addEventListener('click', () => { bulkMode = false; bulkSel.clear(); renderList(); });
-  $('bulkAll').addEventListener('click', () => { filtered().forEach(d => bulkSel.add(d.id)); renderList(); });
+  $('bulkAll').addEventListener('click', () => { listShown().forEach(d => bulkSel.add(d.id)); renderList(); });
   $('bulkNone').addEventListener('click', () => { bulkSel.clear(); renderList(); });
   $('liveDataList').addEventListener('change', e => {
     const c = e.target.closest('[data-pick]');
@@ -2573,7 +2661,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     toast(`${plan.length}件のライブの体制を変更しました`);
   }
   function renderList() {
-    const list = filtered().sort((a, b) => (sortOrder === 'desc' ? -1 : 1) * ((a.date || '').localeCompare(b.date || '') || (a.createdAt || 0) - (b.createdAt || 0)));
+    const list = listShown().sort((a, b) => (sortOrder === 'desc' ? -1 : 1) * ((a.date || '').localeCompare(b.date || '') || (a.createdAt || 0) - (b.createdAt || 0)));
     $('liveDataList').innerHTML = list.length ? list.map(d => withPick(liveCard(d, false), d)).join('')
       : `<div class="panel"><p class="empty">${liveData.length ? (scope === 'mine' ? '条件に合うライブがありません。行っていないライブは上の「グループ全体」で表示されます。' : '条件に合うライブがありません。') : 'まだライブが記録されていません。「記録する」タブでセトリツイートを貼り付けるか、フォームから1件目を登録してください。'}</p></div>`;
     $('deletedLiveDataList').innerHTML = deletedLiveData.length ? deletedLiveData.map(d => liveCard(d, true)).join('') : '<p class="empty">削除したライブはありません。</p>';
@@ -3515,7 +3603,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       $('pasteDataTextarea').select();
     });
   }
-  $('copyAllDataButton').addEventListener('click', () => copyText(JSON.stringify(filtered().map(stripMeta), null, 2), '表示中のライブをコピーしました'));
+  $('copyAllDataButton').addEventListener('click', () => copyText(JSON.stringify(listShown().map(stripMeta), null, 2), '表示中のライブをコピーしました'));
   $('pasteDataButton').addEventListener('click', () => { $('pasteDataTextarea').value = ''; $('pasteModalMessage').hidden = true; $('pasteModal').hidden = false; });
   $('cancelPasteButton').addEventListener('click', () => { $('pasteModal').hidden = true; });
   $('importDataButton').addEventListener('click', async () => {
@@ -4342,43 +4430,219 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   });
 
 
-  // ================= カレンダー（一覧） =================
-  function renderCalendar() {
-    if (!calMonth) {
-      calMonth = (fFrom && fFrom === fTo ? fFrom : todayStr()).slice(0, 7);
+  // ================= グループの色 =================
+  const G_PALETTE = ['#e0457b', '#7b61ff', '#f07a2e', '#1d9e75', '#2f8fd8', '#c99a00', '#b84fd1', '#2aa6a0', '#d9534f', '#5b6ee1'];
+  const okColor = c => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c);
+  let gAuto = new Map(), gAutoKey = '';
+  function gColor(g) {
+    g = String(g || '').trim();
+    const own = cand.groupColors || {};
+    if (okColor(own[g])) return own[g];
+    // 自分で決めた色がないグループは、名前から自動で決める（ほかのグループと重ならない色を選ぶ）
+    const all = sortJa(new Set([...cand.groups, ...view.groups, g].filter(Boolean)));
+    const key = all.join('\n') + '|' + JSON.stringify(own);
+    if (key !== gAutoKey) {
+      gAutoKey = key; gAuto = new Map();
+      const used = new Set(Object.values(own).filter(okColor).map(c => c.toLowerCase()));
+      all.forEach(n => {
+        if (okColor(own[n])) return;
+        let h = 0; for (const ch of n) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+        let c = G_PALETTE[h % G_PALETTE.length];
+        for (let k = 0; k < G_PALETTE.length; k++) { const x = G_PALETTE[(h + k) % G_PALETTE.length]; if (!used.has(x)) { c = x; break; } }
+        used.add(c); gAuto.set(n, c);
+      });
     }
-    $('calMonth').value = calMonth;
-    $('hideFuture').checked = hideFuture;
+    return gAuto.get(g) || G_PALETTE[0];
+  }
+  // 候補の管理：グループの色
+  function renderGroupColors() {
+    const box = $('colorList'); if (!box) return;
+    const groups = sortJa(new Set([...cand.groups, ...view.groups]));
+    box.innerHTML = groups.length ? groups.map(g => {
+      const own = !!(cand.groupColors && cand.groupColors[g]);
+      return `<div class="color-row"><input type="color" value="${gColor(g)}" data-gcolor="${esc(g)}" aria-label="${esc(g)}の色"><span class="cname">${esc(g)}</span>${own ? `<button type="button" class="btn sm" data-gcolor-reset="${esc(g)}">自動の色に戻す</button>` : '<span class="hint">自動の色</span>'}</div>`;
+    }).join('') : '<p class="empty">グループがまだありません。</p>';
+  }
+  document.addEventListener('change', e => {
+    const i = e.target.closest('[data-gcolor]'); if (!i) return;
+    cand.groupColors = { ...(cand.groupColors || {}), [i.dataset.gcolor]: i.value };
+    Store.saveCandidates(); renderAll(); toast(`「${i.dataset.gcolor}」の色を変えました`);
+  });
+  document.addEventListener('click', e => {
+    const r = e.target.closest('[data-gcolor-reset]'); if (!r) return;
+    const c = { ...(cand.groupColors || {}) }; delete c[r.dataset.gcolorReset]; cand.groupColors = c;
+    Store.saveCandidates(); renderAll(); toast(`「${r.dataset.gcolorReset}」を自動の色に戻しました`);
+  });
+
+  // ================= ライブ一覧：カレンダー／リスト（推し好き風） =================
+  // 見かた（カレンダー／リスト）と、表示するグループ（いくつでも選べる。何も選ばなければすべて）は端末に覚えておく
+  let lview = 'cal', ocSel = '';
+  let selGroups = new Set();
+  try {
+    if (localStorage.getItem('setori-lview') === 'list') lview = 'list';
+    const g = JSON.parse(localStorage.getItem('setori-sel-groups') || '[]');
+    if (Array.isArray(g)) selGroups = new Set(g.filter(x => typeof x === 'string'));
+  } catch (e) { }
+  const saveSelGroups = () => { try { localStorage.setItem('setori-sel-groups', JSON.stringify([...selGroups])); } catch (e) { } };
+  const inSelGroups = d => !selGroups.size || selGroups.has((d.group || '').trim());
+  // リストに出すライブ（上の絞り込み ＋ 選んだグループ）
+  const listShown = () => filtered().filter(inSelGroups);
+  // カレンダーに出すライブ（日付の範囲・これからのライブの設定は使わない）
+  function calShown() {
     const keep = [fFrom, fTo, hideFuture];
     fFrom = fTo = ''; hideFuture = false;
-    const counts = {};
-    filtered().forEach(d => { if (d.date) counts[d.date] = (counts[d.date] || 0) + 1; });
+    const out = filtered().filter(inSelGroups);
     [fFrom, fTo, hideFuture] = keep;
-    const [y, m] = calMonth.split('-').map(Number);
-    const first = new Date(Date.UTC(y, m - 1, 1)), days = new Date(Date.UTC(y, m, 0)).getUTCDate();
-    const lead = first.getUTCDay(), today = todayStr(), sel = fFrom && fFrom === fTo ? fFrom : '';
-    let html = ['日', '月', '火', '水', '木', '金', '土'].map((w, i) => `<div class="dow${i === 0 ? ' sun' : i === 6 ? ' sat' : ''}">${w}</div>`).join('');
-    for (let i = 0; i < lead; i++) html += '<div class="cal-day empty"></div>';
-    for (let d = 1; d <= days; d++) {
-      const ds = `${calMonth}-${String(d).padStart(2, '0')}`, n = counts[ds] || 0, w = (lead + d - 1) % 7;
-      html += `<button type="button" class="cal-day${w === 0 ? ' sun' : w === 6 ? ' sat' : ''}${n ? '' : ' none'}${ds === today ? ' today' : ''}${ds === sel ? ' sel' : ''}" data-cal="${ds}" ${n ? '' : 'tabindex="-1"'} aria-label="${m}月${d}日 ${n}件"><span class="n">${d}</span>${n ? `<span class="c${ds > today ? ' fut' : ''}">${n}</span>` : ''}</button>`;
-    }
-    $('calGrid').innerHTML = html;
-    const monthTotal = Object.entries(counts).filter(([k]) => k.startsWith(calMonth)).reduce((a, [, v]) => a + v, 0);
-    $('calPicked').textContent = sel ? `${fmtDate(sel)} を表示中` : `${y}年${m}月：${monthTotal}件`;
-    $('calClear').hidden = !sel;
+    return out;
   }
-  const shiftMonth = k => { const [y, m] = calMonth.split('-').map(Number); const d = new Date(Date.UTC(y, m - 1 + k, 1)); calMonth = d.toISOString().slice(0, 7); renderCalendar(); };
-  $('calPrev').addEventListener('click', () => shiftMonth(-1));
-  $('calNext').addEventListener('click', () => shiftMonth(1));
-  $('calToday').addEventListener('click', () => { calMonth = todayStr().slice(0, 7); renderCalendar(); });
-  $('calMonth').addEventListener('change', e => { if (/^\d{4}-\d{2}$/.test(e.target.value)) { calMonth = e.target.value; renderCalendar(); } });
-  const setDay = ds => { fFrom = fTo = ds; $('fromFilter').value = $('toFilter').value = ds; if (ds) fYear = 'all'; renderAll(); };
-  $('calGrid').addEventListener('click', e => {
-    const b = e.target.closest('[data-cal]');
-    if (!b || b.classList.contains('none')) return;
-    setDay(fFrom === b.dataset.cal && fTo === b.dataset.cal ? '' : b.dataset.cal);
+  // 色の上の文字は、明るい色なら黒、暗い色なら白
+  function inkOn(hex) {
+    const m = /^#?([0-9a-f]{6})$/i.exec(hex || ''); if (!m) return '#fff';
+    const n = parseInt(m[1], 16), r = n >> 16 & 255, g = n >> 8 & 255, b = n & 255;
+    return (0.299 * r + 0.587 * g + 0.114 * b) > 170 ? '#2a1f30' : '#fff';
+  }
+  const gStyle = g => { const c = gColor(g); return `--gc:${c};--gi:${inkOn(c)}`; };
+  const WDAY = '日月火水木金土';
+  const wdOf = ds => WDAY[new Date(Date.UTC(+ds.slice(0, 4), +ds.slice(5, 7) - 1, +ds.slice(8, 10))).getUTCDay()];
+  const daysUntil = ds => Math.round((Date.parse(ds + 'T00:00:00Z') - Date.parse(todayStr() + 'T00:00:00Z')) / 86400000);
+  const sortDay = list => [...list].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+
+  function setLView(v) {
+    lview = v === 'list' ? 'list' : 'cal';
+    try { localStorage.setItem('setori-lview', lview); } catch (e) { }
+    document.querySelectorAll('[data-lview]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.lview === lview)));
+    $('calView').hidden = lview !== 'cal'; $('listView').hidden = lview !== 'list';
+    document.body.classList.toggle('lview-cal', lview === 'cal');
+    if (lview === 'list') renderList(); else renderCalendar();
+  }
+  document.querySelectorAll('[data-lview]').forEach(b => b.addEventListener('click', () => setLView(b.dataset.lview)));
+
+  // グループのボタン（すべて ＋ グループごと。押すたびに選ぶ・外す）
+  function renderGroupChips() {
+    const groups = sortJa(new Set([...cand.groups, ...view.groups].map(g => String(g || '').trim()).filter(Boolean)));
+    [...selGroups].forEach(g => { if (!groups.includes(g)) selGroups.delete(g); });
+    $('ocGroups').innerHTML = `<button type="button" class="oc-chip all${selGroups.size ? '' : ' on'}" data-ocg="" aria-pressed="${!selGroups.size}">すべて</button>`
+      + groups.map(g => `<button type="button" class="oc-chip${selGroups.has(g) ? ' on' : ''}" data-ocg="${esc(g)}" aria-pressed="${selGroups.has(g)}" style="${gStyle(g)}"><span class="dot"></span>${esc(g)}</button>`).join('');
+  }
+  $('ocGroups').addEventListener('click', e => {
+    const b = e.target.closest('[data-ocg]'); if (!b) return;
+    const g = b.dataset.ocg;
+    if (!g) selGroups.clear(); else if (selGroups.has(g)) selGroups.delete(g); else selGroups.add(g);
+    saveSelGroups(); renderGroupChips(); renderList(); renderCalendar();
   });
+
+  function renderCalendar() {
+    document.body.classList.toggle('lview-cal', lview === 'cal');
+    renderGroupChips();
+    document.querySelectorAll('[data-lview]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.lview === lview)));
+    $('calView').hidden = lview !== 'cal'; $('listView').hidden = lview !== 'list';
+    // リストの上：日付の選択・これからのライブの設定
+    const pick = fFrom && fFrom === fTo ? fFrom : '';
+    $('hideFuture').checked = hideFuture;
+    $('calPicked').textContent = pick ? `${fmtDate(pick)} を表示中` : '';
+    $('calClear').hidden = !pick;
+    if (lview !== 'cal') return;
+    const today = todayStr();
+    if (!calMonth) calMonth = (pick || today).slice(0, 7);
+    if (!ocSel && calMonth === today.slice(0, 7)) ocSel = today;
+    $('ocMonth').value = calMonth;
+    const all = calShown(), byDay = new Map();
+    all.forEach(d => { if (d.date) { if (!byDay.has(d.date)) byDay.set(d.date, []); byDay.get(d.date).push(d); } });
+    const [y, m] = calMonth.split('-').map(Number);
+    const first = new Date(Date.UTC(y, m - 1, 1)), days = new Date(Date.UTC(y, m, 0)).getUTCDate(), lead = first.getUTCDay();
+    let html = [...WDAY].map((w, i) => `<div class="dow${i === 0 ? ' sun' : i === 6 ? ' sat' : ''}">${w}</div>`).join('');
+    for (let i = 0; i < lead; i++) html += '<div class="oc-cell empty" aria-hidden="true"></div>';
+    let nLive = 0, nCheki = 0;
+    for (let d = 1; d <= days; d++) {
+      const ds = `${calMonth}-${String(d).padStart(2, '0')}`, w = (lead + d - 1) % 7, list = sortDay(byDay.get(ds) || []);
+      list.forEach(x => { if (isLive(x)) nLive++; nCheki += chekiSum(x); });
+      const evs = list.slice(0, 3).map(x => {
+        const cls = ds > today ? ' fut' : (scope === 'all' && !attended(x) ? ' noatt' : '');
+        return `<span class="oc-ev${cls}${isLive(x) ? '' : ' ck'}" style="${gStyle(x.group)}">${esc(x.group || x.liveName || 'ライブ')}</span>`;
+      }).join('') + (list.length > 3 ? `<span class="oc-more">+${list.length - 3}</span>` : '');
+      html += `<button type="button" class="oc-cell${w === 0 ? ' sun' : w === 6 ? ' sat' : ''}${ds === today ? ' today' : ''}${ds === ocSel ? ' sel' : ''}${ds < today ? ' past' : ''}${list.length ? ' has' : ''}" data-oc="${ds}" aria-label="${m}月${d}日 ${list.length}件"><span class="oc-n">${d}</span>${evs}</button>`;
+    }
+    const tail = (7 - (lead + days) % 7) % 7;
+    for (let i = 0; i < tail; i++) html += '<div class="oc-cell empty" aria-hidden="true"></div>';
+    $('ocGrid').innerHTML = html;
+    $('ocTitle').textContent = `${y}年${m}月`;
+    $('ocSum').textContent = `ライブ ${nLive}本${nCheki ? ` ・ チェキ ${nCheki}枚` : ''}`;
+    $('ocLegendNo').hidden = scope !== 'all';
+    // 次のライブ（今日以降でいちばん近いもの）
+    const next = all.filter(d => d.date && d.date >= today).sort((a, b) => a.date.localeCompare(b.date) || (a.createdAt || 0) - (b.createdAt || 0))[0];
+    const nb = $('ocNext1');
+    nb.hidden = !next;
+    if (next) {
+      const n = daysUntil(next.date);
+      nb.dataset.go = next.date;
+      nb.innerHTML = `<span class="cd">${n === 0 ? '今日' : n === 1 ? '明日' : `あと${n}<small>日</small>`}</span><span class="nl"><span>${n === 0 ? '今日はライブの日' : '次のライブ'} ・ ${fmtDate(next.date)}（${wdOf(next.date)}）</span><b>${esc(next.liveName || next.liveType || KIND_LABEL[kindOf(next)])}</b><span>${esc(next.group || '')}${next.venue ? ` ・ ${esc(next.venue)}` : ''}</span></span>`;
+    }
+    renderOcDay(byDay);
+  }
+  // 選んだ日のライブ
+  function ocItem(d, ds) {
+    const ps = partsOf(d), songs = ps.flatMap(p => splitSongs(p.setlist)), k = kindOf(d), ck = chekiSum(d);
+    const costumes = [...new Set(ps.map(p => p.costume).filter(Boolean))];
+    const tags = [ds > todayStr() ? '<span class="tag">これから</span>' : '', scope === 'all' ? (attended(d) ? '<span class="tag att">行った</span>' : '<span class="tag noatt">行っていない</span>') : '',
+      d.liveType ? `<span class="tag">${esc(d.liveType)}</span>` : '', k !== 'live' ? `<span class="tag kind-${k}">${KIND_LABEL[k]}</span>` : '', ps.length > 1 ? `<span class="tag parts">${ps.length}ステージ</span>` : '',
+      k === 'live' && !songs.length && ds <= todayStr() ? '<span class="tag nosl">セトリ未記入</span>' : ''].join('');
+    const sub = [d.venue, costumes.length ? '衣装: ' + costumes.join('／') : '', ck ? `チェキ ${ck}枚` : (d.noCheki ? 'チェキなし' : '')].filter(Boolean).map(esc).join(' ・ ');
+    return `<article class="oc-item${scope === 'all' && !attended(d) ? ' noatt' : ''}" style="${gStyle(d.group)}">
+      <div class="row" style="align-items:center;gap:6px;flex-wrap:wrap"><span class="oc-g"><i></i>${esc(d.group || '—')}</span>${tags}</div>
+      <div class="oc-name">${esc(d.liveName || d.liveType || KIND_LABEL[k])}</div>
+      ${sub ? `<div class="oc-sub">${sub}</div>` : ''}
+      ${songs.length ? `<details><summary>セットリスト（${songs.length}曲）</summary><ol>${songs.map(x => `<li>${esc(x)}</li>`).join('')}</ol></details>` : ''}
+      <div class="oc-ops"><button type="button" class="btn sm primary" data-act="edit" data-id="${esc(d.id)}">${k === 'live' && !songs.length ? '記録する' : '編集・記録'}</button><button type="button" class="btn sm" data-act="cheki-part" data-id="${esc(d.id)}" data-part="0">＋チェキ</button>${isLive(d) ? `<a class="btn sm" href="${esc(xSearchURL(d.group, d.date))}" target="_blank" rel="noopener">Xでセトリを探す</a>` : ''}</div>
+    </article>`;
+  }
+  function renderOcDay(byDay) {
+    const box = $('ocDay');
+    if (!ocSel || ocSel.slice(0, 7) !== calMonth) { box.innerHTML = '<p class="oc-empty">日付を押すと、その日のライブが出ます。ライブのない日からも記録できます。</p>'; return; }
+    const list = sortDay(byDay.get(ocSel) || []), n = daysUntil(ocSel);
+    box.innerHTML = `<div class="oc-day-head"><b>${+ocSel.slice(5, 7)}月${+ocSel.slice(8, 10)}日（${wdOf(ocSel)}）</b><span class="hint">${list.length}件</span>${n > 0 ? `<span class="cdn">あと${n}日</span>` : n === 0 ? '<span class="cdn">今日</span>' : ''}</div>`
+      + (list.length ? list.map(d => ocItem(d, ocSel)).join('') : '<p class="oc-empty">この日のライブはありません。</p>')
+      + `<button type="button" class="btn primary block oc-add" data-oc-add="${ocSel}">＋ この日のライブを記録する</button>`;
+  }
+  $('calMoreBtn').addEventListener('click', () => {
+    const open = document.body.classList.toggle('cal-filters-open');
+    $('calMoreBtn').setAttribute('aria-expanded', String(open));
+    $('calMoreBtn').textContent = open ? 'くわしい絞り込みを閉じる' : 'くわしい絞り込み（年・体制・会場・曲など）';
+  });
+  const shiftMonth = k => { const [y, m] = calMonth.split('-').map(Number); const d = new Date(Date.UTC(y, m - 1 + k, 1)); calMonth = d.toISOString().slice(0, 7); renderCalendar(); };
+  $('ocPrev').addEventListener('click', () => shiftMonth(-1));
+  $('ocNext').addEventListener('click', () => shiftMonth(1));
+  $('ocToday').addEventListener('click', () => { ocSel = todayStr(); calMonth = ocSel.slice(0, 7); renderCalendar(); });
+  $('ocMonth').addEventListener('change', e => { if (/^\d{4}-\d{2}$/.test(e.target.value)) { calMonth = e.target.value; renderCalendar(); } });
+  $('ocNext1').addEventListener('click', e => { const ds = e.currentTarget.dataset.go; if (!ds) return; ocSel = ds; calMonth = ds.slice(0, 7); renderCalendar(); $('ocDay').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+  $('ocGrid').addEventListener('click', e => {
+    const b = e.target.closest('[data-oc]'); if (!b) return;
+    ocSel = b.dataset.oc; renderCalendar();
+    const top = $('ocDay').getBoundingClientRect().top;
+    if (top > window.innerHeight - 120) $('ocDay').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+  // 左右になぞると月を変える
+  (() => {
+    let sx = null, sy = 0;
+    $('ocGrid').addEventListener('touchstart', e => { if (e.touches.length === 1) { sx = e.touches[0].clientX; sy = e.touches[0].clientY; } else sx = null; }, { passive: true });
+    $('ocGrid').addEventListener('touchend', e => {
+      if (sx === null) return;
+      const t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy; sx = null;
+      if (Math.abs(dx) > 60 && Math.abs(dy) < 40) shiftMonth(dx < 0 ? 1 : -1);
+    }, { passive: true });
+  })();
+  // カレンダーの日付から記録する（日付を入れ、グループを1つだけ選んでいればそのグループも入れる）
+  const formDirty = () => !$('editFloats').hidden || ['tweetUrl', 'tweetText', 'liveSetlist', 'liveMemo', 'chekiTweetIn', 'liveName', 'liveVenue'].some(id => { const el = document.getElementById(id); return el && el.value.trim(); });
+  document.addEventListener('click', async e => {
+    const b = e.target.closest('[data-oc-add]'); if (!b) return;
+    const ds = b.dataset.ocAdd;
+    if (formDirty() && !await confirmBox('「記録する」に書きかけ・編集中の内容があります。消して、この日のライブを新しく記録しますか？')) return;
+    resetForm();
+    F.date.value = ds; F.date.dispatchEvent(new Event('change'));
+    if (selGroups.size === 1) { F.group.value = [...selGroups][0]; F.group.dispatchEvent(new Event('input')); F.group.dispatchEvent(new Event('change')); }
+    showTab('entry');
+    setTimeout(() => $('liveEntryForm').scrollIntoView({ behavior: 'smooth', block: 'start' }), 30);
+  });
+  const setDay = ds => { fFrom = fTo = ds; $('fromFilter').value = $('toFilter').value = ds; if (ds) { fYear = 'all'; ocSel = ds; calMonth = ds.slice(0, 7); } renderAll(); };
   $('calClear').addEventListener('click', () => setDay(''));
   $('hideFuture').addEventListener('change', e => { hideFuture = e.target.checked; try { localStorage.setItem('setori-hide-future', hideFuture ? '1' : '0'); } catch (err) { } renderAll(); });
 
@@ -4386,6 +4650,13 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.5', date: '2026/12/14', items: [
+      'ライブ一覧を「カレンダー」と「リスト」で切り替えられるように（選んだほうを覚える）',
+      'カレンダー：日付のマスにその日のライブをグループの色で表示（行った・これから・行っていないで見た目が変わる）。日付を押すとその日のライブが下に出て、そこから記録・編集・チェキの追加ができる。ライブのない日も「この日のライブを記録する」で日付入りで記録を始められる。左右になぞると月が変わる',
+      'カレンダーの上に「次のライブ」（あと○日）',
+      'グループのボタンで、表示するグループを選べる（いくつでも。何も選ばなければすべて）。カレンダーとリストの両方に効き、選んだものを覚える。1つだけ選んでいるときは、カレンダーから記録するとグループも入る',
+      '候補の管理に「グループの色」（UI試作版と同じ。決めていないグループは自動で重ならない色）',
+    ] },
     { v: '5.4', date: '2026/12/13', items: [
       'チェキの欄で、記録したあとも枚数を変えられるように（−・＋・数字。×で外す）',
       '推しメン：候補の管理でグループごとに何人でも設定・解除できる（自分だけの設定）。ライブを記録するとき（あとからチェキだけ足すときも）チェキの欄に最初から入り、枚数を入れるだけで記録できる。候補でもいちばん上に★付きで出る',
@@ -5357,6 +5628,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     renderManage();
     renderChekiBulk();
     renderOshiManage();
+    renderGroupColors();
     refreshLineupSelect(false);
     renderCostumePreview();
     renderImgModal();
