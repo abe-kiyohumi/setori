@@ -4981,6 +4981,15 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.8.3', date: '2026/12/17', items: [
+      '今すぐ自動チェック：FES☆TIVE（祭）のセトリ投稿で、ワンマンの宣伝の日付（例：2027年1月27日 豊洲PIT）をライブの日付にして「期間外の日付」で外れていた問題を修正',
+      '日付の読み取り（全グループ共通）：曲が2曲以上あり投稿日がわかるときは、投稿日より後の日付をライブの日付にしない（次の日付を探し、なければ投稿日）。曲のない告知と、投稿日がわからない貼り付けは今までどおり',
+      '祭の投稿を「お礼（ライブ名）／大きなライブの宣伝／🏮セットリスト🏮／次のライブはこちら」に分けて読む。ライブ名はお礼の「」、セトリは🏮セットリスト🏮から。宣伝の日付・会場・ライブ名は使わない',
+      '祭：前の投稿の「次のライブはこちら」（日付・ライブ名・会場・開演時刻）を、その日のライブの情報に使う。名前が同じで、日付が投稿日の当日か前日なら、その日付をライブの日付にする。会場・開演の空欄も補う（TimeTreeと食い違うときは上書きせず、理由の欄に両方を書く）。同じライブの情報が複数あれば新しい投稿を使う',
+      '祭：前の投稿を使うため、さかのぼる期間の開始日より30日前まで読む（追加で読んだ投稿は情報を取るためだけに使い、そのセトリは確認待ちに入れない）',
+      '確認待ちに「ライブ情報の元：〇/〇の投稿」とリンクを表示（セトリの出典とは別の項目 infoTweets に保存するので、同じツイートの重複にならない）。フォームで確認するときも元の投稿の文を表示',
+      '今すぐ自動チェック：確認待ちに入らなかった投稿を、理由・日付・URLつきで全部表示（セトリなし・期間外・記録済み・判断できない・同じツイート/予定がある・同じライブとしてまとめた・本文を読み込めなかった など）。グループごとに該当した投稿の件数と内訳の合計を表示',
+    ] },
     { v: '5.8.2', date: '2026/12/17', items: [
       'TimeTreeの取り込み：「選んだ○件を取り込む」ボタンを、読み込んだ予定の一覧の上に移動',
     ] },
@@ -6354,7 +6363,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     try {
       log(`【開始】${from}〜${to} のライブ・アカウント${accs.length}件`);
       // 1) 登録アカウントの投稿を集め、セトリらしいものだけ残す
-      const byGroup = new Map(), seen = new Set(), failedAccs = [], partialAccs = [], badGroups = new Set(), infoByGroup = new Map();
+      const byGroup = new Map(), seen = new Set(), failedAccs = [], partialAccs = [], badGroups = new Set(), infoByGroup = new Map(), hitDate = new Map();
       // 祭（FES☆TIVE）は、ライブより前の投稿の「次のライブはこちら」を使うため、さかのぼる期間の開始日より30日前まで読む
       const FES_BACK = 30 * 86400000, toMs = Date.parse(to + 'T00:00:00+09:00') + 2 * 86400000;
       const fxText = t => String((t && (t.text || (t.raw_text && t.raw_text.text))) || '');
@@ -6377,6 +6386,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
           return words.some(w => nt.includes(w));
         }).map(t => t.url).filter(u => u && !seen.has(u));
         hits.forEach(u => seen.add(u));
+        tl.posts.forEach(t => { if (t.url && hits.includes(t.url)) hitDate.set(t.url, dayStr(fxTime(t))); }); // 本文を読み込めなかったときの表示用
         log(`　本人の投稿 ${tl.posts.length}件のうち、ハッシュタグ・文字が入っている投稿 ${hits.length}件`);
         byGroup.get(g).push(...hits);
         if (back) {
@@ -6407,11 +6417,11 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         log(`【${g}】確認待ちに ${res.added.length}件追加（TimeTreeの予定あり ${m.items.filter(x => x.ttMatch === 'tt').length}・なし ${m.items.filter(x => x.ttMatch === 'none').length}／すでにある・記録済みで飛ばした ${res.skipped.length}件）`);
         res.added.forEach(a => log(`　・${a.date} ${a.liveName || ''}`));
         // 4) 該当した投稿1件ずつの結果（確認待ちに入らなかったものは理由・日付・URLつきで全部出す）
-        const rows = autoRows(urls, loaded, m.report, res);
+        const rows = autoRows(urls, loaded, m.report, res).map(x => ({ ...x, date: x.date || hitDate.get(x.url) || '' }));
         const cnt = new Map(); rows.forEach(x => cnt.set(x.cat, (cnt.get(x.cat) || 0) + 1));
         log(`【${g}】該当した投稿 ${urls.length}件の内訳：${[...cnt].map(([k, n]) => `${k} ${n}件`).join('・')}（合計 ${rows.length}件）`);
         const out = rows.filter(x => !x.added);
-        if (out.length) log(`【${g}】確認待ちに入らなかった投稿（${out.length}件）\n` + out.map(x => `　・${x.date || '日付不明'} ${x.status}　${x.url}`).join('\n'));
+        if (out.length) log(`【${g}】確認待ちに入らなかった投稿（${out.length}件。日付はライブの日付、わからないときは投稿日）\n` + out.map(x => `　・${x.date || '日付不明'} ${x.status}　${x.url}`).join('\n'));
         rows.filter(x => x.added && x.notes.length).forEach(x => log(`　（${x.url} の一部：${x.notes.join('／')}）`));
       }
       if (undecided.length) log('【同じ日に候補が複数あり、外したもの】\n' + undecided.map(x => '　' + x).join('\n'));
