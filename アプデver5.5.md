@@ -1,6 +1,6 @@
 # セトリ記録帳 アップデート資料（ver 5.5 時点）
 
-最終更新：2026/12/15（ver 5.5・サイトのURLを Cloudflare Pages に）
+最終更新：2026/12/17（ver 5.5・サイトのURLを Cloudflare Pages に・作業の分け方とファイルの置き場所）
 この資料を読めば、サイトの全体像・仕組み・これまでの変更・運用の手順がわかるようにまとめています。新しいバージョンが出たら、このファイルの名前（アプデver〇.md）と中身を書き換えて更新します。
 
 ---
@@ -20,12 +20,12 @@ X（旧Twitter）のセトリ投稿やTimeTreeの公式スケジュールから�
 
 | ファイル | 役割 | 置き場所 |
 |---|---|---|
-| index.html | サイト本体（画面・処理すべて。1ファイル） | GitHub・地下アイドル/setori_firebase |
-| firestore.rules | Firebase のセキュリティルール（Firebase のルール画面に貼って公開） | GitHub・地下アイドル/setori_firebase |
-| timetree-worker.js | TimeTree を読むための中継サーバー（Cloudflare Workers に貼る）。使ってよいサイトを `ALLOWED_ORIGINS` に並べている（サイトのURLを変えたらここにも追加） | 地下アイドル/setori_firebase |
+| index.html | サイト本体（画面・処理すべて。1ファイル） | GitHub |
+| firestore.rules | Firebase のセキュリティルール（Firebase のルール画面に貼って公開） | GitHub |
+| timetree-worker.js | TimeTree を読むための中継サーバー（Cloudflare Workers に貼る）。使ってよいサイトを `ALLOWED_ORIGINS` に並べている（サイトのURLを変えたらここにも追加） | GitHub の worker フォルダ（直したら Cloudflare の setori-timetree に貼り直す） |
 | manifest.webmanifest・sw.js・アイコン3つ | ホーム画面アプリ用 | GitHub |
-| アプデver〇.md | この資料 | GitHub・地下アイドル |
-| ui/index.html | **UI試作版**（index.html のコピーに見た目の層を足したもの。データ・処理は同じ） | GitHub の ui フォルダ・地下アイドル/setori_ui |
+| アプデver〇.md | この資料 | GitHub |
+| ui/index.html | **UI試作版**（index.html のコピーに見た目の層を足したもの。データ・処理は同じ） | GitHub の ui フォルダ |
 
 ## 3. 画面（タブ）ごとの機能
 
@@ -84,7 +84,10 @@ X（旧Twitter）のセトリ投稿やTimeTreeの公式スケジュールから�
 
 ## 7. 運用の手順
 
-- **サイトを直す**：index.html を変更 → 地下アイドル/setori_firebase に保存 → GitHub の main にコミット → 1〜2分で反映（サイトを開き直す）。
+- **ファイルの正本**：いちばん新しい版は GitHub。ローカルの「地下アイドル」フォルダや Claude のプロジェクト資料にあるサイトのファイルは古い版なので使わない（2026/12/17〜フォルダへの保存はやめた）。
+- **サイトを直す**：基本は Claude Code で行う。新しいセッションを始める（最新の main から claude/〇〇 のブランチが自動で作られる）→ 変更を頼む → プルリクエストを作って main にマージ → ブランチを削除 → 1〜2分で反映（サイトを開き直す）。
+  - 小さな修正は Claude のチャット（プロジェクト）から main に直接コミットしてもよい。そのときは作業中のブランチが残っていない状態で行い、そのあと Claude Code は新しいセッションから始める（変更がぶつからないように）。
+  - 相談・計画・Claude Code に渡す指示文づくり・Cloudflare や Firebase の設定・この資料の更新は、Claude のチャット（プロジェクト）で行う。
 - **UI試作版**：https://idol-live-design.pages.dev/ （または https://abe-kiyohumi.github.io/setori/ui/ ）。見た目（背景の光・グラデーション・タブのアイコン・カードの動き・ランキングのバー）だけを変えた版。データはいつもの画面と共通。index.html の機能を直したら、試作版にも同じ変更を入れる（見た目の部分は `<style id="ui-style">` と最後の `<script>` にまとまっている）。気に入ったら index.html に取り込む。
   - 試作版だけの機能：**振り返り**タブ（月ごとのタイムライン。グループ・種類のボタンで絞り込み、ライブ数・のべ曲数・いちばん行った会場・いちばん聴いた曲を表示。並び順は「古い順」（年の始まりから下へ新しく。最初はこちら）と「新しい順」を切り替えでき、選んだほうを覚える。くわしい条件は「絞り込み」と共通）。※グループの色は ver 5.5 からいつもの画面にも入った。
 - **ルールを変える**：firestore.rules を Firebase → Firestore Database → ルール に貼って「公開」（本人が操作）。
