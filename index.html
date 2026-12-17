@@ -1103,7 +1103,7 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.0.0/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, onAuthStateChanged, signOut, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js";
-import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, setDoc, getDoc, deleteDoc, onSnapshot, writeBatch, runTransaction, getDocs, updateDoc } from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, setDoc, getDoc, deleteDoc, onSnapshot, writeBatch, runTransaction, getDocs, updateDoc, query, where, documentId } from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
 
 // ▼ Firebase の設定（Firebaseコンソール → プロジェクトの設定 → マイアプリ でコピーしたもの）
 const firebaseConfig = {
@@ -1425,7 +1425,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   const autoErr = reason => Object.assign(new Error(reason), { autoReason: reason });
 
   const Store = {
-    mode: 'connecting', uid: null, userName: '', unsubs: [], dataUnsubs: [], candChain: Promise.resolve(), loaded: { lives: false, cand: false, pending: false, personal: false },
+    mode: 'connecting', uid: null, userName: '', unsubs: [], dataUnsubs: [], candChain: Promise.resolve(), loaded: { lives: false, cand: false, pending: false, personal: false, logs: false }, dataGen: 0,
     space: null, members: [], logs: [], seenLogs: {}, sharedRaw: [], personalRaw: [], personalMap: new Map(), notes: [], profileSpace: null, deniedAt: 0,
     // ユーザー名：nameState は 'unknown'（まだサーバーで確かめていない）／'unset'（未設定）／'set'（設定済み）
     // membersSeen：参加者の一覧を一度でも読んだ（キャッシュ可）／membersLoaded・spaceLoaded：サーバーから読んだ
@@ -1487,6 +1487,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         this.unsubs.forEach(u => u()); this.unsubs = []; this.stopData();
         liveData = []; deletedLiveData = []; cand = emptyCandidates(); costumeImgs = []; pendingData = [];
         this.space = null; this.profileSpace = null; this.uid = null; this.userName = ''; this.nameState = 'unknown';
+        // ユーザーが変わったら、前の人の「読み込み終わった」を残さない（新しい人の startData が終わるまで ready() を false にする）
+        this.dataGen++; this.logs = []; this.seenLogs = {};
+        this.loaded = { lives: false, cand: false, pending: false, personal: false, logs: false };
         showAuth(user);
         if (!user) { this.uid = null; this.mode = 'signedout'; setSync(); devMemoUser(null); oshiUser(null); renderAll(); return; }
         this.uid = user.uid; this.mode = 'cloud'; setSync();
@@ -1517,19 +1520,29 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     saveDevMemo(m) { if (this.uid) setDoc(doc(fs, 'users', this.uid, 'meta', 'devMemo'), m).catch(writeError); },
     async startData(sid) {
       this.stopData();
+      const gen = ++this.dataGen; // 読み込みの途中でユーザー・スペースが変わったら、古い読み込みは続けない
       liveData = []; deletedLiveData = []; cand = emptyCandidates(); costumeImgs = []; pendingData = [];
       this.sharedRaw = []; this.personalRaw = []; this.personalMap = new Map(); this.notes = []; this.members = []; this.logs = []; this.seenLogs = {}; this.space = null;
       this.membersSeen = false; this.membersLoaded = false; this.spaceLoaded = false;
-      this.loaded = { lives: false, cand: false, pending: false, personal: false };
+      this.loaded = { lives: false, cand: false, pending: false, personal: false, logs: false };
       if (sid) {
         try {
           const sp = await getDoc(doc(fs, 'spaces', sid));
           if (sp.exists()) { const d = sp.data(); this.space = { id: sid, owner: d.owner, ownerName: d.ownerName || '', ownerNameSet: !!d.ownerNameSet, name: d.name || '' }; this.spaceLoaded = !sp.metadata.fromCache; }
-        } catch (e) { toast('共有スペースを開けませんでした（参加が取り消されたか、Firestoreのルールが未設定です）。自分だけの記録を表示します。', 'error'); }
+        } catch (e) { if (gen === this.dataGen) toast('共有スペースを開けませんでした（参加が取り消されたか、Firestoreのルールが未設定です）。自分だけの記録を表示します。', 'error'); }
+        if (gen !== this.dataGen) return;
       }
       const B = this.base(), U = ['users', this.uid];
       this.loaded.personal = !this.space;
       const sub = (ref, meta, cb) => this.dataUnsubs.push(meta ? onSnapshot(ref, { includeMetadataChanges: true }, cb, writeError) : onSnapshot(ref, cb, writeError));
+      // 確認待ちの記録（meta/log_…）。自動承認の「処理済み」の判定にも使うので、サーバーから読み終わるまで ready() を false にする
+      let firstLogs = true;
+      const onLogs = snap => {
+        if (!snap.metadata.fromCache) this.loaded.logs = true;
+        if (!firstLogs && !snap.docChanges().length) return;
+        firstLogs = false;
+        this.logs = snap.docs.filter(d => d.id.startsWith('log_')).map(d => ({ ...d.data(), id: d.id })); renderAll();
+      };
       if (this.space) {
         // 共有スペースそのもの（管理者がユーザー名を変えたら、すぐ反映する）
         this.dataUnsubs.push(onSnapshot(doc(fs, 'spaces', sid), { includeMetadataChanges: true }, snap => {
@@ -1570,9 +1583,11 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
           renderAll();
         });
         // だれが確認待ちを記録したか（共有の meta に1件ずつ）と、自分が「確認済み」にしたもの
-        sub(collection(fs, ...B, 'meta'), false, snap => { this.logs = snap.docs.filter(d => d.id.startsWith('log_')).map(d => ({ ...d.data(), id: d.id })); renderAll(); });
+        sub(collection(fs, ...B, 'meta'), true, onLogs);
         sub(doc(fs, ...U, 'meta', 'seenLogs'), false, snap => { this.seenLogs = (snap.exists() && snap.data().ids) || {}; renderAll(); });
       }
+      // 共有していないときは、自分の meta の log_…だけを読む（自動承認の記録。「みんなが記録したもの」は自分の分なので出ない）
+      else sub(query(collection(fs, ...U, 'meta'), where(documentId(), '>=', 'log_'), where(documentId(), '<', 'log`')), true, onLogs);
       // 衣装の写真（小さいサムネイルだけ購読。大きい写真は開いたときに読む）
       sub(collection(fs, ...B, 'costumeThumbs'), false, snap => {
         costumeImgs = snap.docs.map(d => ({ ...d.data(), id: d.id })).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
@@ -1685,7 +1700,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       if (i >= 0) arr[i] = { ...body, id }; else arr.push({ ...body, id });
       if (personal) this.personalMap.set(id, personal);
       if (pending) pendingData = pendingData.filter(x => x.id !== pending.id);
-      if (logBody && space && !this.logs.some(l => l.id === logId)) this.logs.push({ ...logBody, id: logId });
+      if (logBody && !this.logs.some(l => l.id === logId)) this.logs.push({ ...logBody, id: logId }); // 共有していないときも（自分の meta に残る）
       this.rebuild();
       return logId;
     },
@@ -4895,6 +4910,10 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       '自動承認：1つのツイートに別々のライブのセトリ（「『ライブ名』@会場」の見出しが2つ以上）があり、1つの確認待ちに混ざった疑いのあるものは承認しないように（理由 multi-live-tweet。1つのライブの複数ステージは今までどおり）',
       '自動チェック：1つのツイートのセトリが別々のライブを指すときは、見出しの名前・会場でライブごとに分けて確認待ちに入れるように（1つ目の見出しも使う。対応するライブが見つからないセトリは、ほかのライブに入れない）',
     ] },
+    { v: '5.7.1', date: '2026/12/17', items: [
+      '自動チェック用の窓口：同じ画面でアカウントを切り替えたとき、新しいアカウントの読み込みが終わるまで ready() が true にならないように',
+      '自動チェック用の窓口：共有していないときも、自動承認した確認待ちを開き直したあとで「処理済み」（already-processed）とライブのIDを返すように',
+    ] },
     { v: '5.7', date: '2026/12/17', items: [
       'URLの最後に ?auto=1 を付けて開いたときだけ「自動操作パネル」を表示（自動チェック用の窓口を画面の操作だけで呼べる。書き込みは確認のチェックが必要。いつもの画面には出ない）',
     ] },
@@ -5604,9 +5623,10 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     };
   }
   // 見つからないID：自動承認の記録が残っていれば「処理済み」
-  const autoDone = new Map(); // 確認待ちID → ライブID（この画面で承認したもの。共有していないときはログを読み込んでいないため）
+  // 記録は共有・個人のどちらも Store.logs（meta/log_…）にあり、開き直しても残る。autoDone は保存直後で一覧に届く前の分の予備（ユーザー・スペースごと）
+  const autoDone = new Map(); // 「ユーザー/スペース|確認待ちID」→ ライブID
   function auditMissing(id) {
-    const l = Store.logs.find(x => x.pendingId === id), liveId = autoDone.get(id) || (l && l.liveId) || '';
+    const l = Store.logs.find(x => x.pendingId === id), liveId = autoDone.get(autoPlace() + '|' + id) || (l && l.liveId) || '';
     const reason = liveId ? 'already-processed' : 'not-found';
     return { ok: false, pendingId: id, reason, reasons: [reason], ...(liveId ? { liveId } : {}) };
   }
@@ -5630,7 +5650,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       const { entry, final } = buildConfirmed(p, { live });
       const log = { type: 'pending', how: '自動承認', auto: true, runId, pendingId: id, liveId: entry.id, date: entry.date, group: entry.group, liveName: entry.liveName || '', songs: row.songCount, tweets: done.sourceUrls };
       const logId = await Store.commitLive(entry, { pending: p, log });
-      autoDone.set(id, entry.id);
+      autoDone.set(autoPlace() + '|' + id, entry.id);
       return { result: { ...done, liveId: entry.id, liveName: entry.liveName || '', logId }, learn: [p, final] };
     } catch (e) { console.error(e); return { result: codeFail(id, e, base) }; }
   }
@@ -5807,7 +5827,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     version: 2,
     // ログインして、サーバーからライブ・候補・確認待ち・自分のメモなどを読み込み終わったか
     // （参加している共有スペースを開けなかったときは、保存先を間違えないように false のまま）
-    ready: () => !!Store.uid && Store.mode === 'cloud' && !(Store.profileSpace && !Store.space) && ['lives', 'cand', 'pending', 'personal'].every(k => Store.loaded[k]),
+    // （ログインした直後で、参加しているスペースがまだわからないときも false）
+    ready: () => !!Store.uid && Store.mode === 'cloud' && Store.profileSpace != null && !(Store.profileSpace && !Store.space) && ['lives', 'cand', 'pending', 'personal', 'logs'].every(k => Store.loaded[k]),
     // 確認待ちが自動承認できるかを判定する（書き込みなし）。ids を省略すると却下済み以外の全部
     auditPending(ids) {
       if (!autoReady()) return { ok: false, ready: false, reason: 'not-ready', total: null, approvable: null, notApprovable: null, byReason: {}, byPrimaryReason: {}, byTarget: {}, results: [] };
