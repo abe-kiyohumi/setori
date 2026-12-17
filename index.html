@@ -290,6 +290,20 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
   .ttinfo { margin-top: 4px; font-size: 0.85rem; }
   .ttinfo > summary { cursor: pointer; color: var(--muted); }
   .ttinfo a { display: inline-block; margin-top: 4px; color: var(--accent); }
+  .ttinfo .tt-none { color: var(--muted); }
+  .tt-row { display: flex; flex-direction: column; gap: 4px; }
+  .tt-extra { padding: 0 10px 0 34px; font-size: .85rem; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .tt-extra .ttinfo { margin-top: 0; }
+  .tt-chg { margin: 0; padding-left: 1.2em; overflow-wrap: anywhere; }
+  .tt-offer { display: flex; flex-direction: column; gap: 4px; }
+  .tt-offer label { display: flex; gap: 6px; align-items: flex-start; overflow-wrap: anywhere; cursor: pointer; }
+  .tt-offer label input { margin-top: 3px; }
+  .tt-tag.upd { background: var(--accent-soft); color: var(--accent); }
+  .oc-ttsync { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+  .tt-sync-res { width: 100%; box-sizing: border-box; font-size: .9rem; overflow-wrap: anywhere; }
+  .tt-sync-res h3 { margin: 0 0 6px; font-size: 1rem; }
+  .tt-sync-res ul { margin: 4px 0; padding-left: 1.2em; }
+  .tt-sync-res .tt-sync-sec { margin-top: 8px; }
   a.btn { text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
   .xtag-box { margin-top: 10px; padding: 10px; border: 1px dashed var(--line); border-radius: var(--r); display: flex; flex-direction: column; gap: 6px; }
   .xtag-box .chips { flex-direction: column; align-items: stretch; }
@@ -583,7 +597,7 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
       </div>
       <p id="ttMsg" class="hint"></p>
       <div class="actions" id="ttActions" hidden>
-        <label class="hint"><input type="checkbox" id="ttAttended"> 行ったライブとして取り込む</label>
+        <label class="hint"><input type="checkbox" id="ttAttended"> 行ったライブとして取り込む（新しい予定だけ。更新では「行った」を変えません）</label>
         <button type="button" id="ttImport" class="btn primary">選んだ予定を取り込む</button>
       </div>
       <div id="ttList" class="tt-list"></div>
@@ -788,6 +802,10 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
         <button type="button" data-lview="list" aria-pressed="false">リスト</button>
       </div>
       <div class="oc-groups" id="ocGroups" role="group" aria-label="表示するグループ"></div>
+      <div class="oc-ttsync" id="ttSyncBox" hidden>
+        <button type="button" id="ttSyncBtn" class="btn sm">TimeTreeで予定を更新</button>
+        <div id="ttSyncRes" class="panel tt-sync-res" hidden></div>
+      </div>
     </div>
     <div id="calView" class="oc-view">
       <button type="button" id="ocNext1" class="oc-nextlive" hidden></button>
@@ -2736,14 +2754,28 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   }
   // メモの中のURLを押せるリンクにする
   const linkify = t => esc(t).replace(/https?:\/\/[^\s<>"']+/g, u => `<a href="${u}" target="_blank" rel="noopener">${u.length > 60 ? u.slice(0, 60) + '…' : u}</a>`);
+  // TimeTreeの情報のかたまりを「開演時刻（1行目の『開演 00:00』）」と「説明文」に分ける
+  function ttBlockParts(m) {
+    const lines = String((m && m.info) || '').split('\n');
+    const t = (lines[0] || '').trim().match(/^開演\s*(\d{1,2}):(\d{2})$/);
+    return { time: t ? `${pad(t[1])}:${t[2]}` : '', desc: (t ? lines.slice(1) : lines).join('\n').trim() };
+  }
+  // TimeTreeの情報（開演時刻・説明文・「TimeTreeで開く」）。リスト・カレンダーで共通。自分のメモは出さない。open なら最初から開く
+  function ttInfoHTML(d, open) {
+    const m = splitTTMemo(d.memo);
+    const url = m ? m.url : (d.timetreeId && d.timetreeCal ? `https://timetr.ee/p/${d.timetreeCal}/${d.timetreeId}` : '');
+    if (!url) return '';
+    const p = ttBlockParts(m), time = d.startTime || p.time;
+    return `<details class="ttinfo"${open ? ' open' : ''}><summary>TimeTreeの情報</summary>${time ? `<div class="sub">開演 ${esc(time)}</div>` : ''}`
+      + (p.desc ? `<div class="memo">${linkify(p.desc)}</div>` : '<div class="memo tt-none">くわしい情報はまだありません</div>')
+      + `<a href="${esc(url)}" target="_blank" rel="noopener">TimeTreeで開く</a></details>`;
+  }
+  // 今日以降のライブは TimeTree の情報を最初から開いておく（過去のライブはたたむ）
+  const ttOpenFor = d => (d.date || '') >= todayStr();
   function memoHTML(d) {
-    const memo = String(d.memo || ''), m = splitTTMemo(memo);
-    const st = d.startTime && !(m && /^開演/m.test(m.info)) ? `<span class="sub">開演 ${esc(d.startTime)}</span>` : '';
-    if (!memo) return st;
-    if (!m) return `${st}<div class="memo">${linkify(memo)}</div>`;
-    const info = m.info, rest = m.rest;
-    return `${st}<details class="ttinfo"><summary>TimeTreeの情報</summary>${info ? `<div class="memo">${linkify(info)}</div>` : ''}<a href="${esc(m.url)}" target="_blank" rel="noopener">TimeTreeで開く</a></details>`
-      + (rest ? `<div class="memo">${linkify(rest)}</div>` : '');
+    const memo = String(d.memo || ''), m = splitTTMemo(memo), tt = ttInfoHTML(d, ttOpenFor(d)), rest = m ? m.rest : memo;
+    const st = d.startTime && !tt ? `<span class="sub">開演 ${esc(d.startTime)}</span>` : '';
+    return st + tt + (rest ? `<div class="memo">${linkify(rest)}</div>` : '');
   }
   // Xの検索：登録したアカウントの投稿（from:）のうち、ハッシュタグか検索の言葉を含むもの。アカウントが多いときは分けて複数の検索にする
   const xWord = w => /[\s()]/.test(w) ? `"${w.replace(/"/g, '')}"` : w;
@@ -4603,6 +4635,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       : '<option value="">（候補の管理でTimeTreeカレンダーを登録してください）</option>';
     if ([...sel.options].some(o => o.value === keep)) sel.value = keep;
     $('ttLoad').disabled = !groups.length;
+    $('ttSyncBox').hidden = !groups.length || !cand.timetree.worker;
     if (document.activeElement !== $('ttWorker')) $('ttWorker').value = cand.timetree.worker || '';
   }
   (() => {
@@ -4654,31 +4687,106 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     for (const [re, t] of TYPE_KEYWORDS) if (re.test(title)) return canonical(t, types) || t;
     return longestContained(title, types) || '';
   }
+  // ----- 取り込み済みの予定の更新（upsertFuture を使う。書き込みなしで比べるときは dryRun） -----
+  const TT_FIELD = { date: '日付', liveName: 'ライブ名', liveType: '種類', venue: '会場', startTime: '開演時刻', members: '体制のメンバー', ttBlock: 'TimeTreeの情報', timetreeId: 'TimeTreeの予定', sourceUrls: '元ツイート' };
+  const TT_OFFER = ['date', 'liveName', 'liveType', 'venue', 'startTime']; // 以前の記録と違うとき、選んだら TimeTree の内容にできる項目
+  const ttCut = (s, n = 60) => { s = String(s || '').replace(/\s*\n\s*/g, ' ／ ').trim(); return s.length > n ? s.slice(0, n) + '…' : s; };
+  function ttShow(f, v) {
+    if (Array.isArray(v)) v = v.join('、');
+    v = String(v ?? '').trim();
+    if (!v) return '（空欄）';
+    return f === 'date' ? fmtDate(v) : ttCut(v);
+  }
+  // 変わる内容を「会場：（空欄）→ ○○」の形にする
+  function ttChangeLines(changes) {
+    return Object.entries(changes || {}).map(([f, c]) => {
+      // 開演時刻の項目が変わるときは、TimeTreeの情報の中の開演時刻を重ねて出さない
+      if (f === 'timetreeId') return 'TimeTreeの予定とつなげる';
+      if (f === 'ttBlock') {
+        const a = splitTTMemo(c.from + '\n'), b = splitTTMemo(c.to + '\n'), pa = ttBlockParts(a), pb = ttBlockParts(b);
+        if (pa.desc !== pb.desc) return `TimeTreeの説明文：${ttShow('', pa.desc)}→ ${ttShow('', pb.desc)}`;
+        if (pa.time !== pb.time) return changes.startTime ? '' : `TimeTreeの情報の開演時刻：${ttShow('', pa.time)}→ ${ttShow('', pb.time)}`;
+        return 'TimeTreeの情報（リンク）を新しくする';
+      }
+      return `${TT_FIELD[f] || f}：${ttShow(f, c.from)}→ ${ttShow(f, c.to)}`;
+    }).filter(Boolean);
+  }
+  const TT_REASON = {
+    'no-permission': 'ほかの人が作ったライブです。作った人か管理者だけが更新できます', 'stale-data': '直前にほかの画面や人が変えました。開き直してからもう一度お試しください',
+    'write-failed': '保存できませんでした（通信を確かめてください）', 'ambiguous-target': '同じTimeTreeの予定につながったライブが複数あります', 'group-mismatch': 'ライブのグループがTimeTreeのカレンダーと違います',
+    'past-date': 'TimeTreeの日付が過去になっています', 'missing-name': 'TimeTreeの予定名が空です', 'not-ready': 'データを読み込み中です', 'invalid-date': 'TimeTreeの日付が読めません',
+    'unknown-group': 'グループが登録されていません', 'deleted-by-user': '削除したライブです', 'same-day-exists': '同じ日に別のライブがあります', 'context-changed': '保存先が変わりました', error: '思わぬエラーが起きました',
+  };
+  const ttReasonText = r => TT_REASON[r.reason] || TT_REASON[r.status] || r.reason || r.status || '不明';
+  // upsertFuture の結果を画面用にまとめる。kind：upd（変わる）／diff（選べる違いだけ）／same（変更なし）／perm（権限なし）／err
+  function ttClassify(r) {
+    const kept = r.protectedFields || [], lines = ttChangeLines(r.changes);
+    const offers = kept.filter(k => k.why === 'unknown-origin' && TT_OFFER.includes(k.field));
+    const manual = kept.filter(k => k.why === 'manual-edit').map(k => TT_FIELD[k.field] || k.field);
+    const kind = r.status === 'no-permission' ? 'perm' : (r.status === 'updated' || r.status === 'created') && lines.length ? 'upd'
+      : r.status === 'unchanged' || (r.status === 'conflict' && r.reason === 'protected-fields') ? (offers.length ? 'diff' : 'same') : 'err';
+    return { kind, lines, offers, manual, reasonText: kind === 'perm' || kind === 'err' ? ttReasonText(r) : '' };
+  }
+  // 変わる内容・選べる違い・手で直した項目を表示する（attr は選ぶチェックの data 属性名）
+  function ttUpdHTML(u, attr, key, accept) {
+    const out = [];
+    if (u.lines.length) out.push(`<ul class="tt-chg">${u.lines.map(t => `<li>${esc(t)}</li>`).join('')}</ul>`);
+    if (u.offers.length) out.push(`<div class="tt-offer"><span class="hint">今の値とTimeTreeの値が違います。選んだ項目だけ TimeTree の内容にします。</span>${u.offers.map(k => `<label><input type="checkbox" data-${attr}="${key}" data-f="${esc(k.field)}" ${accept && accept.has(k.field) ? 'checked' : ''}><span><b>${esc(TT_FIELD[k.field] || k.field)}</b>　今の値：${esc(ttShow(k.field, k.current))} ／ TimeTreeの値：${esc(ttShow(k.field, k.incoming))}　→ TimeTreeの内容にする</span></label>`).join('')}</div>`);
+    if (u.manual.length) out.push(`<span class="hint">手で直した項目は変えません：${esc(u.manual.join('、'))}</span>`);
+    if (u.reasonText) out.push(`<span class="hint">${esc(u.reasonText)}</span>`);
+    return out.join('');
+  }
+  const ttUrlOf = x => x.ev.url || `https://timetr.ee/p/${x.alias}/${x.ev.id}`;
+  const ttItemOf = x => ({ date: x.date, group: x.group, liveName: x.title, venue: x.rawVenue, startTime: x.time, timetreeId: String(x.ev.id), timetreeCal: x.alias, timetreeUrl: ttUrlOf(x), note: String(x.ev.note || '') });
+  // TimeTree の予定1件を、取り込み・更新で使う形にする
+  function ttEvObj(ev, alias, group) {
+    const title = ttTitle(ev.title), rawVenue = ttVenue(ev), t = ttStartTime(ev);
+    return { ev, alias, group, date: ttDate(ev), title, rawVenue, venue: rawVenue ? ((cand.learn || {}).venues || {})[nkey(rawVenue)] || canonical(rawVenue, [...view.venues]) || rawVenue : '',
+      time: cleanTime(t) || t, liveType: guessLiveType(title.replace(/(配信|リリース)記念/g, ''), group), notLive: TT_NOT_LIVE.test(ev.title || '') };
+  }
+  const TT_NEW = ['new', 'same', 'deleted']; // 新しく取り込む予定
+  const ttUpdOn = x => x.status === 'upd' && x.check && (x.upd.lines.length || x.accept.size); // 更新するもの
   function renderTTList() {
     const box = $('ttList');
     if (!ttEvents.length) { box.innerHTML = ''; $('ttActions').hidden = true; return; }
     const today = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
     box.innerHTML = ttEvents.map((x, i) => {
       const tags = [];
-      if (x.status === 'done') tags.push('<span class="tt-tag done">取り込み済み</span>');
+      if (x.status === 'done' || x.status === 'perm') tags.push('<span class="tt-tag done">取り込み済み</span>');
+      if (x.status === 'upd') tags.push(x.upd.lines.length ? '<span class="tt-tag upd">更新あり</span>' : '<span class="tt-tag warn">違いあり</span>');
+      if (x.status === 'perm') tags.push('<span class="tt-tag warn">作った人か管理者だけが更新できます</span>');
       if (x.status === 'deleted') tags.push('<span class="tt-tag">削除済み</span>');
       if (x.status === 'same') tags.push('<span class="tt-tag warn">同じ日の記録あり</span>');
       if (x.notLive) tags.push('<span class="tt-tag warn">ライブ以外かも</span>');
       if (x.date > today) tags.push('<span class="tt-tag">これから</span>');
-      const dis = x.status === 'done' ? 'disabled' : '';
-      return `<label class="tt-item"><input type="checkbox" data-tt="${i}" ${x.check ? 'checked' : ''} ${dis}>
+      const dis = x.status === 'done' || x.status === 'perm' ? 'disabled' : '';
+      const desc = String(x.ev.note || '').trim();
+      // 説明文と変わる内容は label の外に置く（開いたり選んだりしても、取り込むチェックが切り替わらないように）
+      const extra = (x.upd && x.upd.kind !== 'same' ? ttUpdHTML(x.upd, 'ttacc', i, x.accept) : '')
+        + `<details class="ttinfo"><summary>説明文を読む</summary>${desc ? `<div class="memo">${linkify(desc)}</div>` : '<div class="memo tt-none">くわしい情報はまだありません</div>'}<a href="${esc(ttUrlOf(x))}" target="_blank" rel="noopener">TimeTreeで開く</a></details>`;
+      return `<div class="tt-row"><label class="tt-item"><input type="checkbox" data-tt="${i}" ${x.check ? 'checked' : ''} ${dis}>
         <span class="tt-main"><span class="tt-title">${esc(x.title || '（タイトルなし）')}</span>${tags.join('')}
-        <span class="tt-sub" style="display:block">${esc(fmtDate(x.date))}${x.time ? ' ' + esc(x.time) : ''}・${esc(x.group)}${x.venue ? '・' + esc(x.venue) : ''}${x.liveType ? '・' + esc(x.liveType) : ''}</span></span></label>`;
+        <span class="tt-sub" style="display:block">${esc(fmtDate(x.date))}${x.time ? ' ' + esc(x.time) : ''}・${esc(x.group)}${x.venue ? '・' + esc(x.venue) : ''}${x.liveType ? '・' + esc(x.liveType) : ''}</span></span></label>
+        <div class="tt-extra">${extra}</div></div>`;
     }).join('');
-    $('ttActions').hidden = !ttEvents.some(x => x.status !== 'done');
+    $('ttActions').hidden = !ttEvents.some(x => x.status !== 'done' && x.status !== 'perm');
     updateTTCount();
   }
   function updateTTCount() {
-    const n = ttEvents.filter(x => x.check).length;
-    $('ttImport').textContent = n ? `選んだ${n}件を取り込む` : '選んだ予定を取り込む';
-    $('ttImport').disabled = !n;
+    const nNew = ttEvents.filter(x => x.check && TT_NEW.includes(x.status)).length, nUpd = ttEvents.filter(ttUpdOn).length;
+    $('ttImport').textContent = [nNew ? `新しく${nNew}件を取り込む` : '', nUpd ? `${nUpd}件を更新する` : ''].filter(Boolean).join('・') || '選んだ予定を取り込む';
+    $('ttImport').disabled = !(nNew + nUpd);
   }
   $('ttList').addEventListener('change', e => {
+    const a = e.target.dataset.ttacc;
+    if (a != null) {
+      // 「TimeTreeの内容にする」を選ぶと、その予定の更新にもチェックを入れる（描き直さないので、開いた説明文はそのまま）
+      const x = ttEvents[+a];
+      if (e.target.checked) { x.accept.add(e.target.dataset.f); x.check = true; }
+      else { x.accept.delete(e.target.dataset.f); if (!x.upd.lines.length && !x.accept.size) x.check = false; }
+      const cb = $('ttList').querySelector(`input[data-tt="${a}"]`); if (cb) cb.checked = x.check;
+      return updateTTCount();
+    }
     const i = e.target.dataset.tt;
     if (i == null) return;
     ttEvents[+i].check = e.target.checked; updateTTCount();
@@ -4688,10 +4796,12 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     if (u && !/^https:\/\/[A-Za-z0-9.\-]+(\/[^\s]*)?$/.test(u)) return toast('https:// から始まるURLを入力してください', 'error');
     cand.timetree.worker = u; Store.saveCandidates(); toast(u ? '中継サーバーのURLを保存しました' : '中継サーバーのURLを消しました');
   });
-  async function ttFetchCal(alias) {
+  // from・to を省略すると、取り込み画面で選んだ日付・期間を読む
+  async function ttFetchCal(alias, from, to) {
     const base = (cand.timetree.worker || '').replace(/\/+$/, '');
     const q = new URLSearchParams();
-    if (ttMode() === 'day') { q.set('from', $('ttDay').value); q.set('to', $('ttDay').value); }
+    if (from || to) { if (from) q.set('from', from); if (to) q.set('to', to); }
+    else if (ttMode() === 'day') { q.set('from', $('ttDay').value); q.set('to', $('ttDay').value); }
     else {
       if ($('ttFrom').value) q.set('from', $('ttFrom').value);
       if ($('ttTo').value) q.set('to', $('ttTo').value);
@@ -4722,10 +4832,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         const j = await ttFetchCal(alias);
         if (j.from) range = { from: Math.min(range ? range.from : Infinity, j.from), to: Math.max(range ? range.to : 0, j.to) };
         j.public_events.forEach(ev => {
-          const date = ttDate(ev);
-          if (!date || (oneDay && date !== oneDay)) return;
-          const title = ttTitle(ev.title);
-          ttEvents.push({ ev, alias, group, date, title, venue: canonical(ttVenue(ev), [...view.venues]) || ttVenue(ev), time: ttStartTime(ev), liveType: guessLiveType(title.replace(/(配信|リリース)記念/g, ''), group), notLive: TT_NOT_LIVE.test(ev.title || '') });
+          const x = ttEvObj(ev, alias, group);
+          if (!x.date || (oneDay && x.date !== oneDay)) return;
+          ttEvents.push(x);
         });
       } catch (err) { errs.push(`${group}（${alias}）`); }
       $('ttMsg').textContent = `読み込み中…（${targets.findIndex(t => t[0] === alias) + 1}/${targets.length}）`;
@@ -4741,6 +4850,19 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       else x.status = 'new';
       x.check = x.status === 'new' && !x.notLive;
     });
+    // 取り込み済みで今日以降のライブは、今の記録と比べる（書き込みなし）。変わるものは「更新あり」にして最初からチェックを入れる
+    const today = todayStr();
+    if (autoReady()) {
+      $('ttMsg').textContent = '取り込み済みの予定を今の記録と比べています…';
+      for (const x of ttEvents) {
+        const live = x.status === 'done' && byTT.get(String(x.ev.id));
+        if (!live || !isLive(live) || (live.date || '') < today || x.date < today) continue;
+        const r = await autoLock(() => upsertFuture(ttItemOf(x), { dryRun: true }));
+        x.upd = ttClassify(r); x.accept = new Set();
+        if (x.upd.kind === 'upd' || x.upd.kind === 'diff') { x.status = 'upd'; x.check = x.upd.kind === 'upd'; }
+        else if (x.upd.kind === 'perm') x.status = 'perm';
+      }
+    }
     ttEvents.sort((a, b) => a.date.localeCompare(b.date) || (a.time || '').localeCompare(b.time || '') || a.group.localeCompare(b.group, 'ja'));
     btn.disabled = false;
     const span = oneDay ? `（${fmtDate(oneDay)}）` : range ? `（${fmtDate(new Date(range.from + 9 * 3600 * 1000).toISOString().slice(0, 10))}〜${fmtDate(new Date(range.to - 1 + 9 * 3600 * 1000).toISOString().slice(0, 10))}）` : '';
@@ -4749,33 +4871,132 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     renderTTList();
   });
   $('ttImport').addEventListener('click', async () => {
-    const picks = ttEvents.filter(x => x.check && x.status !== 'done');
-    if (!picks.length) return;
+    const picks = ttEvents.filter(x => x.check && TT_NEW.includes(x.status)), upds = ttEvents.filter(ttUpdOn);
+    if (!picks.length && !upds.length) return;
     const attendedYes = $('ttAttended').checked;
-    if (!await confirmBox(`${picks.length}件の予定を${attendedYes ? '行ったライブ' : 'グループ全体のライブ（行っていない）'}として保存しますか？`)) return;
+    const ask = [picks.length ? `新しい${picks.length}件の予定を${attendedYes ? '行ったライブ' : 'グループ全体のライブ（行っていない）'}として保存` : '', upds.length ? `取り込み済みの${upds.length}件を更新` : ''].filter(Boolean).join('し、');
+    if (!await confirmBox(`${ask}しますか？${upds.length ? '（更新では「行った」・セトリ・衣装・チェキ・自分のメモは変えません）' : ''}`)) return;
     const btn = $('ttImport'); btn.disabled = true;
-    let n = 0;
+    let n = 0, u = 0;
+    const fails = [];
     try {
       for (const x of picks) {
         const list = lineupsOfGroup(x.group);
         const l = pickLineupByDate(list, x.date) || (list.length ? list[list.length - 1] : null);
-        const url = x.ev.url || `https://timetr.ee/p/${x.alias}/${x.ev.id}`;
-        const memo = [x.time ? `開演 ${x.time}` : '', String(x.ev.note || '').trim(), `TimeTree: ${url}`].filter(Boolean).join('\n');
+        const note = String(x.ev.note || '').trim();
+        const memo = [x.time ? `開演 ${x.time}` : '', note, `TimeTree: ${ttUrlOf(x)}`].filter(Boolean).join('\n');
         const now = Date.now() + n;
-        Store.putLive(withParts({
+        const entry = {
           id: genId(), kind: 'live', attended: attendedYes, date: x.date, group: x.group,
           liveName: x.title, liveType: x.liveType || '', venue: x.venue || '',
           members: l ? [...l.members] : [], lineup: l ? l.key : '',
           memo, timetreeId: String(x.ev.id), timetreeCal: x.alias, createdAt: now, updatedAt: now,
-        }, [{ label: '', costume: '', setlist: '', chekiDetails: [], chekiTweets: [] }]));
+        };
+        // 自動で入れた値を残す（あとで TimeTree の情報が増えたとき、手で直していない項目だけを更新するため）
+        entry.autoInfo = { values: { date: entry.date, liveName: entry.liveName, liveType: entry.liveType, venue: entry.venue, startTime: AUTO_VAL.startTime(entry), members: [...entry.members], ttBlock: AUTO_VAL.ttBlock(entry), ttNote: note }, manual: [] };
+        Store.putLive(withParts(entry, [{ label: '', costume: '', setlist: '', chekiDetails: [], chekiTweets: [] }]));
         x.status = 'done'; x.check = false; n++;
       }
-      toast(`${n}件のライブを取り込みました`);
+      for (const x of upds) {
+        const r = await autoLock(() => upsertFuture(ttItemOf(x), { accept: [...x.accept] }));
+        if (r.status === 'updated') u++;
+        else if (r.status !== 'unchanged') fails.push(`${x.title || '（タイトルなし）'}（${fmtDate(x.date)}）：${ttReasonText(r)}`);
+        x.status = 'done'; x.check = false;
+      }
+      const done = [n ? `${n}件のライブを取り込み` : '', u ? `${u}件を更新し` : ''].filter(Boolean).join('、');
+      toast(done ? `${done}ました` : '変更はありませんでした', fails.length ? 'error' : undefined);
       // 取り込みが終わったら、読み込んだ予定の一覧を消して最初の状態に戻す
       ttEvents = []; $('ttAttended').checked = false;
-      $('ttMsg').textContent = `${n}件のライブを取り込みました。ライブ一覧の「グループ全体」で確認できます。`;
+      $('ttMsg').textContent = (done ? `${done}ました。` : '') + (n ? 'ライブ一覧の「グループ全体」で確認できます。' : '') + (fails.length ? ` ※更新できなかった予定：${fails.join('、')}` : '');
     } catch (err) { writeError(err); }
     finally { renderTTList(); }
+  });
+
+  // ----- ライブ一覧の「TimeTreeで予定を更新」：登録済みの今日以降のライブを TimeTree の今の内容にそろえる（新しい予定は追加しない） -----
+  let ttSyncing = false, ttSync = null; // ttSync：{ offers: [{ d, x, u, accept }] }
+  const ttLiveLabel = d => `${fmtDate(d.date)} ${d.group || ''}「${d.liveName || 'ライブ'}」`;
+  $('ttSyncBtn').addEventListener('click', async () => {
+    if (ttSyncing) return;
+    const cals = Object.entries(cand.timetree.cals || {});
+    if (!cand.timetree.worker || !cals.length) return toast('候補の管理でTimeTreeカレンダーと中継サーバーを登録してください', 'error');
+    if (!autoReady()) return toast('データを読み込み中です。少し待ってからもう一度押してください', 'error');
+    const btn = $('ttSyncBtn'), res = $('ttSyncRes');
+    ttSyncing = true; btn.disabled = true; btn.textContent = 'TimeTreeを読み込み中…';
+    res.hidden = false; res.innerHTML = '<p class="hint">TimeTreeを読み込み中…</p>';
+    const wasPaused = renderPaused;
+    try {
+      const today = todayStr();
+      // 読む期間：今日から、登録済みの予定のいちばん先の日付まで（短くても60日先まで）
+      const lives = liveData.filter(d => isLive(d) && (d.date || '') >= today);
+      const last = lives.reduce((a, d) => (d.date > a ? d.date : a), ''), min60 = dayStr(Date.now() + 60 * 86400000), to = last > min60 ? last : min60;
+      const evs = [], badCals = [];
+      for (let i = 0; i < cals.length; i++) {
+        const [alias, group] = cals[i];
+        res.innerHTML = `<p class="hint">TimeTreeを読み込み中…（${i + 1}/${cals.length}）</p>`;
+        try { const j = await ttFetchCal(alias, today, to); j.public_events.forEach(ev => { const x = ttEvObj(ev, alias, group); if (x.date && x.date >= today) evs.push(x); }); }
+        catch (err) { badCals.push({ alias, group, why: String((err && err.message) || err) }); }
+      }
+      btn.textContent = '予定を更新中…';
+      const bad = new Set(badCals.map(c => c.alias)), byId = new Map(evs.map(x => [String(x.ev.id), x]));
+      const out = { updated: [], same: 0, offers: [], fails: [], missing: [] };
+      renderPaused = true;
+      for (const d of lives) {
+        const id = ttIdOf(d);
+        if (!id) continue;
+        const x = byId.get(id);
+        if (!x) {
+          // カレンダーを読めなかったライブは数えない（上に読み込めなかったカレンダーとして出す）
+          const mine = d.timetreeCal ? [d.timetreeCal] : calsOf(d.group);
+          if (!mine.some(a => bad.has(a))) out.missing.push(d);
+          continue;
+        }
+        const r = await autoLock(() => upsertFuture(ttItemOf(x), {}));
+        const u = ttClassify(r);
+        if (r.status === 'updated') out.updated.push({ d, u });
+        else if (u.kind === 'same' || u.kind === 'diff') out.same++;
+        else out.fails.push({ d, why: u.reasonText });
+        if (u.offers.length) out.offers.push({ d: liveData.find(l => l.id === d.id) || d, x, u, accept: new Set() });
+      }
+      const known = new Set([...liveData, ...deletedLiveData].map(ttIdOf).filter(Boolean));
+      const notYet = evs.filter(x => !known.has(String(x.ev.id)) && !x.notLive).length;
+      ttSync = { offers: out.offers };
+      res.innerHTML = `<h3>TimeTreeで予定を更新しました</h3>
+        <p><b>${out.updated.length}件を更新</b>・変更なし${out.same}件・まだ取り込んでいない予定${notYet}件<br><span class="hint">読んだ期間：${esc(fmtDate(today))}〜${esc(fmtDate(to))}。セトリ・衣装・チェキ・自分のメモ・「行った」は変えていません。</span></p>`
+        + (out.updated.length ? `<div class="tt-sync-sec"><b>更新した内容</b><ul>${out.updated.map(o => `<li>${esc(ttLiveLabel(o.d))}<ul class="tt-chg">${o.u.lines.map(t => `<li>${esc(t)}</li>`).join('')}</ul></li>`).join('')}</ul></div>` : '')
+        + (badCals.length ? `<div class="tt-sync-sec"><b>読み込めなかったカレンダー</b><ul>${badCals.map(c => `<li>${esc(c.group)}（${esc(c.alias)}）：${esc(c.why)}（中継サーバーのURLやカレンダー名を確認してください）</li>`).join('')}</ul></div>` : '')
+        + (out.fails.length ? `<div class="tt-sync-sec"><b>更新できなかったライブ</b><ul>${out.fails.map(o => `<li>${esc(ttLiveLabel(o.d))}：${esc(o.why)}</li>`).join('')}</ul></div>` : '')
+        + (out.missing.length ? `<div class="tt-sync-sec"><b>TimeTreeで見つからなかったライブ</b>（予定が消えたか、日付が読んだ期間の外に変わったかもしれません。何も変えていません）<ul>${out.missing.map(d => `<li>${esc(ttLiveLabel(d))}</li>`).join('')}</ul></div>` : '')
+        + (out.offers.length ? `<div class="tt-sync-sec" id="ttSyncOffers"><b>今の値とTimeTreeの値が違うライブ</b>（以前に取り込んだ記録なので、勝手には変えていません）<ul>${out.offers.map((o, i) => `<li>${esc(ttLiveLabel(o.d))}${ttUpdHTML({ ...o.u, lines: [], manual: [], reasonText: '' }, 'tsacc', i, o.accept)}</li>`).join('')}</ul><button type="button" class="btn sm primary" id="ttSyncApply" disabled>選んだ項目を TimeTree の内容にする</button></div>` : '')
+        + (notYet ? '<p class="hint">まだ取り込んでいない予定は「記録する」→「TimeTreeから取り込む」で追加できます。</p>' : '')
+        + '<button type="button" class="btn sm" id="ttSyncClose">閉じる</button>';
+    } catch (err) { console.error(err); res.innerHTML = `<p class="hint">更新の途中でエラーが起きました：${esc(String((err && err.message) || err))}</p><button type="button" class="btn sm" id="ttSyncClose">閉じる</button>`; }
+    finally { renderPaused = wasPaused; renderAll(); ttSyncing = false; btn.disabled = false; btn.textContent = 'TimeTreeで予定を更新'; }
+  });
+  $('ttSyncRes').addEventListener('change', e => {
+    const k = e.target.dataset.tsacc;
+    if (k == null || !ttSync) return;
+    const o = ttSync.offers[+k];
+    if (e.target.checked) o.accept.add(e.target.dataset.f); else o.accept.delete(e.target.dataset.f);
+    const b = $('ttSyncApply'); if (b) b.disabled = ttSyncing || !ttSync.offers.some(x => x.accept.size);
+  });
+  $('ttSyncRes').addEventListener('click', async e => {
+    if (e.target.id === 'ttSyncClose') { $('ttSyncRes').hidden = true; $('ttSyncRes').innerHTML = ''; ttSync = null; return; }
+    if (e.target.id !== 'ttSyncApply' || ttSyncing || !ttSync) return;
+    const picks = ttSync.offers.filter(o => o.accept.size);
+    if (!picks.length) return;
+    ttSyncing = true; e.target.disabled = true; $('ttSyncBtn').disabled = true; e.target.textContent = '更新中…';
+    const done = [], fails = [];
+    try {
+      for (const o of picks) {
+        const r = await autoLock(() => upsertFuture(ttItemOf(o.x), { accept: [...o.accept] }));
+        if (r.status === 'updated') done.push(`${ttLiveLabel(o.d)}：${ttChangeLines(r.changes).join('、')}`);
+        else fails.push(`${ttLiveLabel(o.d)}：${r.status === 'unchanged' ? 'すでに同じ内容です' : ttReasonText(r)}`);
+      }
+    } finally { ttSyncing = false; $('ttSyncBtn').disabled = false; }
+    ttSync = null;
+    const box = $('ttSyncOffers');
+    if (box) box.innerHTML = `<b>選んだ項目の更新</b><ul>${done.map(t => `<li>${esc(t)}</li>`).join('')}${fails.map(t => `<li>更新できませんでした：${esc(t)}</li>`).join('')}</ul>`;
+    toast(done.length ? `${done.length}件を更新しました` : '更新できませんでした', fails.length ? 'error' : undefined);
   });
 
 
@@ -4941,6 +5162,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       <div class="oc-name">${esc(d.liveName || d.liveType || KIND_LABEL[k])}</div>
       ${sub ? `<div class="oc-sub">${sub}</div>` : ''}
       ${songs.length ? `<details><summary>セットリスト（${songs.length}曲）</summary><ol>${songs.map(x => `<li>${esc(x)}</li>`).join('')}</ol></details>` : ''}
+      ${ttInfoHTML(d, ds >= todayStr())}
       <div class="oc-ops"><button type="button" class="btn sm primary" data-act="edit" data-id="${esc(d.id)}">${k === 'live' && !songs.length ? '記録する' : '編集・記録'}</button><button type="button" class="btn sm" data-act="cheki-part" data-id="${esc(d.id)}" data-part="0">＋チェキ</button>${isLive(d) ? `<a class="btn sm" href="${esc(xSearchURL(d.group, d.date))}" target="_blank" rel="noopener">Xでセトリを探す</a>` : ''}</div>
     </article>`;
   }
@@ -4999,6 +5221,15 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.10', date: '2026/12/17', items: [
+      'ライブ一覧：カレンダーで日付を押したときのライブにも「TimeTreeの情報」（開演時刻・説明文・「TimeTreeで開く」）を出す。今日以降のライブはカレンダー・リストとも最初から開き、過去のライブは今までどおりたたむ。説明文がないときは「くわしい情報はまだありません」',
+      'TimeTreeの取り込み：一覧で、取り込む前に予定の説明文を開いて読めるようにした（開いてもチェックは切り替わらない）',
+      'TimeTreeの取り込み：取り込み済みで今日以降の予定は今の記録と比べ、変わるものは「更新あり」と変わる内容（例：会場：（空欄）→ ○○）を出して最初からチェックを入れる。ボタンは「新しく○件を取り込む・○件を更新する」。「行ったライブとして取り込む」は新しい予定だけに使う',
+      'ライブ一覧に「TimeTreeで予定を更新」を追加：今日から登録済みの予定のいちばん先の日付まで（短くても60日先まで）を登録した全カレンダーから読み、ライブ一覧にある予定だけを更新（新しい予定は追加しない）。更新した件数・内容、変更なし・まだ取り込んでいない予定の件数、読み込めなかったカレンダー・更新できなかったライブと理由を出す',
+      '更新する項目：空欄と、自動で入れたままの項目だけ。手で直した項目は変えない。以前に取り込んだライブは、TimeTreeの情報と、そこから読んだ開演時刻を更新する。日付・ライブ名・種類・会場が違うときは勝手に変えず、「今の値／TimeTreeの値」を並べて項目ごとに選べる。TimeTree側の説明文・会場などが空になっても今の内容は消さない',
+      'セトリ・衣装・チェキ・自分のメモ・「行った」・「元ツイート」は変えない。共有スペースでほかの人が作ったライブは更新せず「作った人か管理者だけが更新できます」と出す。ライブは timetreeId（なければメモの TimeTree のURL）で対応づけ、日付が変わっても増やさない',
+      'これから取り込むライブには、自動で入れた値の記録（autoInfo）を付ける',
+    ] },
     { v: '5.9', date: '2026/12/17', items: [
       '確認待ちのライブ名：TimeTreeの予定と一致したものは「以前の確定内容 → TimeTreeの予定名 → 祭の前の投稿の『次のライブ』 → ツイート」の順に選ぶ。予定名に絵文字などがあってもツイートの名前に負けない（ツイートの名前は予定名が空のときだけ使う）',
       '確認待ちの会場：「TimeTreeの会場 → 祭の前の投稿の『次のライブ』 → ツイート」の順に選び、覚えた書き方・登録済みの表記にそろえる。確定したときに覚える会場の書き方も同じ順。TimeTreeの予定がないものは今までどおりツイートから',
@@ -5893,16 +6124,24 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   }
   const lineupFor = (group, date) => { const list = lineupsOfGroup(group); return pickLineupByDate(list, date) || (list.length ? list[list.length - 1] : null); };
   // 書き込む内容を作る。自動で入れた値のままの項目と、空欄だけを変える
-  function planFuture(x, live) {
-    const info = (live && live.autoInfo) || {}, values = { ...(info.values || {}) }, manual = [...(info.manual || [])];
+  //  opts.accept：以前の記録（自動で入れたかわからない値）でも、TimeTree の内容にしてよいと選ばれた項目
+  function planFuture(x, live, opts) {
+    const info = (live && live.autoInfo) || {}, values = { ...(info.values || {}) }, manual = [...(info.manual || [])], accept = new Set((opts && opts.accept) || []);
     const d = live ? { ...live } : { kind: 'live', attended: false, date: x.date, group: x.group, liveName: '', liveType: '', venue: '', members: [], lineup: '', memo: '', createdAt: Date.now() };
     const changes = {}, kept = [];
+    // autoInfo がない以前の取り込み：同じ TimeTree 予定の情報のかたまり（記録画面では直せない部分）と、そこから読んだ開演時刻は、自動で入れたものとみなす
+    const assumed = new Set(), tm0 = live ? splitTTMemo(live.memo) : null;
+    if (tm0 && x.ttId && ttIdOf(live) === x.ttId && !manual.includes('ttBlock') && !('ttBlock' in values)) {
+      assumed.add('ttBlock');
+      if (!live.startTime && !manual.includes('startTime') && !('startTime' in values) && AUTO_VAL.startTime(live)) assumed.add('startTime');
+    }
     const show = f => (f === 'members' ? [...(d.members || [])] : AUTO_VAL[f](d));
     const key = (f, v) => (f === 'members' ? AUTO_VAL.members({ members: v }) : String(v ?? ''));
     const put = (f, v, set) => {
       const cur = AUTO_VAL[f](d), next = key(f, v);
       if (!next || cur === next) { if (!live && next) values[f] = v; return false; }
-      const owner = manual.includes(f) ? 'manual' : f in values ? (key(f, values[f]) === cur ? 'auto' : 'manual') : 'unknown';
+      let owner = manual.includes(f) ? 'manual' : f in values ? (key(f, values[f]) === cur ? 'auto' : 'manual') : assumed.has(f) ? 'auto' : 'unknown';
+      if (owner === 'unknown' && accept.has(f)) owner = 'auto';
       if (live && owner !== 'auto' && !(owner === 'unknown' && !cur)) { kept.push({ field: f, current: show(f), incoming: v, why: owner === 'manual' ? 'manual-edit' : 'unknown-origin' }); return false; }
       const from = show(f);
       set ? set(v) : (d[f] = v);
@@ -5923,7 +6162,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     if (x.ttId && !ttIdOf(d)) { d.timetreeId = x.ttId; if (x.alias) d.timetreeCal = x.alias; changes.timetreeId = { from: '', to: x.ttId }; }
     const tm = splitTTMemo(d.memo);
     if (x.url && (!tm || x.note !== undefined || 'ttBlock' in values)) {
-      const note = String(x.note ?? values.ttNote ?? '').trim();
+      // TimeTree の説明文が空になっても、今ある説明文は消さない
+      const note = String(x.note ?? '').trim() || (tm ? ttBlockParts(tm).desc : String(values.ttNote ?? '').trim());
       if (put('ttBlock', pendTTMemo({ time: AUTO_VAL.startTime(d), note, url: x.url }), v => { d.memo = [v, tm ? tm.rest : d.memo].filter(Boolean).join('\n'); })) values.ttNote = note;
     }
     const usedUrls = new Set(values.sourceUrls || []), memoIds = new Set((String(d.memo || '').match(/https?:\/\/\S+/g) || []).map(tweetId).filter(Boolean));
@@ -5947,10 +6187,10 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       if (t.conflict) return out('conflict', { ...head, reason: t.conflict, candidates: t.candidates });
       const live = t.live || null;
       if (live && live.group !== x.group) return out('conflict', { ...head, reason: 'group-mismatch', liveId: live.id });
-      const plan = planFuture(x, live), n = Object.keys(plan.changes).length;
+      const plan = planFuture(x, live, opts), n = Object.keys(plan.changes).length;
       const res = { ...head, liveId: live ? live.id : t.id, changes: plan.changes, protectedFields: plan.kept };
+      if (live && (n || plan.kept.length) && !Store.canEdit(live)) return out('no-permission', { ...res, reason: 'no-permission' });
       if (live && !n) return plan.kept.length ? out('conflict', { ...res, reason: 'protected-fields' }) : out('unchanged', res);
-      if (live && !Store.canEdit(live)) return out('no-permission', { ...res, reason: 'no-permission' });
       if (!dryRun) {
         try { await Store.commitLive(live ? plan.entry : { ...plan.entry, id: t.id }, { auto: true }); }
         catch (e) { console.error(e); const f = codeFail('', e); return out(f.reason === 'no-permission' ? 'no-permission' : 'write-failed', { ...res, reason: f.reason, error: f.error }); }
@@ -5980,7 +6220,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     approvePending: (id, options) => autoLock(() => approvePendingOne(id, options)),
     // 複数件を順番に自動承認する（ids は必須。省略できるのは dryRun のときだけ）
     approvePendingMany: (ids, options) => autoLock(() => approvePendingList(ids, options)),
-    // 未来の予定をライブ一覧へ入れる・更新する。options: { dryRun, allowSameDay }
+    // 未来の予定をライブ一覧へ入れる・更新する。options: { dryRun, allowSameDay, accept（以前の記録と違っても TimeTree の内容にする項目の配列） }
     //  item: { date, group, liveName, liveType, venue, startTime, members, timetreeId, timetreeCal, timetreeUrl, note, sourceUrls }
     upsertFutureLive: (item, options) => autoLock(() => upsertFuture(item, options)),
     // グループの既知の曲
