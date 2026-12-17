@@ -1332,7 +1332,7 @@ body.look-mode:not(.look-filters-open) #filterPanel h2 { font-size: 1rem; }
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.0.0/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, onAuthStateChanged, signOut, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js";
-import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, setDoc, getDoc, deleteDoc, onSnapshot, writeBatch } from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, setDoc, getDoc, deleteDoc, onSnapshot, writeBatch, runTransaction, getDocs } from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
 
 // ▼ Firebase の設定（Firebaseコンソール → プロジェクトの設定 → マイアプリ でコピーしたもの）
 const firebaseConfig = {
@@ -1630,8 +1630,31 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   }
   const sharedSig = x => { const { updatedAt, updatedBy, updatedByName, ...r } = x || {}; return JSON.stringify(r, Object.keys(r).sort()); };
 
+  // 自動で入れた値の記録（autoInfo）：{ values: 項目 → 最後に自動で入れた値, manual: 手で変えた項目 }
+  // upsertFutureLive は、今の値が values と同じで manual に入っていない項目だけを更新する
+  const AUTO_VAL = {
+    date: d => d.date || '', liveName: d => d.liveName || '', liveType: d => d.liveType || '', venue: d => d.venue || '',
+    members: d => [...(d.members || [])].sort().join('|'), ttBlock: d => (splitTTMemo(d.memo) || {}).block || '',
+    startTime: d => { if (d.startTime) return d.startTime; const m = ((splitTTMemo(d.memo) || {}).block || '').match(/^開演\s*(\d{1,2}):(\d{2})/m); return m ? `${pad(m[1])}:${m[2]}` : ''; },
+  };
+  // 画面からの保存では autoInfo と開演時刻を引きつぎ、値が変わった項目に「手で変えた」印を付ける
+  function keepAutoInfo(prev, entry) {
+    if (!prev) return entry;
+    const out = { ...entry };
+    if (prev.startTime && !('startTime' in entry)) out.startTime = prev.startTime;
+    if (prev.autoInfo) {
+      const changed = Object.keys(AUTO_VAL).filter(f => AUTO_VAL[f](prev) !== AUTO_VAL[f](out));
+      out.autoInfo = { ...prev.autoInfo, manual: [...new Set([...(prev.autoInfo.manual || []), ...changed])] };
+    }
+    return out;
+  }
+  // 保存されている内容どうしが同じか（項目の並び順・undefined は無視）
+  const stableJSON = x => JSON.stringify(x, (k, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(q => [q, v[q]])) : v));
+  const sameDoc = (a, b) => { const f = x => { if (!x) return ''; const { id, personalOnly, ...rest } = x; return stableJSON(rest); }; return f(a) === f(b); };
+  const autoErr = reason => Object.assign(new Error(reason), { autoReason: reason });
+
   const Store = {
-    mode: 'connecting', uid: null, userName: '', unsubs: [], dataUnsubs: [], candChain: Promise.resolve(), loaded: { lives: false, cand: false },
+    mode: 'connecting', uid: null, userName: '', unsubs: [], dataUnsubs: [], candChain: Promise.resolve(), loaded: { lives: false, cand: false, pending: false, personal: false },
     space: null, members: [], logs: [], seenLogs: {}, sharedRaw: [], personalRaw: [], personalMap: new Map(), notes: [], profileSpace: null, deniedAt: 0,
     isOwner() { return !!(this.space && this.space.owner === this.uid); },
     base() { return this.space ? ['spaces', this.space.id] : ['users', this.uid]; },
@@ -1669,7 +1692,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       this.stopData();
       liveData = []; deletedLiveData = []; cand = emptyCandidates(); costumeImgs = []; pendingData = [];
       this.sharedRaw = []; this.personalRaw = []; this.personalMap = new Map(); this.notes = []; this.members = []; this.logs = []; this.seenLogs = {}; this.space = null;
-      this.loaded = { lives: false, cand: false };
+      this.loaded = { lives: false, cand: false, pending: false, personal: false };
       if (sid) {
         try {
           const sp = await getDoc(doc(fs, 'spaces', sid));
@@ -1677,6 +1700,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         } catch (e) { toast('共有スペースを開けませんでした（参加が取り消されたか、Firestoreのルールが未設定です）。自分だけの記録を表示します。', 'error'); }
       }
       const B = this.base(), U = ['users', this.uid];
+      this.loaded.personal = !this.space;
       const sub = (ref, meta, cb) => this.dataUnsubs.push(meta ? onSnapshot(ref, { includeMetadataChanges: true }, cb, writeError) : onSnapshot(ref, cb, writeError));
       sub(collection(fs, ...U, 'lives'), true, snap => {
         this.personalRaw = snap.docs.map(d => ({ ...d.data(), id: d.id }));
@@ -1691,7 +1715,13 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
           setSync(snap.metadata.fromCache ? 'offline' : 'cloud');
           this.rebuild();
         });
-        sub(collection(fs, ...U, 'personal'), false, snap => { this.personalMap = new Map(snap.docs.map(d => [d.id, d.data()])); this.rebuild(); });
+        let first = true;
+        sub(collection(fs, ...U, 'personal'), true, snap => {
+          if (!snap.metadata.fromCache) this.loaded.personal = true;
+          if (!first && !snap.docChanges().length) return; // 中身が変わっていない（サーバーと同期した知らせだけ）
+          first = false;
+          this.personalMap = new Map(snap.docs.map(d => [d.id, d.data()])); this.rebuild();
+        });
         sub(collection(fs, ...B, 'notes'), false, snap => { this.notes = snap.docs.map(d => ({ ...d.data(), id: d.id })); renderAll(); });
         sub(collection(fs, ...B, 'members'), false, snap => { this.members = snap.docs.map(d => ({ ...d.data(), uid: d.id })); renderAll(); });
         // だれが確認待ちを記録したか（共有の meta に1件ずつ）と、自分が「確認済み」にしたもの
@@ -1704,7 +1734,13 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         renderAll();
       });
       // 確認待ち（自動で見つけたセトリ）
-      sub(collection(fs, ...B, 'pending'), false, snap => { pendingData = snap.docs.map(d => ({ ...d.data(), id: d.id })); renderAll(); });
+      let firstPend = true;
+      sub(collection(fs, ...B, 'pending'), true, snap => {
+        if (!snap.metadata.fromCache) this.loaded.pending = true; // サーバーから読み込み終わった（0件でも）
+        if (!firstPend && !snap.docChanges().length) return;
+        firstPend = false;
+        pendingData = snap.docs.map(d => ({ ...d.data(), id: d.id })); renderAll();
+      });
       sub(doc(fs, ...B, 'meta', 'candidates'), true, s => {
         cand = candFromJSON(s.exists() ? s.data() : null);
         if (!s.metadata || !s.metadata.fromCache) this.loaded.cand = true;
@@ -1734,6 +1770,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     putLive(entry) {
       const { id } = entry;
       const prev = [...liveData, ...deletedLiveData].find(x => x.id === id);
+      entry = keepAutoInfo(prev, entry);
       const toShared = this.space && kindOf(entry) === 'live' && !(prev && prev.personalOnly);
       if (!toShared) {
         const { id: _i, personalOnly, ...body } = entry;
@@ -1766,6 +1803,51 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       this.rebuild();
       if (changed && !may) { this.denied(raw); return false; }
       return true;
+    },
+    // ライブ1件を書き込み、サーバーに保存できたことを確かめてから画面に反映する（自動承認・未来予定用。失敗したら例外で、何も変わらない）
+    //  pending：いっしょに消す確認待ち／log：いっしょに残す記録／auto：自動で入れた値の更新（「手で変えた」印を付けない）
+    //  サーバーの内容が画面の内容と違うとき（ほかの人や別の画面が変えた直後など）は stale-data で止める
+    async commitLive(entry, { pending, log, auto } = {}) {
+      const { id } = entry, uid = this.uid, B = this.base(), space = this.space, J = x => JSON.parse(JSON.stringify(x));
+      const prev = [...liveData, ...deletedLiveData].find(x => x.id === id);
+      if (!auto) entry = keepAutoInfo(prev, entry);
+      const toShared = !!space && !(prev && prev.personalOnly);
+      const raw = (toShared ? this.sharedRaw : this.personalRaw).find(x => x.id === id) || null;
+      if (toShared && raw && !this.canEdit(raw)) throw autoErr('no-permission');
+      const liveRef = toShared ? doc(fs, 'spaces', space.id, 'lives', id) : doc(fs, 'users', uid, 'lives', id);
+      const pendRef = pending && doc(fs, ...B, 'pending', pending.id);
+      let body, personal = null;
+      if (toShared) {
+        const s = splitEntry(entry);
+        body = { ...s.shared, createdBy: raw ? (raw.createdBy || uid) : uid, createdByName: raw ? (raw.createdByName || '') : this.userName, updatedBy: uid, updatedByName: this.userName };
+        // 個人の部分（行った・メモ・チェキ）は、変わるときだけ書く
+        const sig = p => stableJSON({ ...p, updatedAt: 0 });
+        if (!raw || sig(s.personal) !== sig(splitEntry(prev).personal)) personal = s.personal;
+      } else { const { id: _i, personalOnly, ...rest } = entry; body = J(rest); }
+      const logId = log ? 'log_' + genId() : '', logBody = log ? J({ uid, name: this.userName, at: Date.now(), ...log }) : null;
+      await runTransaction(fs, async tx => {
+        const cur = await tx.get(liveRef), ps = pendRef ? await tx.get(pendRef) : null;
+        if (!sameDoc(cur.exists() ? cur.data() : null, raw)) throw autoErr('stale-data');
+        if (ps && !ps.exists()) throw autoErr('not-found');
+        if (ps && !sameDoc(ps.data(), pending)) throw autoErr('stale-data');
+        tx.set(liveRef, body);
+        if (personal) tx.set(doc(fs, 'users', uid, 'personal', id), personal);
+        if (logBody) tx.set(doc(fs, ...B, 'meta', logId), logBody);
+        if (pendRef) tx.delete(pendRef);
+      });
+      if (this.uid !== uid || (this.space && this.space.id) !== (space && space.id)) return logId; // 保存中にスペースが切り替わった
+      const arr = toShared ? this.sharedRaw : this.personalRaw, i = arr.findIndex(x => x.id === id);
+      if (i >= 0) arr[i] = { ...body, id }; else arr.push({ ...body, id });
+      if (personal) this.personalMap.set(id, personal);
+      if (pending) pendingData = pendingData.filter(x => x.id !== pending.id);
+      if (logBody && space && !this.logs.some(l => l.id === logId)) this.logs.push({ ...logBody, id: logId });
+      this.rebuild();
+      return logId;
+    },
+    // 学習した内容だけを保存し、終わるまで待つ（ほかの候補には触らない）
+    saveLearn() {
+      const ref = doc(fs, ...this.base(), 'meta', 'candidates'), learn = candToJSON(cand).learn;
+      return runTransaction(fs, async tx => { tx.set(ref, { learn }, { mergeFields: ['learn'] }); });
     },
     purgeLive(id) {
       const raw = this.space && this.sharedRaw.find(x => x.id === id);
@@ -2718,12 +2800,12 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // メモの中のURLを押せるリンクにする
   const linkify = t => esc(t).replace(/https?:\/\/[^\s<>"']+/g, u => `<a href="${u}" target="_blank" rel="noopener">${u.length > 60 ? u.slice(0, 60) + '…' : u}</a>`);
   function memoHTML(d) {
-    const memo = String(d.memo || '');
-    if (!memo) return '';
-    const m = splitTTMemo(memo);
-    if (!m) return `<div class="memo">${linkify(memo)}</div>`;
+    const memo = String(d.memo || ''), m = splitTTMemo(memo);
+    const st = d.startTime && !(m && /^開演/m.test(m.info)) ? `<span class="sub">開演 ${esc(d.startTime)}</span>` : '';
+    if (!memo) return st;
+    if (!m) return `${st}<div class="memo">${linkify(memo)}</div>`;
     const info = m.info, rest = m.rest;
-    return `<details class="ttinfo"><summary>TimeTreeの情報</summary>${info ? `<div class="memo">${linkify(info)}</div>` : ''}<a href="${esc(m.url)}" target="_blank" rel="noopener">TimeTreeで開く</a></details>`
+    return `${st}<details class="ttinfo"><summary>TimeTreeの情報</summary>${info ? `<div class="memo">${linkify(info)}</div>` : ''}<a href="${esc(m.url)}" target="_blank" rel="noopener">TimeTreeで開く</a></details>`
       + (rest ? `<div class="memo">${linkify(rest)}</div>` : '');
   }
   // Xの検索：登録したアカウントの投稿（from:）のうち、ハッシュタグか検索の言葉を含むもの。アカウントが多いときは分けて複数の検索にする
@@ -3044,7 +3126,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     plan.others.forEach(d => Store.purgeLive(d.id));
     toast('1つのライブにまとめました');
   });
-  const stripMeta = d => { const { id, deleted, deletedAt, createdAt, updatedAt, ...rest } = d; return rest; };
+  const stripMeta = d => { const { id, deleted, deletedAt, createdAt, updatedAt, autoInfo, ...rest } = d; return rest; };
 
   // ================= フィルター =================
   function populateFilters() {
@@ -4862,6 +4944,11 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.6', date: '2026/12/17', items: [
+      '自動チェック用の窓口に、確認待ちの一括判定・自動承認を追加（登録アカウントの投稿で、書き込み先が1つに決まり、全曲が登録済みのものだけ。セトリ記録済みのライブは上書きしない）',
+      '自動チェック用の窓口に、これからの予定をライブ一覧へ入れて更新する機能を追加（手で直した項目は上書きしない）',
+      'TimeTreeの情報がないライブでも、自動で入った開演時刻をライブ一覧に表示',
+    ] },
     { v: '5.5', date: '2026/12/14', items: [
       'ライブ一覧を「カレンダー」と「リスト」で切り替えられるように（選んだほうを覚える）',
       'カレンダー：日付のマスにその日のライブをグループの色で表示（行った・これから・行っていないで見た目が変わる）。日付を押すとその日のライブが下に出て、そこから記録・編集・チェキの追加ができる。ライブのない日も「この日のライブを記録する」で日付入りで記録を始められる。左右になぞると月が変わる',
@@ -5250,6 +5337,11 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // 確定したときに「TimeTreeの名前 → 実際に記録した名前」などを覚える（次からの確認待ちに使う）
   function learnFromConfirm(p, final) {
     if (!final) return;
+    learnInto(p, final);
+    Store.saveCandidates();
+  }
+  // 覚えるだけ（保存は呼んだ側で）
+  function learnInto(p, final) {
     cand.learn = cand.learn || { names: {}, types: {}, venues: {} };
     const L = cand.learn, cap = (o, n = 1500) => { const k = Object.keys(o); if (k.length > n) k.slice(0, k.length - n).forEach(x => delete o[x]); };
     const tt = p.timetree || null;
@@ -5259,7 +5351,6 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const rawVenue = p.venue || (tt && tt.venue) || '';
     if (rawVenue && final.venue && nkey(rawVenue) !== nkey(final.venue)) L.venues[nkey(rawVenue)] = final.venue;
     cap(L.names); cap(L.types); cap(L.venues);
-    Store.saveCandidates();
   }
   // 記録画面に、元のツイートの文章とTimeTreeの情報を出す
   function showSourcePanel(p) {
@@ -5281,6 +5372,31 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     toast('ライブ名を入れ替えました');
   });
 
+  // 確認待ち → 保存するライブ（手動の「確定」と自動承認で共通）。entry：保存する内容、final：学習に使う内容
+  function buildConfirmed(p, t) {
+    const parts = pendParts(p), best = pendBest(p);
+    if (t.live) {
+      const d = t.live;
+      const memo = [d.memo || '', ...pendTweetMemo(p, d.memo)].filter(Boolean).join('\n');
+      const next = { ...d, liveName: d.liveName || best.liveName || '', venue: d.venue || best.venue || '', liveType: d.liveType || best.liveType || '', memo, updatedAt: Date.now() };
+      if (!(d.members || []).length && (p.members || []).length) next.members = [...p.members];
+      return { entry: withParts(next, mergeParts(partsOf(d), parts)), final: next };
+    }
+    const list = lineupsOfGroup(p.group);
+    const l = pickLineupByDate(list, p.date) || (list.length ? list[list.length - 1] : null);
+    const tt = p.timetree || null;
+    const memo = [pendTTMemo(tt), ...pendTweetMemo(p, '')].filter(Boolean).join('\n');
+    const members = (p.members || []).length ? [...p.members] : l ? [...l.members] : [];
+    const entry = withParts({
+      id: genId(), kind: 'live', attended: false, date: p.date, group: p.group,
+      liveName: best.liveName, liveType: best.liveType, venue: best.venue,
+      members, lineup: l && (!(p.members || []).length || lineupKey(p.group, members) === l.key) ? l.key : '',
+      memo, createdAt: Date.now(), updatedAt: Date.now(),
+    }, parts);
+    if (tt && tt.id) { entry.timetreeId = String(tt.id); if (tt.alias) entry.timetreeCal = tt.alias; }
+    return { entry, final: entry };
+  }
+
   // 確定：ライブ一覧に書き込む
   async function confirmPending(p) {
     const t = pendTarget(p), parts = pendParts(p);
@@ -5288,28 +5404,14 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     if (t.live) {
       const d = t.live;
       if (hasSetlist(d) && !await confirmBox(`「${d.liveName || 'このライブ'}」にはもうセットリストがあります。見つけたセットリストで上書きしますか？`)) return;
-      const memo = [d.memo || '', ...pendTweetMemo(p, d.memo)].filter(Boolean).join('\n');
-      const best = pendBest(p);
-      const next = { ...d, liveName: d.liveName || best.liveName || '', venue: d.venue || best.venue || '', liveType: d.liveType || best.liveType || '', memo, updatedAt: Date.now() };
-      if (!(d.members || []).length && (p.members || []).length) next.members = [...p.members];
-      Store.putLive(withParts(next, mergeParts(partsOf(d), parts)));
+      const { entry, final: next } = buildConfirmed(p, t);
+      Store.putLive(entry);
       learnFromConfirm(p, next);
       Store.addLog({ type: 'pending', how: '確定', liveId: next.id, date: next.date, group: next.group, liveName: next.liveName || '', songs: partsOf(next).reduce((a, x) => a + splitSongs(x.setlist).length, 0) });
       toast(`「${next.liveName || 'ライブ'}」にセットリストを記録しました`);
     } else {
       if (t.same > 1 && !await confirmBox(`${fmtDate(p.date)}の${p.group}には、記録済みのライブが${t.same}件あります。新しいライブとして作成しますか？\n（既存のライブに入れたいときは「フォームで確認・修正」ではなく、一覧からそのライブを編集してください）`)) return;
-      const list = lineupsOfGroup(p.group);
-      const l = pickLineupByDate(list, p.date) || (list.length ? list[list.length - 1] : null);
-      const tt = p.timetree || null;
-      const memo = [pendTTMemo(tt), ...pendTweetMemo(p, '')].filter(Boolean).join('\n');
-      const members = (p.members || []).length ? [...p.members] : l ? [...l.members] : [];
-      const entry = withParts({
-        id: genId(), kind: 'live', attended: false, date: p.date, group: p.group,
-        liveName: pendBest(p).liveName, liveType: pendBest(p).liveType, venue: pendBest(p).venue,
-        members, lineup: l && (!(p.members || []).length || lineupKey(p.group, members) === l.key) ? l.key : '',
-        memo, createdAt: Date.now(), updatedAt: Date.now(),
-      }, parts);
-      if (tt && tt.id) { entry.timetreeId = String(tt.id); if (tt.alias) entry.timetreeCal = tt.alias; }
+      const { entry } = buildConfirmed(p, t);
       Store.putLive(entry);
       learnFromConfirm(p, entry);
       Store.addLog({ type: 'pending', how: '確定', liveId: entry.id, date: entry.date, group: entry.group, liveName: entry.liveName || '', songs: partsOf(entry).reduce((a, x) => a + splitSongs(x.setlist).length, 0) });
@@ -5381,14 +5483,328 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     }
   });
 
+  // ================= 自動承認・未来予定の自動入力（窓口 __setoriAuto から使う・画面の確認やお知らせは出さない） =================
+  const ttIdOf = d => String(d.timetreeId || '') || ttIdFromUrl((splitTTMemo(d.memo) || {}).url);
+  // 1つずつ順番に実行する（同時に呼ばれても書き込みが混ざらないように）
+  let autoChain = Promise.resolve();
+  const autoLock = fn => { const r = autoChain.then(fn, fn); autoChain = r.catch(() => {}); return r; };
+  const autoReady = () => window.__setoriAuto.ready();
+  // 途中でログアウト・共有スペースの切り替えがあったら止めるための目印
+  const autoPlace = () => `${Store.uid || ''}/${Store.space ? Store.space.id : ''}`;
+  const uniqIds = ids => [...new Set([].concat(ids ?? []).map(String))];
+  // 承認しない理由（この順で、いちばん上のものを reason にする）
+  const REASON_ORDER = ['not-ready', 'not-found', 'already-processed', 'rejected', 'empty-setlist', 'too-few-songs', 'invalid-date', 'future-date', 'no-source', 'unregistered-account',
+    'target-deleted', 'target-mismatch', 'ambiguous-target', 'existing-setlist', 'stage-mismatch', 'no-permission', 'no-timetree-or-live-match', 'duplicate-pending', 'unknown-songs'];
+  const countBy = (rows, f) => { const o = {}; rows.forEach(r => [].concat(f(r)).filter(Boolean).forEach(k => { o[k] = (o[k] || 0) + 1; })); return o; };
+  // グループの既知の曲（候補の管理 ＋ 記録済みのセトリ）。ほかのグループの曲は混ぜない
+  const knownSongsOf = g => [...(view.song.get(g) || [])].map(normSong);
+  const pendSongs = p => pendParts(p).flatMap(x => splitSongs(x.setlist));
+  const pendTTId = p => (p.timetree && p.timetree.id ? String(p.timetree.id) : '');
+  const tweetAcc = t => { const u = normAcc((String(t.url || '').match(/(?:x|twitter)\.com\/([^/]+)\/status/i) || [])[1]); return normAcc(t.account) || (u !== 'i' ? u : ''); };
+
+  // 判定に使う索引（ライブ・確認待ちの今の状態から作る）
+  function auditIndex() {
+    const push = (m, k, v) => { if (!k) return; if (!m.has(k)) m.set(k, []); m.get(k).push(v); };
+    const ix = { byId: new Map(), byTT: new Map(), byDay: new Map(), delId: new Set(), delTT: new Set(), target: new Map(), pTweet: new Map(), pTT: new Map(), pTarget: new Map(), known: new Map() };
+    liveData.filter(isLive).forEach(d => { ix.byId.set(d.id, d); push(ix.byTT, ttIdOf(d), d); push(ix.byDay, `${d.date}|${d.group}`, d); });
+    deletedLiveData.forEach(d => { ix.delId.add(d.id); const t = ttIdOf(d); if (t) ix.delTT.add(t); });
+    pendingData.filter(p => p.status !== 'rejected').forEach(p => {
+      const t = auditTarget(p, ix);
+      ix.target.set(p.id, t);
+      new Set((p.tweets || []).map(x => tweetId(x.url))).forEach(k => push(ix.pTweet, k, p));
+      push(ix.pTT, pendTTId(p), p); push(ix.pTarget, t.key, p);
+    });
+    return ix;
+  }
+  // 書き込み先を決める。手動の pendTarget と同じ順（ライブID → TimeTree → 同じ日）だが、少しでもあいまいなら決めない
+  function auditTarget(p, ix) {
+    const ttId = pendTTId(p), same = ix.byDay.get(`${p.date}|${p.group}`) || [];
+    const out = (type, live, by) => ({ type, live: live || null, by: by || '', same, key: type === 'existing' ? 'live:' + live.id : type === 'new' && ttId ? 'tt:' + ttId : '' });
+    const found = (d, by) => (d.date === p.date && d.group === p.group ? out('existing', d, by) : out('mismatch', d, by));
+    const byTT = ttId ? ix.byTT.get(ttId) || [] : [];
+    if (byTT.length > 1) return out('ambiguous');
+    const byId = p.liveId ? ix.byId.get(p.liveId) : null;
+    if (byId) return byTT.length && byTT[0].id !== byId.id ? out('ambiguous') : found(byId, 'liveId');
+    if (byTT.length) return found(byTT[0], 'timetreeId');
+    if ((p.liveId && ix.delId.has(p.liveId)) || (ttId && ix.delTT.has(ttId))) return out('deleted');
+    // 別のTimeTree予定とつながっているライブは、別のライブなので候補にしない
+    const free = ttId ? same.filter(d => !ttIdOf(d)) : same;
+    if (!free.length) return out('new');
+    if (!ttId && free.length === 1) return out('existing', free[0], 'same-day');
+    const best = pendBest(p), names = new Set([best.liveName, p.liveName, p.timetree && p.timetree.title].filter(Boolean).map(nkey));
+    const nm = free.filter(d => d.liveName && names.has(nkey(d.liveName)));
+    const vn = free.filter(d => d.venue && best.venue && nkey(d.venue) === nkey(best.venue));
+    if (nm.length === 1 && (!vn.length || vn.includes(nm[0]))) return out('existing', nm[0], 'name');
+    if (!nm.length && vn.length === 1) return out('existing', vn[0], 'venue');
+    return out('ambiguous');
+  }
+  // 確認待ち1件の判定（書き込みはしない）
+  function auditOne(p, ix, opts = {}) {
+    const R = new Set(), songs = pendSongs(p), parts = pendParts(p), rejected = p.status === 'rejected';
+    const t = ix.target.get(p.id) || auditTarget(p, ix), live = t.live, ttId = pendTTId(p);
+    if (rejected) R.add('rejected');
+    if (!songs.length) R.add('empty-setlist'); else if (songs.length < 2) R.add('too-few-songs');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(p.date || '') || !p.group) R.add('invalid-date');
+    else if (p.date > todayStr()) R.add('future-date');
+    const tweets = (p.tweets || []).filter(x => x && tweetId(x.url)).map(x => { const a = tweetAcc(x), g = groupOfAccount(a); return { url: x.url, account: a, accountGroup: g, registered: !!g && g === p.group }; });
+    if (!tweets.length) R.add('no-source'); else if (!tweets.every(x => x.registered)) R.add('unregistered-account');
+    const typeReason = { deleted: 'target-deleted', mismatch: 'target-mismatch', ambiguous: 'ambiguous-target' }[t.type];
+    if (typeReason) R.add(typeReason);
+    if (t.type === 'new' && !ttId) R.add('no-timetree-or-live-match');
+    const liveSongs = live ? partsOf(live).flatMap(x => splitSongs(x.setlist)) : [];
+    if (t.type === 'existing') {
+      if (liveSongs.length) R.add('existing-setlist');
+      else if (isMulti(live) && partsOf(live).length !== parts.length) R.add('stage-mismatch');
+      if (!Store.canEdit(live)) R.add('no-permission');
+    }
+    if (!ix.known.has(p.group)) ix.known.set(p.group, new Set(knownSongsOf(p.group).map(norm)));
+    const known = ix.known.get(p.group), unknownSongs = [...new Set(songs.filter(s => !known.has(norm(s))))];
+    if (unknownSongs.length && !opts.allowUnknownSongs) R.add('unknown-songs');
+    // ほかの確認待ちとの重なり。1つのツイートを同じ日の2ライブに分けたもの（書き込み先も曲も違う）は競合にしない
+    const others = list => (list || []).filter(x => x.id !== p.id);
+    const sig = x => pendSongs(x).map(norm).join('|');
+    const sameTweet = [...new Set(tweets.flatMap(x => others(ix.pTweet.get(tweetId(x.url)))))], sameTT = others(ix.pTT.get(ttId)), sameTarget = others(ix.pTarget.get(t.key));
+    if (!rejected && (sameTT.length || sameTarget.length || sameTweet.some(x => sig(x) === sig(p)))) R.add('duplicate-pending');
+    const reasons = REASON_ORDER.filter(r => R.has(r)), ids = l => l.map(x => x.id);
+    return {
+      ok: !reasons.length, pendingId: p.id, reason: reasons[0] || 'ok', reasons,
+      date: p.date || '', group: p.group || '', liveName: (live && live.liveName) || pendBest(p).liveName || '', status: p.status || 'pending', source: p.source || '', foundReason: p.reason || '',
+      tweets, accountRegistered: !!tweets.length && tweets.every(x => x.registered),
+      timetreeId: ttId, ttMatch: p.ttMatch || (ttId ? 'tt' : p.liveId ? 'live' : 'none'), timetree: ttId ? { id: ttId, alias: p.timetree.alias || '', title: p.timetree.title || '', venue: p.timetree.venue || '', time: p.timetree.time || '' } : null,
+      target: { type: t.type === 'existing' && liveSongs.length ? 'existing-setlist' : t.type, by: t.by, liveId: live ? live.id : '', sameDayCount: t.same.length, sameDay: t.same.map(d => ({ liveId: d.id, liveName: d.liveName || '', venue: d.venue || '' })),
+        hasSetlist: !!liveSongs.length, songs: liveSongs, canEdit: live ? Store.canEdit(live) : true },
+      songCount: songs.length, songs, parts: parts.map(x => ({ label: x.label, costume: x.costume, songs: splitSongs(x.setlist) })),
+      knownSongs: [...new Set(songs.filter(s => known.has(norm(s))))], unknownSongs,
+      duplicates: { sameTweet: ids(sameTweet), sameTimeTree: ids(sameTT), sameTarget: ids(sameTarget) },
+    };
+  }
+  // 見つからないID：自動承認の記録が残っていれば「処理済み」
+  const autoDone = new Map(); // 確認待ちID → ライブID（この画面で承認したもの。共有していないときはログを読み込んでいないため）
+  function auditMissing(id) {
+    const l = Store.logs.find(x => x.pendingId === id), liveId = autoDone.get(id) || (l && l.liveId) || '';
+    const reason = liveId ? 'already-processed' : 'not-found';
+    return { ok: false, pendingId: id, reason, reasons: [reason], ...(liveId ? { liveId } : {}) };
+  }
+  const auditId = (id, ix, opts) => { const p = pendingData.find(x => x.id === id); return p ? auditOne(p, ix, opts) : auditMissing(id); };
+  const failOf = (row, extra) => ({ ok: false, pendingId: row.pendingId, reason: row.reason, reasons: row.reasons, ...(row.date ? { date: row.date, group: row.group, liveName: row.liveName } : {}),
+    ...(row.unknownSongs && row.unknownSongs.length ? { unknownSongs: row.unknownSongs } : {}), ...(row.liveId || (row.target && row.target.liveId) ? { liveId: row.liveId || row.target.liveId } : {}), ...extra });
+  const codeFail = (id, e, extra) => {
+    const code = String((e && e.code) || ''), reason = (e && e.autoReason) || (code.includes('permission-denied') ? 'no-permission' : 'write-failed');
+    return { ok: false, pendingId: id, reason, reasons: [reason], error: code || String((e && e.message) || e), ...extra };
+  };
+  // 1件を承認する。書き込む直前に今の状態で判定し直し、ライブの記録・確認待ちの削除・ログは1つのトランザクションでまとめて行う
+  // （どれか1つでも失敗したら全部なかったことになるので、確認待ちだけが消えることはない）
+  async function approveOne(id, opts, runId) {
+    const dryRun = opts.dryRun === true, base = { runId, dryRun };
+    try {
+      const row = auditId(id, auditIndex(), opts);
+      if (!row.ok) return { result: failOf(row, base) };
+      const p = pendingData.find(x => x.id === id), live = row.target.liveId ? liveData.find(d => d.id === row.target.liveId) : null;
+      const done = { ok: true, pendingId: id, liveId: live ? live.id : '', created: !live, date: p.date, group: p.group, liveName: row.liveName, songs: row.songCount, songNames: row.songs, sourceUrls: row.tweets.map(t => t.url), ...base };
+      if (dryRun) return { result: done };
+      const { entry, final } = buildConfirmed(p, { live });
+      const log = { type: 'pending', how: '自動承認', auto: true, runId, pendingId: id, liveId: entry.id, date: entry.date, group: entry.group, liveName: entry.liveName || '', songs: row.songCount, tweets: done.sourceUrls };
+      const logId = await Store.commitLive(entry, { pending: p, log });
+      autoDone.set(id, entry.id);
+      return { result: { ...done, liveId: entry.id, liveName: entry.liveName || '', logId }, learn: [p, final] };
+    } catch (e) { console.error(e); return { result: codeFail(id, e, base) }; }
+  }
+  // 確定した内容の学習は、最後にまとめて1回だけ保存する。失敗しても記録は済んでいるので「一部だけ成功」として返す
+  async function saveLearned(list) {
+    if (!list.length) return { saved: true };
+    try { list.forEach(([p, final]) => learnInto(p, final)); await Store.saveLearn(); return { saved: true }; }
+    catch (e) { console.error(e); return { saved: false, error: String((e && (e.code || e.message)) || e) }; }
+  }
+  const withLearn = (r, l) => ({ ...r, learned: l.saved, partial: !l.saved, ...(l.saved ? {} : { partialFailures: ['learn'], error: l.error }) });
+
+  async function approvePendingOne(id, options) {
+    const opts = options || {}, runId = String(opts.runId || 'run-' + genId()), dryRun = opts.dryRun === true;
+    if (!autoReady()) return { ok: false, pendingId: String(id), reason: 'not-ready', reasons: ['not-ready'], runId, dryRun };
+    const { result, learn } = await approveOne(String(id), opts, runId);
+    return learn ? withLearn(result, await saveLearned([learn])) : result;
+  }
+
+  async function approvePendingList(ids, options) {
+    const opts = options || {}, runId = String(opts.runId || 'run-' + genId()), dryRun = opts.dryRun === true;
+    const refuse = reason => ({ ok: false, reason, reasons: [reason], runId, dryRun, total: 0, approved: 0, notApproved: 0, byReason: {}, results: [] });
+    if (!autoReady()) return refuse('not-ready');
+    if (ids == null && !dryRun) return refuse('ids-required'); // うっかり全件を承認しないように
+    const list = ids == null ? pendingData.filter(p => p.status !== 'rejected').map(p => p.id) : uniqIds(ids);
+    const ix0 = auditIndex(), first = new Map(list.map(id => [id, auditId(id, ix0, opts)]));
+    const place = autoPlace(), results = [], learned = [], byLive = new Map(), wasPaused = renderPaused;
+    let failRow = 0, stopped = '';
+    const summary = extra => {
+      const approved = results.filter(r => r.ok).length;
+      return { ok: true, runId, dryRun, total: list.length, approved, notApproved: list.length - approved, byReason: countBy(results, r => (r.ok ? [] : r.reasons)), byPrimaryReason: countBy(results, r => (r.ok ? 'ok' : r.reason)), ...extra, results };
+    };
+    if (dryRun) {
+      list.forEach((id, i) => { const row = first.get(id); results.push({ order: i + 1, ...(row.ok ? { ok: true, pendingId: id, liveId: row.target.liveId, created: !row.target.liveId, date: row.date, group: row.group, liveName: row.liveName, songs: row.songCount, songNames: row.songs, sourceUrls: row.tweets.map(t => t.url), runId, dryRun } : failOf(row, { runId, dryRun })) }); });
+      return summary({});
+    }
+    renderPaused = true; // 1件ごとに画面を描き直さない（50件ごとに1回）
+    try {
+      for (const [i, id] of list.entries()) {
+        if (!stopped && (autoPlace() !== place || !autoReady())) stopped = 'context-changed';
+        if (stopped) { results.push({ order: i + 1, ok: false, pendingId: id, reason: stopped, reasons: [stopped], runId, dryRun }); continue; }
+        const { result, learn } = await approveOne(id, opts, runId), pre = first.get(id);
+        // 始める前の判定と変わったものは、何が変わったかを残す（先に承認したものの影響など）
+        if (!result.ok && (pre.ok || pre.reasons.join() !== result.reasons.join())) result.before = { ok: pre.ok, reasons: pre.reasons };
+        if (!result.ok && result.liveId && byLive.has(result.liveId)) result.blockedBy = byLive.get(result.liveId);
+        if (learn) { learned.push(learn); byLive.set(result.liveId, id); }
+        results.push({ order: i + 1, ...result });
+        // 通信が切れた・無料枠を使い切ったなどで続けて失敗したら、残りは手を付けずに終える
+        failRow = result.reason === 'write-failed' ? failRow + 1 : 0;
+        if (failRow >= 5) stopped = 'stopped-after-failures';
+        if ((i + 1) % 50 === 0 && !wasPaused) { renderPaused = false; renderAll(); renderPaused = true; await sleep(0); }
+      }
+    } finally { renderPaused = wasPaused; renderAll(); }
+    const l = autoPlace() === place ? await saveLearned(learned) : { saved: !learned.length, error: 'context-changed' };
+    return summary({ learned: l.saved, partial: !l.saved, ...(l.saved ? {} : { partialFailures: ['learn'], error: l.error }), stopped });
+  }
+
+  // ----- 未来の予定をライブ一覧へ入れる・更新する -----
+  const hashId = s => { let a = 0xdeadbeef, b = 0x41c6ce57; for (const ch of s) { const c = ch.codePointAt(0); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); } return (a >>> 0).toString(36) + (b >>> 0).toString(36); };
+  const cleanTime = t => { const m = String(t || '').normalize('NFKC').trim().match(/^(\d{1,2}):(\d{2})$/); return m ? `${pad(m[1])}:${m[2]}` : ''; };
+  // 入力をそろえる。空の項目は「指定なし」（今の値を消さない）
+  function futureItem(item) {
+    const it = item && typeof item === 'object' ? item : {}, tt = it.timetree || {}, str = v => String(v ?? '').trim(), warnings = [];
+    const x = { date: str(it.date), group: str(it.group), ttId: str(it.timetreeId || tt.id), alias: str(it.timetreeCal || tt.alias), url: str(it.timetreeUrl || tt.url), note: it.note ?? tt.note };
+    x.want = {};
+    const name = str(it.liveName || tt.title), rawVenue = str(it.venue || tt.venue), time = str(it.startTime || tt.time), members = (Array.isArray(it.members) ? it.members : []).map(str).filter(Boolean);
+    if (name) x.want.liveName = name;
+    if (str(it.liveType)) x.want.liveType = str(it.liveType);
+    if (rawVenue) x.want.venue = ((cand.learn || {}).venues || {})[nkey(rawVenue)] || canonical(rawVenue, [...view.venues]) || rawVenue;
+    if (cleanTime(time)) x.want.startTime = cleanTime(time); else if (time) warnings.push('invalid-start-time');
+    if (members.length) x.want.members = [...new Set(members)];
+    if (!x.alias && x.ttId) { const c = calsOf(x.group); if (c.length === 1) x.alias = c[0]; }
+    if (x.url && ttIdFromUrl(x.url) !== x.ttId) { warnings.push('timetree-url-mismatch'); x.url = ''; }
+    if (!x.url && x.ttId && x.alias) x.url = `https://timetr.ee/p/${x.alias}/${x.ttId}`;
+    x.sources = [];
+    [].concat(it.sourceUrls || it.sourceUrl || []).map(str).filter(Boolean).forEach(u => { if (tweetId(u)) x.sources.push(u.split('?')[0]); else warnings.push('unsupported-source-url'); });
+    x.warnings = [...new Set(warnings)];
+    return x;
+  }
+  // 同じ予定のライブを探す：{ live } ／ { conflict, candidates } ／ {}（なければ新しく作る）
+  function futureTarget(x, opts) {
+    const brief = l => l.map(d => ({ liveId: d.id, date: d.date, liveName: d.liveName || '', venue: d.venue || '' }));
+    const lives = liveData.filter(isLive);
+    const name = nkey(x.want.liveName), id = x.ttId ? 'tt-' + x.ttId.replace(/[^\w-]/g, '_') : 'fl-' + hashId([x.date, x.group, name].join('|'));
+    const one = l => (l.length > 1 ? { conflict: 'ambiguous-target', candidates: brief(l) } : { live: l[0] });
+    const byTT = x.ttId ? lives.filter(d => ttIdOf(d) === x.ttId) : [];
+    if (byTT.length) return one(byTT);
+    const own = lives.filter(d => d.id === id);
+    if (own.length) return one(own);
+    // 手で名前を直したあとでも同じ予定だとわかるように、前に自動で入れた名前でも探す
+    const names = d => [d.liveName, d.autoInfo && d.autoInfo.values && d.autoInfo.values.liveName].filter(Boolean).map(nkey);
+    const isSame = d => d.date === x.date && d.group === x.group && name && names(d).includes(name) && !(x.ttId && ttIdOf(d));
+    const byName = lives.filter(isSame);
+    if (byName.length) return one(byName);
+    const gone = deletedLiveData.filter(d => d.id === id || (x.ttId && ttIdOf(d) === x.ttId) || isSame(d));
+    if (gone.length) return { conflict: 'deleted-by-user', candidates: brief(gone) };
+    // 同じ日に別の名前のライブがある：同じライブかもしれないので、勝手に増やさない（別々のTimeTree予定だとわかるものは除く）
+    const near = lives.filter(d => d.date === x.date && d.group === x.group && !(x.ttId && ttIdOf(d)));
+    if (near.length && !opts.allowSameDay) return { conflict: 'same-day-exists', candidates: brief(near) };
+    return { id };
+  }
+  const lineupFor = (group, date) => { const list = lineupsOfGroup(group); return pickLineupByDate(list, date) || (list.length ? list[list.length - 1] : null); };
+  // 書き込む内容を作る。自動で入れた値のままの項目と、空欄だけを変える
+  function planFuture(x, live) {
+    const info = (live && live.autoInfo) || {}, values = { ...(info.values || {}) }, manual = [...(info.manual || [])];
+    const d = live ? { ...live } : { kind: 'live', attended: false, date: x.date, group: x.group, liveName: '', liveType: '', venue: '', members: [], lineup: '', memo: '', createdAt: Date.now() };
+    const changes = {}, kept = [];
+    const show = f => (f === 'members' ? [...(d.members || [])] : AUTO_VAL[f](d));
+    const key = (f, v) => (f === 'members' ? AUTO_VAL.members({ members: v }) : String(v ?? ''));
+    const put = (f, v, set) => {
+      const cur = AUTO_VAL[f](d), next = key(f, v);
+      if (!next || cur === next) { if (!live && next) values[f] = v; return false; }
+      const owner = manual.includes(f) ? 'manual' : f in values ? (key(f, values[f]) === cur ? 'auto' : 'manual') : 'unknown';
+      if (live && owner !== 'auto' && !(owner === 'unknown' && !cur)) { kept.push({ field: f, current: show(f), incoming: v, why: owner === 'manual' ? 'manual-edit' : 'unknown-origin' }); return false; }
+      const from = show(f);
+      set ? set(v) : (d[f] = v);
+      values[f] = v; changes[f] = { from, to: v };
+      return true;
+    };
+    const w = x.want;
+    put('date', x.date);
+    const renamed = put('liveName', w.liveName);
+    // 種類の指定がなければライブ名から選ぶ（新しく作るとき・自動で名前を変えたときだけ。手で選んだ種類は変えない）
+    const typeAutoOk = !manual.includes('liveType') && (!d.liveType || key('liveType', values.liveType) === d.liveType);
+    put('liveType', w.liveType || ((!live || (renamed && typeAutoOk)) && d.liveName ? guessLiveType(d.liveName, x.group) : ''));
+    put('venue', w.venue);
+    put('startTime', w.startTime);
+    const l = lineupFor(x.group, d.date);
+    put('members', w.members || (!live && l ? [...l.members] : null), v => { d.members = [...v]; d.lineup = l && lineupKey(x.group, v) === l.key ? l.key : ''; });
+    // メモ：TimeTreeの情報（先頭のかたまり）と「元ツイート: 」の行。どちらも共有される部分
+    if (x.ttId && !ttIdOf(d)) { d.timetreeId = x.ttId; if (x.alias) d.timetreeCal = x.alias; changes.timetreeId = { from: '', to: x.ttId }; }
+    const tm = splitTTMemo(d.memo);
+    if (x.url && (!tm || x.note !== undefined || 'ttBlock' in values)) {
+      const note = String(x.note ?? values.ttNote ?? '').trim();
+      if (put('ttBlock', pendTTMemo({ time: AUTO_VAL.startTime(d), note, url: x.url }), v => { d.memo = [v, tm ? tm.rest : d.memo].filter(Boolean).join('\n'); })) values.ttNote = note;
+    }
+    const usedUrls = new Set(values.sourceUrls || []), memoIds = new Set((String(d.memo || '').match(/https?:\/\/\S+/g) || []).map(tweetId).filter(Boolean));
+    const add = [...new Map(x.sources.map(u => [tweetId(u), u])).entries()].filter(([id]) => !memoIds.has(id) && !usedUrls.has(id)); // 前に入れて手で消されたURLは入れ直さない
+    if (add.length) {
+      d.memo = [d.memo, ...add.map(([, u]) => '元ツイート: ' + u)].filter(Boolean).join('\n');
+      values.sourceUrls = [...usedUrls, ...add.map(([id]) => id)]; changes.sourceUrls = { from: [], to: add.map(([, u]) => u) };
+    }
+    d.autoInfo = { values, manual }; d.updatedAt = Date.now();
+    return { entry: live ? d : withParts(d, [emptyPart()]), changes, kept };
+  }
+  async function upsertFuture(item, options) {
+    const opts = options || {}, dryRun = opts.dryRun === true;
+    const out = (status, o = {}) => ({ ok: ['created', 'updated', 'unchanged'].includes(status), status, reason: '', liveId: '', changes: {}, protectedFields: [], warnings: [], dryRun, ...o });
+    if (!autoReady()) return out('not-ready', { reason: 'not-ready' });
+    try {
+      const x = futureItem(item), head = { date: x.date, group: x.group, liveName: x.want.liveName || '', timetreeId: x.ttId, warnings: x.warnings };
+      const bad = !/^\d{4}-\d{2}-\d{2}$/.test(x.date) || Number.isNaN(Date.parse(x.date)) ? 'invalid-date' : x.date < todayStr() ? 'past-date' : !x.group ? 'missing-group' : !view.groups.has(x.group) ? 'unknown-group' : !x.want.liveName ? 'missing-name' : '';
+      if (bad) return out('invalid', { ...head, reason: bad });
+      const t = futureTarget(x, opts);
+      if (t.conflict) return out('conflict', { ...head, reason: t.conflict, candidates: t.candidates });
+      const live = t.live || null;
+      if (live && live.group !== x.group) return out('conflict', { ...head, reason: 'group-mismatch', liveId: live.id });
+      const plan = planFuture(x, live), n = Object.keys(plan.changes).length;
+      const res = { ...head, liveId: live ? live.id : t.id, changes: plan.changes, protectedFields: plan.kept };
+      if (live && !n) return plan.kept.length ? out('conflict', { ...res, reason: 'protected-fields' }) : out('unchanged', res);
+      if (live && !Store.canEdit(live)) return out('no-permission', { ...res, reason: 'no-permission' });
+      if (!dryRun) {
+        try { await Store.commitLive(live ? plan.entry : { ...plan.entry, id: t.id }, { auto: true }); }
+        catch (e) { console.error(e); const f = codeFail('', e); return out(f.reason === 'no-permission' ? 'no-permission' : 'write-failed', { ...res, reason: f.reason, error: f.error }); }
+      }
+      return out(live ? 'updated' : 'created', res);
+    } catch (e) { console.error(e); return out('error', { reason: 'error', error: String((e && e.message) || e) }); }
+  }
+
   // ================= 自動チェック用の窓口 =================
   // 毎週の自動チェック（Claude がこのページを開いて実行）から使う関数。ログイン中のアカウントのデータだけを読み書きする。
   const dayStr = ms => new Date(ms + 9 * 3600 * 1000).toISOString().slice(0, 10);
   const plus1 = d => new Date(Date.parse(d + 'T00:00:00Z') + 86400000).toISOString().slice(0, 10);
   window.__setoriAuto = {
-    version: 1,
-    // ログインして、サーバーからライブと候補を読み込み終わったか
-    ready: () => !!Store.uid && Store.mode === 'cloud' && Store.loaded.lives && Store.loaded.cand,
+    version: 2,
+    // ログインして、サーバーからライブ・候補・確認待ち・自分のメモなどを読み込み終わったか
+    // （参加している共有スペースを開けなかったときは、保存先を間違えないように false のまま）
+    ready: () => !!Store.uid && Store.mode === 'cloud' && !(Store.profileSpace && !Store.space) && ['lives', 'cand', 'pending', 'personal'].every(k => Store.loaded[k]),
+    // 確認待ちが自動承認できるかを判定する（書き込みなし）。ids を省略すると却下済み以外の全部
+    auditPending(ids) {
+      if (!autoReady()) return { ok: false, ready: false, reason: 'not-ready', total: null, approvable: null, notApprovable: null, byReason: {}, byPrimaryReason: {}, byTarget: {}, results: [] };
+      const ix = auditIndex(), list = ids == null ? pendingData.filter(p => p.status !== 'rejected').map(p => p.id) : uniqIds(ids);
+      const results = list.map(id => auditId(id, ix)), approvable = results.filter(r => r.ok).length;
+      return clone({ ok: true, ready: true, total: results.length, approvable, notApprovable: results.length - approvable, byReason: countBy(results, r => r.reasons), byPrimaryReason: countBy(results, r => r.reason), byTarget: countBy(results, r => r.target && r.target.type), results });
+    },
+    // 確認待ち1件を自動承認する。options: { dryRun, allowUnknownSongs, runId }
+    approvePending: (id, options) => autoLock(() => approvePendingOne(id, options)),
+    // 複数件を順番に自動承認する（ids は必須。省略できるのは dryRun のときだけ）
+    approvePendingMany: (ids, options) => autoLock(() => approvePendingList(ids, options)),
+    // 未来の予定をライブ一覧へ入れる・更新する。options: { dryRun, allowSameDay }
+    //  item: { date, group, liveName, liveType, venue, startTime, members, timetreeId, timetreeCal, timetreeUrl, note, sourceUrls }
+    upsertFutureLive: (item, options) => autoLock(() => upsertFuture(item, options)),
+    // グループの既知の曲
+    knownSongs: g => [...new Set(knownSongsOf(String(g || '').trim()))].sort((a, b) => a.localeCompare(b, 'ja')),
+    // 自動承認の記録（runId を指定するとその回だけ）
+    async autoLogs(runId) {
+      if (!Store.uid) throw new Error('ログインしていません');
+      const s = await getDocs(collection(fs, ...Store.base(), 'meta'));
+      return s.docs.filter(d => d.id.startsWith('log_')).map(d => ({ ...d.data(), id: d.id })).filter(l => l.auto && (!runId || l.runId === runId)).sort((a, b) => (a.at || 0) - (b.at || 0));
+    },
     // 登録内容（グループ・TimeTreeカレンダー・セトリ用ハッシュタグ・Xアカウント）
     config() {
       const groups = [...new Set([...Object.values(cand.timetree.cals || {}), ...Object.keys(cand.setoriTags || {}), ...Object.values(cand.accounts || {})])].filter(Boolean).sort((a, b) => a.localeCompare(b, 'ja'));
@@ -5404,7 +5820,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     // 記録済みのライブ（from〜to）
     lives(from, to) {
       return liveData.filter(d => isLive(d) && d.date >= from && d.date <= to)
-        .map(d => ({ id: d.id, date: d.date, group: d.group, liveName: d.liveName || '', venue: d.venue || '', timetreeId: d.timetreeId || ttIdFromUrl((splitTTMemo(d.memo) || {}).url) || '', hasSetlist: hasSetlist(d), attended: attended(d) }));
+        .map(d => ({ id: d.id, date: d.date, group: d.group, liveName: d.liveName || '', venue: d.venue || '', timetreeId: d.timetreeId || ttIdFromUrl((splitTTMemo(d.memo) || {}).url) || '', hasSetlist: hasSetlist(d), songs: partsOf(d).flatMap(x => splitSongs(x.setlist)), attended: attended(d) }));
     },
     // TimeTree の予定（登録したすべてのカレンダー・from〜to）
     async timetree(from, to) {
