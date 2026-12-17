@@ -709,6 +709,17 @@ body.look-mode:not(.look-filters-open) #filterPanel > #moreFilters { display: no
 body.look-mode:not(.look-filters-open) #filterPanel { padding-block: 12px; gap: 6px; }
 body.look-mode:not(.look-filters-open) #filterPanel h2 { font-size: 1rem; }
 @media (prefers-reduced-motion: reduce) { .look-dot { transition: none; } }
+  /* ユーザー名 */
+  .name-btn { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; max-width: 10em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .name-btn:hover { color: var(--accent); }
+  .name-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0 10px; margin-bottom: 8px; border-bottom: 1px solid var(--line); }
+  .name-row b { overflow-wrap: anywhere; }
+  .name-err { color: var(--danger); font-size: .85rem; }
+  .name-err:empty { display: none; }
+  /* 長いユーザー名でも参加者の行が崩れないように（名前は折り返し、ボタンは縮めない） */
+  .member-row > span { min-width: 0; overflow-wrap: anywhere; }
+  .member-row .btn { flex-shrink: 0; }
+  #shareBody .actions .btn { white-space: normal; }
 </style>
 </head>
 <body class="signed-out">
@@ -719,7 +730,7 @@ body.look-mode:not(.look-filters-open) #filterPanel h2 { font-size: 1rem; }
       <h1><svg class="ui-logo" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="uiLg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff4f9a"/><stop offset=".55" stop-color="#9b5cff"/><stop offset="1" stop-color="#34c6ff"/></linearGradient></defs><circle class="ui-glow" cx="16" cy="9" r="8" fill="url(#uiLg)" opacity=".35"/><rect x="12.5" y="3" width="7" height="16" rx="3.5" fill="url(#uiLg)"/><rect x="13.5" y="18" width="5" height="11" rx="1.6" fill="#3a2a48"/><rect x="14.6" y="21" width="2.8" height="2" rx=".8" fill="#ff9cc4"/></svg><span class="ui-title">セトリ記録帳</span> <button type="button" id="verBtn" class="ver-badge" aria-label="バージョンと更新履歴">ver <span id="verNum"></span></button><span class="ui-proto" title="見た目を試すための版です。データはいつもの画面と同じです">UI試作版</span></h1>
       <div class="row" style="align-items:center">
         <span id="syncStatus" class="sync">接続中…</span>
-        <span id="userName" class="hint"></span>
+        <button type="button" id="userName" class="hint name-btn" title="ユーザー名を変更" aria-label="ユーザー名を変更" hidden></button>
         <span id="spaceBadge" class="space-badge" hidden></span>
         <button type="button" id="authBtn" class="btn sm">ログイン</button>
         <a class="btn sm ui-back" href="../" title="元のデザインの画面を開きます">いつもの画面</a>
@@ -1292,6 +1303,20 @@ body.look-mode:not(.look-filters-open) #filterPanel h2 { font-size: 1rem; }
     <div id="verList" class="ver-list"></div>
   </div>
 </div>
+<div id="nameModal" class="modal" hidden>
+  <form class="box" id="nameForm" role="dialog" aria-modal="true" aria-labelledby="nameTitle" novalidate>
+    <h2 id="nameTitle" style="margin:0">ユーザー名を決めてください</h2>
+    <p class="hint">共有している人に表示される名前です。あとから変更できます。<br>Googleの名前やメールアドレスは、ほかの人には表示されません。</p>
+    <div><label class="lbl" for="nameInput">ユーザー名（1〜20文字。「@」は使えません）</label>
+      <input id="nameInput" class="field" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" placeholder="例：かなこ"></div>
+    <p id="nameErr" class="name-err" role="alert"></p>
+    <div class="actions">
+      <button type="submit" id="nameSave" class="btn primary">保存する</button>
+      <button type="button" id="nameCancel" class="btn" hidden>キャンセル</button>
+      <button type="button" id="nameLogout" class="btn">ログアウト</button>
+    </div>
+  </form>
+</div>
 <div id="confirmModal" class="modal" hidden>
   <div class="box" role="dialog" aria-modal="true">
     <p id="confirmMessage"></p>
@@ -1332,7 +1357,7 @@ body.look-mode:not(.look-filters-open) #filterPanel h2 { font-size: 1rem; }
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.0.0/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, onAuthStateChanged, signOut, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js";
-import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, setDoc, getDoc, deleteDoc, onSnapshot, writeBatch, runTransaction, getDocs } from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, setDoc, getDoc, deleteDoc, onSnapshot, writeBatch, runTransaction, getDocs, updateDoc } from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
 
 // ▼ Firebase の設定（Firebaseコンソール → プロジェクトの設定 → マイアプリ でコピーしたもの）
 const firebaseConfig = {
@@ -1656,6 +1681,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   const Store = {
     mode: 'connecting', uid: null, userName: '', unsubs: [], dataUnsubs: [], candChain: Promise.resolve(), loaded: { lives: false, cand: false, pending: false, personal: false },
     space: null, members: [], logs: [], seenLogs: {}, sharedRaw: [], personalRaw: [], personalMap: new Map(), notes: [], profileSpace: null, deniedAt: 0,
+    // ユーザー名：nameState は 'unknown'（まだサーバーで確かめていない）／'unset'（未設定）／'set'（設定済み）
+    // membersSeen：参加者の一覧を一度でも読んだ（キャッシュ可）／membersLoaded・spaceLoaded：サーバーから読んだ
+    nameState: 'unknown', membersSeen: false, membersLoaded: false, spaceLoaded: false, nameSyncTried: new Set(),
     isOwner() { return !!(this.space && this.space.owner === this.uid); },
     base() { return this.space ? ['spaces', this.space.id] : ['users', this.uid]; },
     // このライブの共有の内容（セトリなど）を変えてよいか：作った本人か管理者
@@ -1664,21 +1692,74 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       const raw = this.sharedRaw.find(x => x.id === d.id);
       return !raw || !raw.createdBy || raw.createdBy === this.uid || this.isOwner();
     },
+    // 共有相手の表示名（uid から引く）。記録に保存されている createdByName・name などは使わない
+    // real：本人が決めたユーザー名かどうか（「さん」を付けてよいか）
+    person(uid) {
+      if (uid && uid === this.uid) return this.userName ? { name: this.userName, real: true } : { name: 'あなた', real: false };
+      if (!this.space || !uid) return { name: '参加者', real: false };
+      if (uid === this.space.owner) return this.space.ownerNameSet && this.space.ownerName ? { name: String(this.space.ownerName), real: true } : { name: '管理者（ユーザー名未設定）', real: false };
+      if (!this.membersSeen) return { name: '参加者', real: false };
+      const m = this.members.find(x => x.uid === uid);
+      if (!m) return { name: '以前の参加者', real: false };
+      return m.nameSet && m.name ? { name: String(m.name), real: true } : { name: 'ユーザー名未設定の参加者', real: false };
+    },
+    who(uid) { return this.person(uid).name; },
+    whoSan(uid) { const p = this.person(uid); return p.real ? p.name + 'さん' : p.name; },
+    // 共有スペースの自分の名前（参加者は members、管理者は spaces の ownerName）を、profile のユーザー名に合わせる
+    // 失敗しても書き込みを繰り返さないよう、同じ値での自動更新は1回だけ
+    syncMyName(explicit) {
+      const sp = this.space, nm = this.userName;
+      if (!sp || !nm || this.nameState !== 'set' || !this.uid) return;
+      const fail = e => { if (explicit) writeError(e); else console.warn('ユーザー名を共有スペースに反映できませんでした', e); };
+      if (this.isOwner()) {
+        if (!this.spaceLoaded || (sp.ownerNameSet && sp.ownerName === nm)) return;
+        const key = `${this.uid}|${sp.id}|owner|${nm}`;
+        if (this.nameSyncTried.has(key)) return;
+        this.nameSyncTried.add(key);
+        // 管理者は members に入っていないので、spaces/{sid} に書く（owner は変えない）
+        updateDoc(doc(fs, 'spaces', sp.id), { ownerName: nm, ownerNameSet: true }).catch(fail);
+      } else {
+        if (!this.membersLoaded) return;
+        const me = this.members.find(m => m.uid === this.uid);
+        if (!me || (me.nameSet && me.name === nm)) return;
+        const key = `${this.uid}|${sp.id}|member|${nm}`;
+        if (this.nameSyncTried.has(key)) return;
+        this.nameSyncTried.add(key);
+        // code と joinedAt は変えない
+        updateDoc(doc(fs, 'spaces', sp.id, 'members', this.uid), { name: nm, nameSet: true }).catch(fail);
+      }
+    },
+    // ユーザー名を保存する（正本は users/{uid}/meta/profile の userName。space を消さないよう merge で書く）
+    async saveUserName(name) {
+      await setDoc(doc(fs, 'users', this.uid, 'meta', 'profile'), { userName: name }, { merge: true });
+      this.userName = name; this.nameState = 'set';
+      this.nameSyncTried.clear();
+      this.syncMyName(true);
+    },
     init() {
       onAuthStateChanged(auth, user => {
         this.unsubs.forEach(u => u()); this.unsubs = []; this.stopData();
         liveData = []; deletedLiveData = []; cand = emptyCandidates(); costumeImgs = []; pendingData = [];
-        this.space = null; this.profileSpace = null;
+        this.space = null; this.profileSpace = null; this.uid = null; this.userName = ''; this.nameState = 'unknown';
         showAuth(user);
         if (!user) { this.uid = null; this.mode = 'signedout'; setSync(); devMemoUser(null); oshiUser(null); renderAll(); return; }
-        this.uid = user.uid; this.userName = user.displayName || user.email || ''; this.mode = 'cloud'; setSync();
+        this.uid = user.uid; this.mode = 'cloud'; setSync();
         // 改善メモ（自分だけ。users/自分のID/meta/devMemo）
         devMemoUser(user.uid); oshiUser(user.uid);
         this.unsubs.push(onSnapshot(doc(fs, 'users', user.uid, 'meta', 'oshi'), snap => oshiRemote(snap.exists() ? snap.data() : null), () => { }));
         this.unsubs.push(onSnapshot(doc(fs, 'users', user.uid, 'meta', 'devMemo'), snap => devMemoRemote(snap.exists() ? snap.data() : null), () => { }));
-        // 自分のプロフィール（参加している共有スペース）が変わったら、読み込み先を切り替える
-        this.unsubs.push(onSnapshot(doc(fs, 'users', user.uid, 'meta', 'profile'), snap => {
-          const sid = snap.exists() ? (snap.data().space || '') : '';
+        // 自分のプロフィール（ユーザー名と、参加している共有スペース）
+        // オフライン用の保存があるので、キャッシュだけを見て「ユーザー名が未設定」とは決めない（サーバーから届いたときだけ判断する）
+        this.unsubs.push(onSnapshot(doc(fs, 'users', user.uid, 'meta', 'profile'), { includeMetadataChanges: true }, snap => {
+          const p = snap.exists() ? snap.data() : {};
+          const nm = typeof p.userName === 'string' ? p.userName.trim() : '';
+          const prevName = this.userName, prevState = this.nameState;
+          if (nm) { this.userName = nm; this.nameState = 'set'; }
+          else if (!snap.metadata.fromCache) { this.userName = ''; this.nameState = 'unset'; }
+          // ユーザー名の反映は、下の「スペースが同じなら終わり」より前に行う
+          updateNameUI();
+          if (this.userName !== prevName || this.nameState !== prevState) { this.syncMyName(false); renderAll(); }
+          const sid = p.space || '';
           if (sid === this.profileSpace) return;
           this.profileSpace = sid;
           this.startData(sid);
@@ -1692,16 +1773,28 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       this.stopData();
       liveData = []; deletedLiveData = []; cand = emptyCandidates(); costumeImgs = []; pendingData = [];
       this.sharedRaw = []; this.personalRaw = []; this.personalMap = new Map(); this.notes = []; this.members = []; this.logs = []; this.seenLogs = {}; this.space = null;
+      this.membersSeen = false; this.membersLoaded = false; this.spaceLoaded = false;
       this.loaded = { lives: false, cand: false, pending: false, personal: false };
       if (sid) {
         try {
           const sp = await getDoc(doc(fs, 'spaces', sid));
-          if (sp.exists()) { const d = sp.data(); this.space = { id: sid, owner: d.owner, ownerName: d.ownerName || '', name: d.name || '' }; }
+          if (sp.exists()) { const d = sp.data(); this.space = { id: sid, owner: d.owner, ownerName: d.ownerName || '', ownerNameSet: !!d.ownerNameSet, name: d.name || '' }; this.spaceLoaded = !sp.metadata.fromCache; }
         } catch (e) { toast('共有スペースを開けませんでした（参加が取り消されたか、Firestoreのルールが未設定です）。自分だけの記録を表示します。', 'error'); }
       }
       const B = this.base(), U = ['users', this.uid];
       this.loaded.personal = !this.space;
       const sub = (ref, meta, cb) => this.dataUnsubs.push(meta ? onSnapshot(ref, { includeMetadataChanges: true }, cb, writeError) : onSnapshot(ref, cb, writeError));
+      if (this.space) {
+        // 共有スペースそのもの（管理者がユーザー名を変えたら、すぐ反映する）
+        this.dataUnsubs.push(onSnapshot(doc(fs, 'spaces', sid), { includeMetadataChanges: true }, snap => {
+          if (!this.space || this.space.id !== sid || !snap.exists()) return;
+          const d = snap.data();
+          Object.assign(this.space, { ownerName: d.ownerName || '', ownerNameSet: !!d.ownerNameSet, name: d.name || '' });
+          if (!snap.metadata.fromCache) this.spaceLoaded = true;
+          this.syncMyName(false);
+          renderAll();
+        }, e => console.warn('共有スペースの情報を読み込めませんでした', e)));
+      }
       sub(collection(fs, ...U, 'lives'), true, snap => {
         this.personalRaw = snap.docs.map(d => ({ ...d.data(), id: d.id }));
         if (!this.space && !snap.metadata.fromCache) this.loaded.lives = true;
@@ -1723,7 +1816,13 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
           this.personalMap = new Map(snap.docs.map(d => [d.id, d.data()])); this.rebuild();
         });
         sub(collection(fs, ...B, 'notes'), false, snap => { this.notes = snap.docs.map(d => ({ ...d.data(), id: d.id })); renderAll(); });
-        sub(collection(fs, ...B, 'members'), false, snap => { this.members = snap.docs.map(d => ({ ...d.data(), uid: d.id })); renderAll(); });
+        sub(collection(fs, ...B, 'members'), true, snap => {
+          this.members = snap.docs.map(d => ({ ...d.data(), uid: d.id }));
+          this.membersSeen = true;
+          if (!snap.metadata.fromCache) this.membersLoaded = true;
+          this.syncMyName(false);
+          renderAll();
+        });
         // だれが確認待ちを記録したか（共有の meta に1件ずつ）と、自分が「確認済み」にしたもの
         sub(collection(fs, ...B, 'meta'), false, snap => { this.logs = snap.docs.filter(d => d.id.startsWith('log_')).map(d => ({ ...d.data(), id: d.id })); renderAll(); });
         sub(doc(fs, ...U, 'meta', 'seenLogs'), false, snap => { this.seenLogs = (snap.exists() && snap.data().ids) || {}; renderAll(); });
@@ -1763,7 +1862,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       renderAll();
     },
     denied(d) {
-      if (Date.now() - this.deniedAt > 3000) toast(`「${(d && d.liveName) || 'このライブ'}」は${(d && d.createdByName) || 'ほかの人'}さんが作った記録なので、セトリなどの共有の内容は変更できません（行った・チェキ・メモは保存しました）`, 'error');
+      if (Date.now() - this.deniedAt > 3000) toast(`「${(d && d.liveName) || 'このライブ'}」は${d && d.createdBy ? this.whoSan(d.createdBy) : 'ほかの人'}が作った記録なので、セトリなどの共有の内容は変更できません（行った・チェキ・メモは保存しました）`, 'error');
       this.deniedAt = Date.now();
     },
     // ライブ1件を書き込む（画面にはすぐ反映。オフラインでも端末に保存され、つながったら同期）。共有の内容を変えられなかったときは false
@@ -1915,7 +2014,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       const put = async (ref, data, opt) => { if (opt) batch.set(ref, data, opt); else batch.set(ref, data); n++; if (n >= 400) await flush(); };
       renderPaused = true;
       try {
-        await setDoc(doc(fs, 'spaces', sid), { owner: uid, ownerName: this.userName, name: name || 'セトリ記録帳', createdAt: Date.now() });
+        await setDoc(doc(fs, 'spaces', sid), { owner: uid, ownerName: this.userName, ownerNameSet: !!this.userName, name: name || 'セトリ記録帳', createdAt: Date.now() });
         await setDoc(doc(fs, 'spaces', sid, 'meta', 'candidates'), candToJSON(cand));
         const lives = this.personalRaw.filter(x => kindOf(x) === 'live' && !x.migrated && !x.deleted);
         for (let i = 0; i < lives.length; i++) {
@@ -1996,7 +2095,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       return `${location.origin}${location.pathname.replace(/ui\/(index\.html)?$/, '')}?join=${this.space.id}.${code}`;
     },
     async join(sid, code) {
-      await setDoc(doc(fs, 'spaces', sid, 'members', this.uid), { code, name: this.userName, joinedAt: Date.now() });
+      await setDoc(doc(fs, 'spaces', sid, 'members', this.uid), { code, name: this.userName, nameSet: !!this.userName, joinedAt: Date.now() });
       await setDoc(doc(fs, 'users', this.uid, 'meta', 'profile'), { space: sid }, { merge: true });
     },
     async leave() {
@@ -2028,8 +2127,68 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   function showAuth(user) {
     document.body.classList.toggle('signed-out', !user);
     $('authBtn').textContent = user ? 'ログアウト' : 'ログイン';
-    $('userName').textContent = user ? (user.displayName || user.email || '') : '';
+    updateNameUI(); // 画面上の名前はユーザー名だけ（Googleの名前・メールアドレスは出さない）
   }
+  // ================= ユーザー名（共有スペースのほかの人に見える名前） =================
+  // Googleの名前やメールアドレスをほかの人に見せないため、ログイン後に本人に決めてもらう
+  let nameModalMode = '', nameSaving = false; // nameModalMode：''（閉じている）／'required'（未設定なので必ず決める）／'change'（自分で開いた）
+  function checkUserName(raw) {
+    const v = String(raw || '').trim();
+    if (!v) return 'ユーザー名を入力してください';
+    if (/[\r\n]/.test(v)) return '改行は使えません';
+    if (/[@＠]/.test(v)) return '「@」は使えません（メールアドレスは入れないでください）';
+    const n = [...v].length;
+    if (n > 20) return `20文字以内にしてください（いまは${n}文字）`;
+    return '';
+  }
+  function openNameModal(required) {
+    nameModalMode = required ? 'required' : 'change';
+    $('nameTitle').textContent = required ? 'ユーザー名を決めてください' : 'ユーザー名を変更';
+    // Googleの名前やメールアドレスは最初から入れない（変更のときは今のユーザー名だけ）
+    $('nameInput').value = required ? '' : Store.userName;
+    $('nameErr').textContent = '';
+    $('nameCancel').hidden = required;
+    $('nameSave').disabled = false; $('nameSave').textContent = '保存する';
+    $('nameModal').hidden = false;
+    setTimeout(() => $('nameInput').focus(), 0);
+  }
+  function closeNameModal() { nameModalMode = ''; $('nameModal').hidden = true; }
+  function updateNameUI() {
+    const el = $('userName'), on = !!Store.uid;
+    el.textContent = on ? (Store.userName || (Store.nameState === 'unset' ? 'ユーザー名を設定' : '')) : '';
+    el.hidden = !el.textContent;
+    if (!on) { nameSaving = false; closeNameModal(); return; }
+    // サーバーで未設定とわかったときだけ、閉じられない設定画面を出す
+    if (Store.nameState === 'unset') { if (nameModalMode !== 'required') openNameModal(true); }
+    else if (nameModalMode === 'required' && !nameSaving && Store.nameState === 'set') { closeNameModal(); renderAll(); }
+  }
+  $('userName').addEventListener('click', () => { if (Store.uid) openNameModal(Store.nameState === 'unset'); });
+  $('nameForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    if (nameSaving || !Store.uid) return;
+    const raw = $('nameInput').value, err = checkUserName(raw);
+    if (err) { $('nameErr').textContent = err; $('nameInput').focus(); return; }
+    const v = raw.trim();
+    nameSaving = true; $('nameErr').textContent = ''; $('nameSave').disabled = true; $('nameSave').textContent = '保存しています…';
+    try {
+      // オフラインだと保存の完了が返ってこないので、しばらく待って返ってこなければ知らせる
+      await Promise.race([Store.saveUserName(v), new Promise((_, rej) => setTimeout(() => rej({ code: 'timeout' }), 15000))]);
+      nameSaving = false; closeNameModal();
+      updateNameUI(); renderAll();
+      toast('ユーザー名を保存しました');
+    } catch (ex) {
+      nameSaving = false;
+      console.error(ex);
+      const c = (ex && ex.code) || '';
+      $('nameErr').textContent = c === 'timeout' ? '保存を確認できませんでした。通信状態を確認して、もう一度お試しください。'
+        : c.includes('permission-denied') ? '保存できませんでした（Firestoreのルールで書き込みが許可されていません）。'
+        : '保存できませんでした。通信状態を確認して、もう一度お試しください。';
+      $('nameSave').disabled = false; $('nameSave').textContent = '保存する';
+    }
+  });
+  $('nameCancel').addEventListener('click', () => { if (nameModalMode === 'change' && !nameSaving) closeNameModal(); });
+  $('nameLogout').addEventListener('click', () => { closeNameModal(); signOut(auth); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && nameModalMode === 'change' && !nameSaving) closeNameModal(); });
   async function login() {
     const provider = new GoogleAuthProvider();
     try { await signInWithPopup(auth, provider); }
@@ -4951,6 +5110,10 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       '自動チェック用の窓口に、確認待ちの一括判定・自動承認を追加（登録アカウントの投稿で、書き込み先が1つに決まり、全曲が登録済みのものだけ。セトリ記録済みのライブは上書きしない）',
       '自動チェック用の窓口に、これからの予定をライブ一覧へ入れて更新する機能を追加（手で直した項目は上書きしない）',
       'TimeTreeの情報がないライブでも、自動で入った開演時刻をライブ一覧に表示',
+      'ユーザー名：ログインしたあとに、共有している人に表示される名前（ユーザー名）を決めるように（Google・メールアドレスのどちらでログインしても。今使っている人にも次に開いたときに出る）。1〜20文字で、「@」は使えない',
+      '共有スペースでほかの人に見える名前（作成者・みんなのメモ・チェキ・参加している人・みんなが記録したもの）は、すべてユーザー名に。Googleの名前やメールアドレスはほかの人に表示しない。ユーザー名を決めていない人は「ユーザー名未設定の参加者」などと表示',
+      '画面上の自分の名前を押すか、「候補の管理 → みんなで共有」の「ユーザー名を変更」で、あとから変えられる。変えると過去の記録やメモの名前も新しい名前で表示される',
+      '招待リンクから開いたときは、ユーザー名を決めてから参加の確認が出るように',
     ] },
     { v: '5.5', date: '2026/12/14', items: [
       'ライブ一覧を「カレンダー」と「リスト」で切り替えられるように（選んだほうを覚える）',
@@ -6126,10 +6289,10 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   function spaceNotesHTML(d) {
     if (!Store.space || d.personalOnly || kindOf(d) !== 'live') return '';
     const others = Store.notes.filter(n => n.liveId === d.id && n.uid !== Store.uid);
-    const by = d.createdByName && d.createdBy !== Store.uid ? `<div class="creator">作成: ${esc(d.createdByName)}さん${Store.canEdit(d) ? '' : '（セトリなどは作った人と管理者だけが変更できます）'}</div>` : '';
+    const by = d.createdBy && d.createdBy !== Store.uid ? `<div class="creator">作成: ${esc(Store.whoSan(d.createdBy))}${Store.canEdit(d) ? '' : '（セトリなどは作った人と管理者だけが変更できます）'}</div>` : '';
     if (!others.length) return by;
     const cheki = n => (n.cheki || []).flatMap(c => c.chekiDetails || []).map(c => `${esc(c.name)}×${c.count}`).join('、');
-    return by + `<details class="notes-box"><summary>みんなのメモ・チェキ（${others.length}人）</summary>${others.map(n => `<div class="note"><b>${esc(n.name || '参加者')}</b>${n.memo ? '\n' + linkify(n.memo) : ''}${cheki(n) ? `\nチェキ: ${cheki(n)}` : ''}</div>`).join('')}</details>`;
+    return by + `<details class="notes-box"><summary>みんなのメモ・チェキ（${others.length}人）</summary>${others.map(n => `<div class="note"><b>${esc(Store.who(n.uid))}</b>${n.memo ? '\n' + linkify(n.memo) : ''}${cheki(n) ? `\nチェキ: ${cheki(n)}` : ''}</div>`).join('')}</details>`;
   }
   let lastInvite = '';
   const inviteHTML = () => lastInvite ? `<input class="field invite-url" readonly value="${esc(lastInvite)}"><button type="button" class="btn sm" id="inviteCopy" style="margin-top:6px">コピー</button>` : '';
@@ -6137,9 +6300,10 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const box = $('shareBody'), badge = $('spaceBadge');
     $('shareOpts').hidden = !Store.space;
     if (!Store.uid) { box.innerHTML = ''; badge.hidden = true; return; }
+    const nameRow = `<div class="name-row"><span>ユーザー名: <b>${Store.userName ? esc(Store.userName) : '未設定'}</b> <span class="hint">（共有している人に表示される名前）</span></span><button type="button" id="nameChange" class="btn sm">ユーザー名を変更</button></div>`;
     if (!Store.space) {
       badge.hidden = true;
-      box.innerHTML = `<p class="hint">いまは<b>自分だけの記録</b>です。共有スペースを作ると、グループ全体の記録（ライブ・セトリ・衣装・候補・確認待ち）を招待した人と一緒に読み書きできます。「行った」の印は人ごとに分かれ、チェキとメモは公開するかを1件ずつ選べます。</p>
+      box.innerHTML = nameRow + `<p class="hint">いまは<b>自分だけの記録</b>です。共有スペースを作ると、グループ全体の記録（ライブ・セトリ・衣装・候補・確認待ち）を招待した人と一緒に読み書きできます。「行った」の印は人ごとに分かれ、チェキとメモは公開するかを1件ずつ選べます。</p>
         <p class="hint">作ると、今のあなたのライブ${Store.personalRaw.filter(x => kindOf(x) === 'live' && !x.deleted).length}件を共有スペースに移します（元のデータは消さずに残すので、共有をやめると元に戻せます）。先にFirebaseで共有用のルールを公開しておいてください。</p>
         <div class="row" style="flex-wrap:wrap;align-items:flex-end"><div class="grow"><label class="lbl" for="spaceName">共有スペースの名前</label><input id="spaceName" class="field" value="セトリ記録帳"></div>
         <button type="button" id="spaceCreate" class="btn primary">共有スペースを作る</button></div>
@@ -6148,9 +6312,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     }
     const owner = Store.isOwner();
     badge.hidden = false; badge.textContent = `共有: ${Store.space.name || '共有スペース'}`;
-    const ownerRow = `<div class="member-row"><span><b>${esc(Store.space.ownerName || '管理者')}</b> <span class="hint">管理者${owner ? '（あなた）' : ''}</span></span></div>`;
-    const rows = Store.members.sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0)).map(m => `<div class="member-row"><span>${esc(m.name || '参加者')}${m.uid === Store.uid ? ' <span class="hint">（あなた）</span>' : ''}</span>${owner && m.uid !== Store.uid ? `<button type="button" class="btn sm danger" data-rmmember="${esc(m.uid)}" data-name="${esc(m.name || '')}">参加を取り消す</button>` : ''}</div>`).join('');
-    box.innerHTML = `<p class="hint">共有スペース「${esc(Store.space.name)}」に${owner ? '管理者として' : ''}参加しています。グループ全体の記録はみんなで共有し、「行った」の印と、公開しないチェキ・メモはあなただけのものです。記録のセトリなどを変えられるのは、作った人と管理者だけです。</p>
+    const ownerRow = `<div class="member-row"><span><b>${esc(Store.who(Store.space.owner))}</b> <span class="hint">管理者${owner ? '（あなた）' : ''}</span></span></div>`;
+    const rows = Store.members.sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0)).map(m => `<div class="member-row"><span>${esc(Store.who(m.uid))}${m.uid === Store.uid ? ' <span class="hint">（あなた）</span>' : ''}</span>${owner && m.uid !== Store.uid ? `<button type="button" class="btn sm danger" data-rmmember="${esc(m.uid)}" data-name="${esc(Store.person(m.uid).real ? Store.whoSan(m.uid) : 'この参加者（ユーザー名未設定）')}">参加を取り消す</button>` : ''}</div>`).join('');
+    box.innerHTML = nameRow + `<p class="hint">共有スペース「${esc(Store.space.name)}」に${owner ? '管理者として' : ''}参加しています。グループ全体の記録はみんなで共有し、「行った」の印と、公開しないチェキ・メモはあなただけのものです。記録のセトリなどを変えられるのは、作った人と管理者だけです。</p>
       ${Store.notShared().length ? `<div class="dupbox"><b>まだ共有に入っていないあなたのライブが${Store.notShared().length}件あります</b>（参加する前に記録したものなど）。今はあなただけに見えています。<div style="margin-top:6px"><button type="button" id="addOwnShared" class="btn sm primary">共有に追加する</button></div></div>` : ''}
       <h3>参加している人</h3>${ownerRow}${rows || '<p class="hint">まだ誰も参加していません</p>'}
       ${owner ? `<h3>招待する</h3><p class="hint">招待リンクを作って、参加してほしい人に送ってください。相手がログインしてリンクを開くと参加できます。リンクは何人でも使えるので、知らない人には渡さないでください。</p>
@@ -6161,7 +6325,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const t = e.target.closest('button');
     if (!t) return;
     try {
-      if (t.id === 'spaceCreate') {
+      if (t.id === 'nameChange') openNameModal(Store.nameState === 'unset');
+      else if (t.id === 'spaceCreate') {
         if (!await confirmBox('共有スペースを作って、今の記録を移しますか？\n（Firebaseで共有用のルールを公開してから押してください）')) return;
         t.disabled = true;
         toast('共有スペースを作っています…（1〜2分かかります。画面を閉じないでください）');
@@ -6183,7 +6348,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         if (!await confirmBox(Store.isOwner() ? '共有スペースから離れて、自分だけの記録（共有する前のデータ）に戻しますか？共有スペースと仲間の記録はそのまま残り、あとで戻れます。' : '共有スペースから抜けますか？もう一度参加するには、招待リンクが必要です。')) return;
         await Store.leave(); toast('自分だけの記録に戻しました');
       } else if (t.dataset.rmmember) {
-        if (!await confirmBox(`${t.dataset.name || 'この人'}さんの参加を取り消しますか？`)) return;
+        if (!await confirmBox(`${t.dataset.name || 'この参加者'}の参加を取り消しますか？`)) return;
         await Store.removeMember(t.dataset.rmmember); toast('参加を取り消しました');
       }
     } catch (err) { console.error(err); toast('できませんでした: ' + (err.code || err.message || err), 'error'); t.disabled = false; }
@@ -6193,6 +6358,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   async function checkJoinLink() {
     const q = new URLSearchParams(location.search).get('join');
     if (!q || joinAsked || !Store.uid || Store.profileSpace == null) return;
+    if (Store.nameState !== 'set' || nameSaving || !$('nameModal').hidden) return; // ユーザー名を決めるまで待つ
     joinAsked = true;
     const [sid, code] = q.split('.');
     const clean = () => history.replaceState(null, '', location.pathname);
@@ -6219,7 +6385,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       const d = liveData.find(x => x.id === l.liveId);
       return `<div class="log-row"><input type="checkbox" class="log-chk" value="${esc(l.id)}" ${keep.has(l.id) ? 'checked' : ''} aria-label="選ぶ">
         <div class="log-main"><div><b>${esc(fmtDate(l.date))}</b> ${esc(l.group || '')}　${esc(l.liveName || (d && d.liveName) || 'ライブ')}${l.songs ? `<span class="hint">（${l.songs}曲）</span>` : ''}</div>
-        <div class="log-who">${esc(l.name || '参加者')}さんが${esc(l.how || '記録')}・${ago(l.at || Date.now())}</div></div>
+        <div class="log-who">${esc(Store.whoSan(l.uid))}が${esc(l.how || '記録')}・${ago(l.at || Date.now())}</div></div>
         <div class="row" style="gap:4px">${d ? `<button type="button" class="btn sm" data-logview="${esc(l.id)}">見る</button>` : '<span class="hint">削除済み</span>'}<button type="button" class="btn sm" data-logok="${esc(l.id)}">確認済み</button></div></div>`;
     }).join('');
     $('logAll').checked = list.length > 0 && list.every(l => keep.has(l.id));
