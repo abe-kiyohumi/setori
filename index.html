@@ -4906,6 +4906,10 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.8', date: '2026/12/17', items: [
+      '自動承認：1つのツイートに別々のライブのセトリ（「『ライブ名』@会場」の見出しが2つ以上）があり、1つの確認待ちに混ざった疑いのあるものは承認しないように（理由 multi-live-tweet。1つのライブの複数ステージは今までどおり）',
+      '自動チェック：1つのツイートのセトリが別々のライブを指すときは、見出しの名前・会場でライブごとに分けて確認待ちに入れるように（1つ目の見出しも使う。対応するライブが見つからないセトリは、ほかのライブに入れない）',
+    ] },
     { v: '5.7.1', date: '2026/12/17', items: [
       '自動チェック用の窓口：同じ画面でアカウントを切り替えたとき、新しいアカウントの読み込みが終わるまで ready() が true にならないように',
       '自動チェック用の窓口：共有していないときも、自動承認した確認待ちを開き直したあとで「処理済み」（already-processed）とライブのIDを返すように',
@@ -5467,13 +5471,79 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   const uniqIds = ids => [...new Set([].concat(ids ?? []).map(String))];
   // 承認しない理由（この順で、いちばん上のものを reason にする）
   const REASON_ORDER = ['not-ready', 'not-found', 'already-processed', 'rejected', 'empty-setlist', 'too-few-songs', 'invalid-date', 'future-date', 'no-source', 'unregistered-account',
-    'target-deleted', 'target-mismatch', 'ambiguous-target', 'existing-setlist', 'stage-mismatch', 'no-permission', 'no-timetree-or-live-match', 'duplicate-pending', 'unknown-songs'];
+    'target-deleted', 'target-mismatch', 'ambiguous-target', 'multi-live-tweet', 'existing-setlist', 'stage-mismatch', 'no-permission', 'no-timetree-or-live-match', 'duplicate-pending', 'unknown-songs'];
   const countBy = (rows, f) => { const o = {}; rows.forEach(r => [].concat(f(r)).filter(Boolean).forEach(k => { o[k] = (o[k] || 0) + 1; })); return o; };
   // グループの既知の曲（候補の管理 ＋ 記録済みのセトリ）。ほかのグループの曲は混ぜない
   const knownSongsOf = g => [...(view.song.get(g) || [])].map(normSong);
   const pendSongs = p => pendParts(p).flatMap(x => splitSongs(x.setlist));
   const pendTTId = p => (p.timetree && p.timetree.id ? String(p.timetree.id) : '');
   const tweetAcc = t => { const u = normAcc((String(t.url || '').match(/(?:x|twitter)\.com\/([^/]+)\/status/i) || [])[1]); return normAcc(t.account) || (u !== 'i' ? u : ''); };
+
+  // ----- 1つのツイートに別々のライブのセトリがあるか（「『ライブ名』@会場」の見出しで見分ける） -----
+  const HEAD_RE = /[『「【]([^『「【』」】\n]+)[』」】][\s　]*[@＠][\s　]*([^\n#＃]+)/;
+  const liveKey = x => nkey(x).replace(/[^\p{L}\p{N}]/gu, '');
+  // 名前・会場が同じか（短いものは完全一致だけ。会場は先頭8文字で比べる）
+  const sameName = (a, b) => { const x = liveKey(a), y = liveKey(b); return !!x && !!y && (x === y || (Math.min(x.length, y.length) >= 3 && (x.includes(y) || y.includes(x)))); };
+  const sameVenue = (a, b) => { const x = liveKey(a), y = liveKey(b); return !!x && !!y && (x === y || (Math.min(x.length, y.length) >= 3 && (x.includes(y.slice(0, 8)) || y.includes(x.slice(0, 8))))); };
+  const labelHas = (lab, x) => { const k = liveKey(x); return k.length >= 2 && liveKey(lab).includes(k.slice(0, 8)); };
+  // ツイート本文の「『ライブ名』@会場」の見出し（行の番号つき）
+  function liveHeadings(text) {
+    const out = [];
+    String(text || '').replace(/https?:\/\/\S+/g, '').split('\n').forEach((l, i) => {
+      const m = l.match(HEAD_RE);
+      if (!m) return;
+      const name = m[1].trim(), venue = m[2].replace(/(にて|で)?[!！]*[\s　]*$/, '').trim();
+      if (liveKey(name) || liveKey(venue)) out.push({ line: i, name, venue });
+    });
+    return out;
+  }
+  // 見出しが2つ以上あり、ライブ名か会場が違う
+  const headDiffer = hs => new Set(hs.map(h => liveKey(h.name) + '|' + liveKey(h.venue))).size >= 2;
+  // 見出しごとの曲（1つ目の見出しより前の曲は1つ目に入れる）
+  function headingSegments(text, hs, group) {
+    const known = [...(view.song.get(group) || [])], lines = String(text || '').replace(/https?:\/\/\S+/g, '').split('\n');
+    return hs.map((h, k) => {
+      const keys = new Set(), to = k + 1 < hs.length ? hs[k + 1].line : lines.length;
+      let count = 0;
+      for (let i = k === 0 ? 0 : h.line; i < to; i++) {
+        const l = lines[i].replace(/[\u200b\ufeff]/g, '').trim();
+        for (const re of SONG_PATTERNS) {
+          const m = l.match(re);
+          if (!m) continue;
+          const x = stripBrackets(m[1].replace(/[#＃]\S+/g, '').trim());
+          if (x && !NOT_SONG.test(x)) { count++; keys.add(norm(normSong(x))); keys.add(norm(normSong(canonical(x, known) || x))); }
+          break;
+        }
+      }
+      return { ...h, keys, count };
+    });
+  }
+  // 別々のライブのセトリが1つの確認待ちに混ざった疑いがあるか（迷うものは「ある」にする）
+  function multiLiveTweet(p, parts, t, ix) {
+    const live = t.live, tt = p.timetree || {};
+    const myNames = [live && live.liveName, tt.title].filter(Boolean), myVenues = [live && live.venue, tt.venue].filter(Boolean);
+    if (parts.length >= 2) {
+      // ステージ名が「ライブ名 @会場」の形
+      if (parts.some(x => /[^\s　@＠][\s　]*[@＠][\s　]*[^\s　@＠]/.test(x.label))) return true;
+      // ステージ名に、同じ日の別のライブの名前・会場が入っている
+      const others = (ix.byDay.get(`${p.date}|${p.group}`) || []).filter(d => d !== live);
+      const hit = (lab, d) => (d.liveName && !myNames.some(n => sameName(n, d.liveName)) && labelHas(lab, d.liveName)) || (d.venue && !myVenues.some(v => sameVenue(v, d.venue)) && labelHas(lab, d.venue));
+      if (parts.some(x => x.label && others.some(d => hit(x.label, d)))) return true;
+    }
+    for (const tw of p.tweets || []) {
+      const hs = liveHeadings(tw && tw.text);
+      if (!headDiffer(hs)) continue;
+      const segs = headingSegments(tw.text, hs, p.group);
+      if (!segs.some(x => x.count)) continue; // セトリのない告知（引用元など）
+      if (parts.length >= 2) return true;
+      // 見出し1つ分の曲だけで、その見出しが書き込み先のライブと合うものは、ライブごとに分けたものなので混ざっていない
+      const songs = splitSongs(parts[0].setlist).map(norm);
+      const seg = segs.filter(x => x.count === songs.length && songs.every(k => x.keys.has(k)));
+      if (seg.length !== 1) return true;
+      if (!myNames.some(n => sameName(n, seg[0].name)) && !myVenues.some(v => sameVenue(v, seg[0].venue))) return true;
+    }
+    return false;
+  }
 
   // 判定に使う索引（ライブ・確認待ちの今の状態から作る）
   function auditIndex() {
@@ -5524,6 +5594,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const typeReason = { deleted: 'target-deleted', mismatch: 'target-mismatch', ambiguous: 'ambiguous-target' }[t.type];
     if (typeReason) R.add(typeReason);
     if (t.type === 'new' && !ttId) R.add('no-timetree-or-live-match');
+    if (multiLiveTweet(p, parts, t, ix)) R.add('multi-live-tweet');
     const liveSongs = live ? partsOf(live).flatMap(x => splitSongs(x.setlist)) : [];
     if (t.type === 'existing') {
       if (liveSongs.length) R.add('existing-setlist');
@@ -5850,6 +5921,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       };
       const score = (c, text) => { const t = N(text); let n = 0; const nm = core(c.name), vn = N(c.venue);
         if (nm.length >= 3 && t.includes(nm)) n += 3; if (vn.length >= 3 && t.includes(vn.slice(0, 8))) n += 2; return n; };
+      // セトリ1つごとの見出し（名前・会場）との点。短い名前（2文字など）も完全に同じなら一致にする
+      const near = (a, b) => !!a && !!b && (a === b || (Math.min(a.length, b.length) >= 3 && (a.includes(b.slice(0, 8)) || b.includes(a.slice(0, 8)))));
+      const secScore = (c, f) => { const s = score(c, f.text); return (s >= 3 || near(core(c.name), core(f.name)) ? 3 : 0) + (s % 3 === 2 || near(N(c.venue), N(f.venue)) ? 2 : 0); };
       const items = [], report = [];
       for (const tw of tweets) {
         const head = String(tw.text || '').split('\n').slice(0, 2).join(' / ').slice(0, 60);
@@ -5884,6 +5958,40 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
           });
           report.push({ ...rep, status: `TimeTreeの予定なしで候補に${secs0.length > 1 ? `・${secs0.length}ステージ` : ''}`, songs: r.songs.length });
           continue;
+        }
+        // 1つのツイートに別々のライブのセトリがあるとき（見出しの名前・会場が別々のライブを指す）は、ライブ1つ分だけ選ぶより先に、セトリをライブごとに割り当てる
+        //  1つ目の見出し（会場の行）の名前・会場も使う。対応するライブが見つからないセトリは、ほかのライブには入れない
+        const msecs = r.sections || [];
+        if (msecs.length >= 2) {
+          const info = msecs.map((sec, i) => {
+            const lab = sec.label || '', at = lab.match(/^(.*?)[\s　]*[@＠][\s　]*(.+)$/);
+            return { text: [lab, i === 0 ? r.liveName : '', i === 0 ? r.venue : ''].join(' '), name: at ? at[1].trim() : i === 0 ? r.liveName || '' : '', venue: at ? at[2].trim() : i === 0 ? r.venue || '' : '' };
+          });
+          const best = info.map(f => { const sc = cs.map(c => [c, secScore(c, f)]).sort((a, b) => b[1] - a[1]); return sc[0][1] > 0 && (sc.length === 1 || sc[0][1] > sc[1][1]) ? sc[0][0] : null; });
+          if (headDiffer(liveHeadings(tw.text)) || new Set(best.filter(Boolean)).size >= 2) {
+            const byLive = [];
+            best.forEach((c, i) => {
+              if (!c) { report.push({ ...rep, status: `対応するライブが見つからない（セトリ${i + 1}つ目${info[i].name || info[i].venue ? `「${[info[i].name, info[i].venue].filter(Boolean).join(' @ ')}」` : ''}・${msecs[i].songs.length}曲）` }); return; }
+              const g = byLive.find(x => x[0] === c);
+              if (g) g[1].push(i); else byLive.push([c, [i]]);
+            });
+            byLive.forEach(([c, idx]) => {
+              if (c.hasSetlist) { report.push({ ...rep, status: `セトリ記録済み（${c.name}）` }); return; }
+              const ss = idx.map(i => msecs[i]), f = info[idx[0]];
+              items.push({
+                date: liveDate, group: tw.group, liveId: c.liveId || '', ttMatch: c.tt ? 'tt' : 'live',
+                timetree: c.tt ? { id: c.tt.id, alias: c.tt.alias, title: c.tt.title, venue: c.tt.venue, time: c.tt.time, note: c.tt.note, url: c.tt.url } : null,
+                liveName: f.name || '', liveType: '', venue: f.venue || '', costume: ss[0].costume || (idx[0] === 0 ? r.costume || '' : ''),
+                setlist: ss.length > 1 ? [] : ss[0].songs, parts: ss.length > 1 ? ss.map(x => ({ label: x.label, costume: x.costume, setlist: x.songs })) : undefined,
+                members: r.members || [],
+                tweets: [{ url: tw.url, text: tw.text, account: tw.account, date: tw.date }],
+                reason: `1つのツイートに別々のライブのセトリがあったため、見出しの名前・会場で「${c.name}」（${liveDate}）に割り当て`,
+                splitKey: tw.url + '#' + idx[0],
+              });
+              report.push({ ...rep, status: `一致（${c.name}・セトリ${idx.map(i => i + 1).join('・')}つ目）`, songs: ss.reduce((a, x) => a + x.songs.length, 0) });
+            });
+            continue;
+          }
         }
         let pick = null;
         if (cs.length === 1 || cs.every(c => N(c.name) === N(cs[0].name))) pick = cs.find(c => c.liveId) || cs[0];
