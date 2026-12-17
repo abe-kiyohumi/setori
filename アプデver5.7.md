@@ -1,6 +1,6 @@
-# セトリ記録帳 アップデート資料（ver 5.6 時点）
+# セトリ記録帳 アップデート資料（ver 5.7 時点）
 
-最終更新：2026/12/17（ver 5.6・自動承認と未来予定の窓口）
+最終更新：2026/12/17（ver 5.7・自動操作パネル）
 この資料を読めば、サイトの全体像・仕組み・これまでの変更・運用の手順がわかるようにまとめています。新しいバージョンが出たら、このファイルの名前（アプデver〇.md）と中身を書き換えて更新します。
 
 ---
@@ -96,6 +96,29 @@ X（旧Twitter）のセトリ投稿やTimeTreeの公式スケジュールから�
 - まず `approvePendingMany(ids, { dryRun: true })` で内訳を確かめてから実行する。
 - ライブの記録・確認待ちの削除・ログは1つのトランザクションで保存するので、確認待ちだけが消えることはない。オフラインでは使えない。
 
+### 自動操作パネル（`?auto=1`・ver 5.7〜）
+
+開発者コンソールが使えないブラウザ（Muse など）から、画面の操作だけで上の窓口を呼ぶための入口。サイトのURLの最後に `?auto=1` を付けて開いたときだけ、画面のいちばん上に出る（例 https://idol-live-64a.pages.dev/?auto=1 ）。いつものURLでは出ない。
+
+- 開いただけでは何も実行しない。「実行する」を押したときだけ動く。
+- 上に `version`（窓口の版）・`ready`・確認待ちの件数（却下済みを除く）。`ready` が true になるまで「実行する」は押せない。
+- コマンドは JSON で書く：`{"method":"auditPending","args":[]}`。`args` は関数に渡す引数の配列。`method` と `args` 以外の項目はエラー。
+- 呼べる関数はこれだけ（ほかはエラー）
+  - 読み取り：ready / config / groupOfAccount / searchUrls / lives / timetree / parse / tweet / matchTweets / pending / auditPending / knownSongs / autoLogs / today
+  - 書き込み：addPending / removePending / approvePending / approvePendingMany / upsertFutureLive
+- 書き込みは「書き込みを実行する」にチェックを入れないと実行しない。チェックは1回実行するごと（失敗しても）と、コマンドを書き換えたときに外れる。入力 → チェック → 実行 の順に操作する。
+  - approvePending / approvePendingMany / upsertFutureLive は、2つ目の引数が `{"dryRun": true}`（真偽値の true）のときだけチェックなしで実行できる。`"true"` や `1` ではチェックが必要。
+  - addPending / removePending は dryRun がないので、いつもチェックが必要。
+- 実行中は「実行中」と出てボタンが押せない（二度押ししても1回だけ）。終わると「完了」か「エラー」と、時刻・かかった秒数。
+- 結果は3つの欄（どれも読み取り専用・文字のまま表示）
+  - 集計：総件数・承認可（approvePendingMany の実行では「承認した」）・承認不可・理由別件数（いちばん上の理由／すべての理由）・runId など
+  - 承認できる確認待ちの id：JSON の配列。「コピー」で写せる。そのまま approvePendingMany の1つ目の引数に使える
+  - 結果：関数の返り値の JSON 全部（799件の判定は100万字ほどになる）
+- 例
+  - 判定：`{"method":"auditPending","args":[]}`
+  - 下見：`{"method":"approvePendingMany","args":[["id1","id2"],{"dryRun":true}]}`
+  - 実行（チェックが必要）：`{"method":"approvePendingMany","args":[["id1","id2"],{"runId":"2026-12-18"}]}`
+
 ## 6. TimeTree の取り込み
 
 - TimeTree はほかのサイトから直接読めないため、Cloudflare Workers の中継サーバー（https://setori-timetree.abe-kiyofumi-21.workers.dev）を通す。中身は timetree-worker.js。
@@ -131,6 +154,9 @@ X（旧Twitter）のセトリ投稿やTimeTreeの公式スケジュールから�
 - サイトを開いてから全データを読み込み終わるまで20秒ほどかかる。
 
 ## 9. 更新履歴（サイトのタイトル横の ver と同じ内容）
+
+### ver 5.7（2026/12/17）
+- URLの最後に ?auto=1 を付けて開いたときだけ「自動操作パネル」を表示（自動チェック用の窓口を画面の操作だけで呼べる。書き込みは確認のチェックが必要。いつもの画面には出ない）
 
 ### ver 5.6（2026/12/17）
 - 自動チェック用の窓口に、確認待ちの一括判定・自動承認を追加（登録アカウントの投稿で、書き込み先が1つに決まり、全曲が登録済みのものだけ。セトリ記録済みのライブは上書きしない）
