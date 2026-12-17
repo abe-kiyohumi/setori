@@ -4891,6 +4891,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.7', date: '2026/12/17', items: [
+      'URLの最後に ?auto=1 を付けて開いたときだけ「自動操作パネル」を表示（自動チェック用の窓口を画面の操作だけで呼べる。書き込みは確認のチェックが必要。いつもの画面には出ない）',
+    ] },
     { v: '5.6', date: '2026/12/17', items: [
       '自動チェック用の窓口に、確認待ちの一括判定・自動承認を追加（登録アカウントの投稿で、書き込み先が1つに決まり、全曲が登録済みのものだけ。セトリ記録済みのライブは上書きしない）',
       '自動チェック用の窓口に、これからの予定をライブ一覧へ入れて更新する機能を追加（手で直した項目は上書きしない）',
@@ -6232,6 +6235,162 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   Store.init();
   window.__parseSetlistText = parseSetlistText; // 動作確認用
 })();
+</script>
+<script>
+  // 自動操作パネル（?auto=1 のときだけ表示）：開発者コンソールが使えない自動操作のブラウザから、画面操作だけで window.__setoriAuto を呼ぶための入口
+  // ・開いただけ・URLに付けただけでは何も実行しない（「実行する」を押したときだけ）
+  // ・呼べるのは下の一覧の関数だけ。書き込みは「書き込みを実行する」のチェックが必要（dryRun: true のときだけ不要）
+  // ・結果は文字として表示する（HTMLとして埋め込まない）
+  (() => {
+    if (new URLSearchParams(location.search).get('auto') !== '1') return;
+    const READ = ['ready', 'config', 'groupOfAccount', 'searchUrls', 'lives', 'timetree', 'parse', 'tweet', 'matchTweets', 'pending', 'auditPending', 'knownSongs', 'autoLogs', 'today'];
+    const WRITE = ['addPending', 'removePending', 'approvePending', 'approvePendingMany', 'upsertFutureLive'];
+    const DRY_OK = ['approvePending', 'approvePendingMany', 'upsertFutureLive']; // 第2引数が { dryRun: true }（真偽値の true）のときだけチェック不要
+    const has = (list, m) => list.indexOf(m) >= 0;
+    const api = () => window.__setoriAuto;
+
+    const css = document.createElement('style');
+    css.textContent = `
+      #autoPanel { margin-bottom: 16px; border: 2px solid var(--warn); }
+      #autoPanel h2 { margin: 0; font-size: 1.05rem; }
+      #autoPanel textarea { width: 100%; box-sizing: border-box; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); }
+      #autoPanel textarea[readonly] { background: var(--surface-2); }
+      #autoPanel .ap-status { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: .9rem; }
+      #autoPanel .ap-state { font-weight: 700; padding: 6px 10px; border-radius: 8px; background: var(--surface-2); }
+      #autoPanel .ap-state[data-state="running"] { background: var(--warn-soft); color: var(--warn); }
+      #autoPanel .ap-state[data-state="done"] { background: var(--ok-soft); color: var(--ok); }
+      #autoPanel .ap-state[data-state="error"] { background: var(--danger-soft); color: var(--danger); }
+      #autoPanel label.ap-write { display: flex; align-items: center; gap: 8px; font-weight: 700; color: var(--danger); }
+      #autoPanel label.ap-write input { width: 18px; height: 18px; }
+      #autoPanel .ap-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+      #autoPanel .ap-k { color: var(--muted); }
+    `;
+    document.head.appendChild(css);
+
+    const box = document.createElement('section');
+    box.id = 'autoPanel'; box.className = 'panel';
+    box.setAttribute('aria-label', '自動操作パネル');
+    box.innerHTML = `
+      <h2>自動操作パネル（__setoriAuto）</h2>
+      <div class="ap-status" id="apStatus">
+        <span><span class="ap-k">version：</span><b id="apVersion">-</b></span>
+        <span><span class="ap-k">ready：</span><b id="apReady">false</b></span>
+        <span><span class="ap-k">確認待ち（却下済みを除く）：</span><b id="apPending">-</b></span>
+      </div>
+      <label for="apCmd" class="ap-k">コマンド（JSON。例：{"method":"auditPending","args":[]}）</label>
+      <textarea id="apCmd" rows="4" spellcheck="false" autocomplete="off">{"method":"auditPending","args":[]}</textarea>
+      <label class="ap-write"><input type="checkbox" id="apWrite">書き込みを実行する</label>
+      <p class="hint" style="margin:0">書き込み（${WRITE.join(' / ')}）はチェックが必要です。approvePending / approvePendingMany / upsertFutureLive は、2つ目の引数が {"dryRun": true} のときだけチェックなしで実行できます。チェックは実行後とコマンドを書き換えたときに外れます。</p>
+      <div class="ap-row">
+        <button type="button" class="btn primary" id="apRun">実行する</button>
+        <span class="ap-state" id="apState" data-state="idle" role="status" aria-live="polite">待機中</span>
+      </div>
+      <label for="apSummary" class="ap-k">集計（総件数・承認可・理由別件数）</label>
+      <textarea id="apSummary" rows="14" readonly spellcheck="false"></textarea>
+      <div class="ap-row"><label for="apIds" class="ap-k">承認できる確認待ちの id（JSONの配列）</label><button type="button" class="btn sm" id="apIdsCopy">コピー</button></div>
+      <textarea id="apIds" rows="3" readonly spellcheck="false"></textarea>
+      <label for="apResult" class="ap-k">結果（JSON）</label>
+      <textarea id="apResult" rows="16" readonly spellcheck="false"></textarea>
+    `;
+    const main = document.querySelector('main') || document.body;
+    main.insertBefore(box, main.firstChild);
+    const $ = id => document.getElementById(id);
+
+    // ----- 状態表示（version / ready / 確認待ち件数） -----
+    let busy = false;
+    const isReady = () => { try { const A = api(); return !!(A && A.ready()); } catch (e) { return false; } };
+    function refresh() {
+      const A = api(), ok = isReady();
+      $('apVersion').textContent = A ? String(A.version) : '-（読み込み中）';
+      $('apReady').textContent = String(ok);
+      if (ok) { try { $('apPending').textContent = String(A.pending().filter(p => p.status !== 'rejected').length); } catch (e) { $('apPending').textContent = '-'; } }
+      else $('apPending').textContent = '-（読み込み中）';
+      $('apRun').disabled = busy || !ok;
+    }
+    refresh();
+    setInterval(() => { if (!busy) refresh(); }, 5000);
+
+    const setState = (state, text) => { const el = $('apState'); el.dataset.state = state; el.textContent = text; };
+    const show = (id, v) => { $(id).value = v; }; // value に入れるので HTML としては扱われない
+    const json = v => { try { return JSON.stringify(v === undefined ? null : v, null, 2); } catch (e) { return String(v); } };
+
+    // ----- コマンドの確認 -----
+    function readCommand() {
+      let cmd;
+      try { cmd = JSON.parse($('apCmd').value); } catch (e) { throw new Error('JSONの形が正しくありません: ' + e.message); }
+      if (!cmd || typeof cmd !== 'object' || Array.isArray(cmd)) throw new Error('{"method": "...", "args": [...]} の形で書いてください');
+      const extra = Object.keys(cmd).filter(k => k !== 'method' && k !== 'args');
+      if (extra.length) throw new Error('使えない項目があります: ' + extra.join(', '));
+      const method = cmd.method, args = cmd.args === undefined ? [] : cmd.args;
+      if (typeof method !== 'string' || !method) throw new Error('method がありません');
+      if (!has(READ, method) && !has(WRITE, method)) throw new Error(`呼べない関数です: ${method}（呼べるもの：${READ.concat(WRITE).join(', ')}）`);
+      if (!Array.isArray(args)) throw new Error('args は配列で書いてください');
+      const opt = args[1];
+      const dry = has(DRY_OK, method) && !!opt && typeof opt === 'object' && !Array.isArray(opt) && opt.dryRun === true;
+      return { method, args, write: has(WRITE, method) && !dry, dry };
+    }
+
+    // ----- 集計（長い結果とは別に短く） -----
+    function summarize(method, r) {
+      if (!r || typeof r !== 'object' || !Array.isArray(r.results)) {
+        if (r && typeof r === 'object' && 'ok' in r) return { lines: [`ok: ${r.ok}`, r.reason ? `reason: ${r.reason}` : '', r.pendingId ? `pendingId: ${r.pendingId}` : '', r.liveId ? `liveId: ${r.liveId}` : '', r.status ? `status: ${r.status}` : ''].filter(Boolean), ids: r.ok && r.pendingId ? [r.pendingId] : null };
+        return { lines: [Array.isArray(r) ? `件数: ${r.length}` : ''].filter(Boolean), ids: null };
+      }
+      const okCount = r.approvable != null ? r.approvable : r.approved;
+      const ngCount = r.notApprovable != null ? r.notApprovable : r.notApproved;
+      const fmt = o => { const e = Object.entries(o || {}).sort((a, b) => b[1] - a[1]); return e.length ? e.map(([k, n]) => `  ${k}: ${n}`).join('\n') : '  （なし）'; };
+      const lines = [
+        `method: ${method}${r.dryRun ? '（dryRun）' : ''}`,
+        `ok: ${r.ok}${r.reason ? `（${r.reason}）` : ''}`,
+        `総件数: ${r.total}`,
+        `${r.approvable != null ? '承認可' : r.dryRun ? '承認可' : '承認した'}: ${okCount}`,
+        `${r.approvable != null || r.dryRun ? '承認不可' : '承認しなかった'}: ${ngCount}`,
+        `理由別（いちばん上の理由）:\n${fmt(r.byPrimaryReason)}`,
+        `理由別（すべての理由）:\n${fmt(r.byReason)}`,
+      ];
+      if (r.byTarget) lines.push(`書き込み先の種類:\n${fmt(r.byTarget)}`);
+      if (r.runId) lines.push(`runId: ${r.runId}`);
+      if (r.partial) lines.push(`partial: true（${(r.partialFailures || []).join(', ')}）`);
+      if (r.stopped) lines.push(`stopped: ${r.stopped}`);
+      return { lines, ids: r.results.filter(x => x && x.ok).map(x => x.pendingId) };
+    }
+
+    // ----- 実行 -----
+    $('apCmd').addEventListener('input', () => { $('apWrite').checked = false; }); // 確かめたコマンドと違うものを書き込まないように
+    $('apIdsCopy').addEventListener('click', async () => {
+      const t = $('apIds'); t.focus(); t.select();
+      try { await navigator.clipboard.writeText(t.value); } catch (e) { try { document.execCommand('copy'); } catch (e2) { /* 選択した状態のまま */ } }
+    });
+    $('apRun').addEventListener('click', async () => {
+      if (busy) return; // 二重クリックで同時に実行しない
+      busy = true; $('apRun').disabled = true;
+      const writeOk = $('apWrite').checked;
+      $('apWrite').checked = false; // 1回ごとにチェックを外す
+      const t0 = Date.now(), stamp = () => `${new Date().toLocaleTimeString('ja-JP')}・${((Date.now() - t0) / 1000).toFixed(1)}秒`;
+      let cmd = null;
+      try {
+        cmd = readCommand();
+        if (!isReady()) throw new Error('ready() が false です。ログインして、読み込みが終わってから実行してください');
+        if (cmd.write && !writeOk) throw new Error(`${cmd.method} は書き込みです。「書き込みを実行する」にチェックを入れてから実行してください（実行していません）`);
+        show('apSummary', ''); show('apIds', ''); show('apResult', '');
+        setState('running', `実行中：${cmd.method}${cmd.dry ? '（dryRun）' : cmd.write ? '（書き込み）' : ''}…`);
+        const A = api();
+        const r = await A[cmd.method](...cmd.args); // __setoriAuto のメソッドとして呼ぶ（中で this を使うものがあるため）
+        const s = summarize(cmd.method, r);
+        show('apResult', json(r));
+        show('apSummary', s.lines.join('\n'));
+        show('apIds', s.ids ? JSON.stringify(s.ids) : '');
+        setState('done', `完了：${cmd.method}${cmd.dry ? '（dryRun）' : ''}（${stamp()}）`);
+      } catch (e) {
+        const msg = String((e && e.message) || e);
+        show('apResult', json({ ok: false, error: msg, method: cmd ? cmd.method : null }));
+        show('apSummary', 'エラー: ' + msg); show('apIds', '');
+        setState('error', `エラー：${msg}`);
+      } finally {
+        busy = false; refresh();
+      }
+    });
+  })();
 </script>
 <script>
   // 右下の「いちばん上に戻る」ボタン：少し下にスクロールしたら表示
