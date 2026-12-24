@@ -2066,10 +2066,30 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
 
   // ================= タブ =================
   document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
+  // 絞り込みは「ライブ一覧・ランキング」と「振り返り」で別々に覚える（片方を変えても他方に影響しない）
+  let filterCtx = 'list';
+  const filterStates = { list: null, look: null };
+  const captureFilters = () => ({ fYear, fGroup, fLineup, fAtt, fKind, fType, fFill, fFrom, fTo, fSong, fVenue, fCostume, fMember });
+  function applyFilters(s) {
+    ({ fYear, fGroup, fLineup, fAtt, fKind, fType, fFill, fFrom, fTo, fSong, fVenue, fCostume, fMember } = s
+      || { fYear: 'all', fGroup: 'all', fLineup: 'all', fAtt: 'all', fKind: 'all', fType: 'all', fFill: 'all', fFrom: '', fTo: '', fSong: '', fVenue: '', fCostume: '', fMember: '' });
+    $('fromFilter').value = fFrom; $('toFilter').value = fTo;
+    $('songFilter').value = fSong; $('venueFilter').value = fVenue;
+    $('costumeFilter').value = fCostume; $('memberFilter').value = fMember;
+  }
+  function switchFilterCtx(name) {
+    const ctx = name === 'look' ? 'look' : 'list';
+    if (ctx === filterCtx) return;
+    filterStates[filterCtx] = captureFilters();
+    filterCtx = ctx;
+    applyFilters(filterStates[ctx]);
+    renderAll();
+  }
   function showTab(name) {
     document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === name)));
     document.querySelectorAll('section.tab').forEach(s => { s.hidden = s.id !== 'tab-' + name; });
     $('filterPanel').hidden = !(name === 'list' || name === 'ranking');
+    switchFilterCtx(name);
     document.body.classList.toggle('in-list', name === 'list');
     try { localStorage.setItem('setori-tab', name); } catch (e) { }
     window.scrollTo({ top: 0 });
@@ -5222,6 +5242,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.10.2', date: '2026/12/24', items: [
+      '絞り込み：「振り返り」と「ライブ一覧・ランキング」の絞り込みを別々に覚えるようにした。振り返りでグループを絞り込んでもライブ一覧に影響せず、一覧が空になることがなくなった（逆も同じ）',
+    ] },
     { v: '5.10.1', date: '2026/12/24', items: [
       '記録する：「既存の曲を追加」で、同じライブ（同じステージ・部）のセットリストに同じ曲を2回以上入れられるようにした（2回目からは「『曲名』を2回目として追加しました」と表示）',
       '集計は今までどおり：楽曲ランキングと曲数は出てきた回数で数え（同じ曲2回は2回）、候補管理の「使っているライブ数」はライブごとに1回',
