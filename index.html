@@ -134,6 +134,8 @@ input.count { width: 76px; }
 .stats { display: flex; gap: 24px; flex-wrap: wrap; }
 .stat b { font-family: var(--f-display); font-size: 1.6rem; font-variant-numeric: tabular-nums; color: var(--accent); margin-right: 4px; }
 .lives { display: flex; flex-direction: column; gap: 10px; }
+.more-bar { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 0; }
+.more-bar[hidden] { display: none; }
 .live { border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); padding: 14px; display: grid; grid-template-columns: 1fr auto; gap: 10px; }
 .live .meta { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .live .date { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 0.85rem; }
@@ -3075,11 +3077,36 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     bulkSel.clear(); renderList();
     toast(`${plan.length}件のライブの体制を変更しました`);
   }
+  // ----- 長い一覧の表示上限（はじめは50件。「もっと見る」で50件ずつ足す） -----
+  // key（絞り込みなどの条件）が変わったら50件に戻す。データが変わっただけなら、広げた件数のまま描き直す
+  const PAGE_SIZE = 50, pagers = {};
+  function drawPaged(boxId, key, items, card, emptyHTML) {
+    const pg = pagers[boxId] || (pagers[boxId] = { n: PAGE_SIZE, key });
+    if (pg.key !== key) { pg.key = key; pg.n = PAGE_SIZE; }
+    pg.items = items; pg.card = card;
+    $(boxId).innerHTML = items.length ? items.slice(0, pg.n).map(card).join('') : emptyHTML;
+    drawMoreBar(boxId);
+  }
+  function drawMoreBar(boxId) {
+    const { items, n } = pagers[boxId], rest = items.length - n;
+    let bar = document.querySelector(`[data-more-for="${boxId}"]`);
+    if (!bar) { bar = document.createElement('div'); bar.className = 'more-bar'; bar.dataset.moreFor = boxId; $(boxId).after(bar); }
+    bar.hidden = rest <= 0;
+    bar.innerHTML = rest > 0 ? `<span class="hint">${items.length}件中 ${n}件まで表示しています</span><button type="button" class="btn" data-more="${boxId}">もっと見る（あと${rest}件）</button>` : '';
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-more]'); if (!b) return;
+    const id = b.dataset.more, pg = pagers[id], from = pg.n;
+    pg.n += PAGE_SIZE;
+    // 見ていた所（開いたセトリなど）を変えないよう、続きだけを足す
+    $(id).insertAdjacentHTML('beforeend', pg.items.slice(from, pg.n).map(pg.card).join(''));
+    drawMoreBar(id);
+  });
   function renderList() {
     const list = listShown().sort((a, b) => (sortOrder === 'desc' ? -1 : 1) * ((a.date || '').localeCompare(b.date || '') || (a.createdAt || 0) - (b.createdAt || 0)));
-    $('liveDataList').innerHTML = list.length ? list.map(d => withPick(liveCard(d, false), d)).join('')
-      : `<div class="panel"><p class="empty">${liveData.length ? (scope === 'mine' ? '条件に合うライブがありません。行っていないライブは上の「グループ全体」で表示されます。' : '条件に合うライブがありません。') : 'まだライブが記録されていません。「記録する」タブでセトリツイートを貼り付けるか、フォームから1件目を登録してください。'}</p></div>`;
-    $('deletedLiveDataList').innerHTML = deletedLiveData.length ? deletedLiveData.map(d => liveCard(d, true)).join('') : '<p class="empty">削除したライブはありません。</p>';
+    drawPaged('liveDataList', JSON.stringify([scope, sortOrder, hideFuture, [...selGroups].sort(), captureFilters()]), list, d => withPick(liveCard(d, false), d),
+      `<div class="panel"><p class="empty">${liveData.length ? (scope === 'mine' ? '条件に合うライブがありません。行っていないライブは上の「グループ全体」で表示されます。' : '条件に合うライブがありません。') : 'まだライブが記録されていません。「記録する」タブでセトリツイートを貼り付けるか、フォームから1件目を登録してください。'}</p></div>`);
+    drawPaged('deletedLiveDataList', '', deletedLiveData, d => liveCard(d, true), '<p class="empty">削除したライブはありません。</p>');
     const lives = list.filter(isLive);
     $('liveCount').textContent = lives.length;
     $('attStat').hidden = scope !== 'all'; $('attCount').textContent = lives.filter(attended).length;
@@ -6088,11 +6115,15 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         <div class="row">${btns}</div>
       </article>`;
     };
-    $('pendingList').innerHTML = open.length ? open.map(p => card(p, false)).join('') : filtering ? '<div class="panel"><p class="empty">条件に合う確認待ちはありません。</p></div>' : '<div class="panel"><p class="empty">確認待ちのセトリはありません。毎週の自動チェックで見つかると、ここに出ます。</p></div>';
+    drawPaged('pendingList', JSON.stringify([fg, fm, ft, ftt, fmul, fq]), open, p => card(p, false), filtering ? '<div class="panel"><p class="empty">条件に合う確認待ちはありません。</p></div>' : '<div class="panel"><p class="empty">確認待ちのセトリはありません。毎週の自動チェックで見つかると、ここに出ます。</p></div>');
     $('rejectedBox').hidden = !rej.length;
     $('rejectedTitle').textContent = `却下したもの（${rej.length}件）`;
-    $('rejectedList').innerHTML = rej.map(p => card(p, true)).join('');
+    // 却下したものは、開いているときだけ描く
+    drawRejected = () => drawPaged('rejectedList', '', $('rejectedBox').open ? rej : [], p => card(p, true), '');
+    drawRejected();
   }
+  let drawRejected = () => {};
+  $('rejectedBox').addEventListener('toggle', () => drawRejected());
 
 
   // ================= 確認待ちの精度アップ：ライブ名・種類の選び方と、確定した内容からの学習 =================
