@@ -2729,8 +2729,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     song = String(song || '').trim();
     if (!song) { toast('曲名を入力してください', 'error'); return; }
     const list = splitSongs(F.setlist.value);
-    if (list.some(s => norm(s) === norm(song))) toast('その曲はすでにセットリストにあります', 'error');
-    else { F.setlist.value = list.concat(song).join('\n'); toast(`「${song}」を追加しました`); }
+    const count = list.filter(s => norm(s) === norm(song)).length;
+    F.setlist.value = list.concat(song).join('\n');
+    toast(count ? `「${song}」を${count + 1}回目として追加しました` : `「${song}」を追加しました`);
     $('addSongInput').value = '';
   }
   $('addSongButton').addEventListener('click', () => addSong($('addSongInput').value));
@@ -5433,6 +5434,10 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.10.1', date: '2026/12/24', items: [
+      '記録する：「既存の曲を追加」で、同じライブ（同じステージ・部）のセットリストに同じ曲を2回以上入れられるようにした（2回目からは「『曲名』を2回目として追加しました」と表示）',
+      '集計は今までどおり：楽曲ランキングと曲数は出てきた回数で数え（同じ曲2回は2回）、候補管理の「使っているライブ数」はライブごとに1回',
+    ] },
     { v: '5.10', date: '2026/12/17', items: [
       'ライブ一覧：カレンダーで日付を押したときのライブにも「TimeTreeの情報」（開演時刻・説明文・「TimeTreeで開く」）を出す。今日以降のライブはカレンダー・リストとも最初から開き、過去のライブは今までどおりたたむ。説明文がないときは「くわしい情報はまだありません」',
       'TimeTreeの取り込み：一覧で、取り込む前に予定の説明文を開いて読めるようにした（開いてもチェックは切り替わらない）',
