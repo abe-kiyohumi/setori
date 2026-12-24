@@ -1215,6 +1215,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   let lineupWhy = '';     // 体制を自動で選んだ理由
   let costumeImgs = [];   // { id, group, costume, thumb, createdAt }
   let currentLineup = '', lineupManual = false;
+  let currentTab = 'entry';      // 表示中のタブ（showTab で変わる）
+  const tabDirty = new Set();    // 内容が変わったが、まだ描き直していないタブ（開いたときに描く）
   let editingId = null, fYear = 'all', fGroup = 'all', fLineup = 'all', sortOrder = 'desc';
   let hideFuture = false, calMonth = '';
   try { hideFuture = localStorage.getItem('setori-hide-future') === '1'; } catch (e) { }
@@ -1544,7 +1546,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         this.dataGen++; this.logs = []; this.seenLogs = {}; this.autoCheck = {}; this.autoCheckLoaded = false;
         this.loaded = { lives: false, cand: false, pending: false, personal: false, logs: false };
         showAuth(user);
-        if (!user) { this.uid = null; this.mode = 'signedout'; setSync(); devMemoUser(null); oshiUser(null); yearBestUser(null); renderAll(); return; }
+        if (!user) { this.uid = null; this.mode = 'signedout'; setSync(); devMemoUser(null); oshiUser(null); yearBestUser(null); renderAll(); Object.keys(TAB_DRAW).forEach(drawTab); return; } // ログアウトしたら、開いていないタブにも前の人の内容を残さない
         this.uid = user.uid; this.mode = 'cloud'; setSync();
         // 改善メモ（自分だけ。users/自分のID/meta/devMemo）
         devMemoUser(user.uid); oshiUser(user.uid); yearBestUser(user.uid);
@@ -2107,21 +2109,26 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     $('costumeFilter').value = fCostume; $('memberFilter').value = fMember;
   }
   function switchFilterCtx(name) {
-    if (!Object.prototype.hasOwnProperty.call(filterStates, name)) return; // 絞り込みのない画面では今の条件をそのまま保持
+    if (!Object.prototype.hasOwnProperty.call(filterStates, name)) return false; // 絞り込みのない画面では今の条件をそのまま保持
     const ctx = name;
-    if (ctx === filterCtx) return;
+    if (ctx === filterCtx) return false;
     filterStates[filterCtx] = captureFilters();
     filterCtx = ctx;
     applyFilters(filterStates[ctx]);
-    renderAll();
+    tabDirty.add('cheki'); // チェキ一括のグループの初期値は、絞り込みのグループを使う
+    return true;
   }
   function showTab(name) {
+    currentTab = name;
     document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === name)));
     document.querySelectorAll('section.tab').forEach(s => { s.hidden = s.id !== 'tab-' + name; });
     $('filterPanel').hidden = !(name === 'list' || name === 'ranking');
-    switchFilterCtx(name);
+    const ctxChanged = switchFilterCtx(name);
     document.body.classList.toggle('in-list', name === 'list');
     try { localStorage.setItem('setori-tab', name); } catch (e) { }
+    // 前に描いてから内容が変わったタブだけ描き直す。変わっていなければ、上の「絞り込み」の表示だけをこの画面の条件に合わせる
+    if (tabDirty.has(name)) drawTab(name);
+    else if (ctxChanged) populateFilters();
     window.scrollTo({ top: 0 });
   }
 
@@ -2263,7 +2270,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   function oshiApply(o) {
     oshiData = { groups: o.groups || {}, at: o.at || 0 };
     try { localStorage.setItem(oshiKey, JSON.stringify(oshiData)); } catch (e) { }
-    renderCheki(); renderOshiManage(); if (typeof renderChekiBulk === 'function') renderChekiBulk();
+    renderCheki(); drawPart('manage', renderOshiManage); drawPart('cheki', renderChekiBulk);
   }
   function oshiUser(uid) { oshiKey = 'setori-oshi:' + (uid || 'guest'); oshiApply(oshiLocal() || { groups: {}, at: 0 }); }
   function oshiRemote(r) {
@@ -2297,7 +2304,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   function yearBestApply(o) {
     yearBestData = { years: o.years || {}, at: o.at || 0 };
     try { localStorage.setItem(yearBestKey, JSON.stringify(yearBestData)); } catch (e) { }
-    if (typeof renderSummary === 'function') renderSummary();
+    drawPart('ranking', renderSummary);
   }
   function yearBestUser(uid) { yearBestKey = 'setori-year-best:' + (uid || 'guest'); yearBestApply(yearBestLocal() || { years: {}, at: 0 }); }
   function yearBestRemote(r) {
@@ -5516,7 +5523,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const b = e.target.closest('[data-ocg]'); if (!b) return;
     const g = b.dataset.ocg;
     if (!g) selGroups.clear(); else if (selGroups.has(g)) selGroups.delete(g); else selGroups.add(g);
-    saveSelGroups(); renderGroupChips(); renderList(); renderCalendar();
+    saveSelGroups(); renderCalendar(); if (lview === 'list') renderList();
   });
 
   function renderCalendar() {
@@ -6020,6 +6027,11 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     return out.concat(oldParts.slice(newParts.length));
   }
 
+  // 確認待ちタブの件数（どのタブを開いていても最新にする）
+  function renderPendingBadge() {
+    const n = pendingData.filter(p => p.status !== 'rejected').length, badge = $('pendingBadge');
+    badge.hidden = !n; badge.textContent = n;
+  }
   function renderPending() {
     const all = pendingData.filter(p => p.status !== 'rejected');
     // 絞り込みの選択肢（グループ・月）
@@ -6034,8 +6046,6 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       && (!fq || norm([p.liveName, p.venue, p.timetree && p.timetree.title, p.timetree && p.timetree.venue, ...pendParts(p).map(x => x.label + ' ' + x.costume + ' ' + x.setlist)].join(' ')).includes(norm(fq))))
       .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (a.group || '').localeCompare(b.group || '', 'ja'));
     const rej = pendingData.filter(p => p.status === 'rejected').sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-    const badge = $('pendingBadge');
-    badge.hidden = !all.length; badge.textContent = all.length;
     const filtering = ftt !== 'all' || fg !== 'all' || fm !== 'all' || ft !== 'all' || fq || fmul;
     $('pfClear').hidden = !filtering;
     $('pendingSummary').textContent = !all.length ? '確認待ちはありません。' : filtering ? `${all.length}件中 ${open.length}件を表示しています。` : `${all.length}件の確認待ちがあります。`;
@@ -7254,13 +7264,18 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   }
   let lastInvite = '';
   const inviteHTML = () => lastInvite ? `<input class="field invite-url" readonly value="${esc(lastInvite)}"><button type="button" class="btn sm" id="inviteCopy" style="margin-top:6px">コピー</button>` : '';
-  function renderShare() {
-    const box = $('shareBody'), badge = $('spaceBadge');
+  // 共有スペースの名前（ヘッダー）と、記録フォームの「公開する」の欄（どのタブを開いていても最新にする）
+  function renderShareHead() {
+    const badge = $('spaceBadge');
     $('shareOpts').hidden = !Store.space;
-    if (!Store.uid) { box.innerHTML = ''; badge.hidden = true; return; }
+    badge.hidden = !Store.uid || !Store.space;
+    if (!badge.hidden) badge.textContent = `共有: ${Store.space.name || '共有スペース'}`;
+  }
+  function renderShare() {
+    const box = $('shareBody');
+    if (!Store.uid) { box.innerHTML = ''; return; }
     const nameRow = `<div class="name-row"><span>ユーザー名: <b>${Store.userName ? esc(Store.userName) : '未設定'}</b> <span class="hint">（共有している人に表示される名前）</span></span><button type="button" id="nameChange" class="btn sm">ユーザー名を変更</button></div>`;
     if (!Store.space) {
-      badge.hidden = true;
       box.innerHTML = nameRow + `<p class="hint">いまは<b>自分だけの記録</b>です。共有スペースを作ると、グループ全体の記録（ライブ・セトリ・衣装・候補・確認待ち）を招待した人と一緒に読み書きできます。「行った」の印は人ごとに分かれ、チェキとメモは公開するかを1件ずつ選べます。</p>
         <p class="hint">作ると、今のあなたのライブ${Store.personalRaw.filter(x => kindOf(x) === 'live' && !x.deleted).length}件を共有スペースに移します（元のデータは消さずに残すので、共有をやめると元に戻せます）。先にFirebaseで共有用のルールを公開しておいてください。</p>
         <div class="row" style="flex-wrap:wrap;align-items:flex-end"><div class="grow"><label class="lbl" for="spaceName">共有スペースの名前</label><input id="spaceName" class="field" value="セトリ記録帳"></div>
@@ -7269,7 +7284,6 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       return;
     }
     const owner = Store.isOwner();
-    badge.hidden = false; badge.textContent = `共有: ${Store.space.name || '共有スペース'}`;
     const ownerRow = `<div class="member-row"><span><b>${esc(Store.who(Store.space.owner))}</b> <span class="hint">管理者${owner ? '（あなた）' : ''}</span></span></div>`;
     const rows = Store.members.sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0)).map(m => `<div class="member-row"><span>${esc(Store.who(m.uid))}${m.uid === Store.uid ? ' <span class="hint">（あなた）</span>' : ''}</span>${owner && m.uid !== Store.uid ? `<button type="button" class="btn sm danger" data-rmmember="${esc(m.uid)}" data-name="${esc(Store.person(m.uid).real ? Store.whoSan(m.uid) : 'この参加者（ユーザー名未設定）')}">参加を取り消す</button>` : ''}</div>`).join('');
     box.innerHTML = nameRow + `<p class="hint">共有スペース「${esc(Store.space.name)}」に${owner ? '管理者として' : ''}参加しています。グループ全体の記録はみんなで共有し、「行った」の印と、公開しないチェキ・メモはあなただけのものです。記録のセトリなどを変えられるのは、作った人と管理者だけです。</p>
@@ -7373,29 +7387,36 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
 
   // ================= 描画まとめ =================
   let renderPaused = false; // 大量に書き込む間は画面の描き直しを止める
+  // タブごとの描画。表示中のタブだけを描き、ほかのタブは tabDirty に「要再描画」の印を付けておき、開いたときに描く（showTab）
+  const TAB_DRAW = {
+    entry() { renderCostumePreview(); updateXSearchBtn(); },
+    pending() { renderPending(); renderAutoGroups(); renderAutoWordsInfo(); renderLogs(); },
+    list() { populateFilters(); renderCalendar(); if (lview === 'list') renderList(); },
+    look() { if (typeof renderLook === 'function') { populateFilters(); renderLook(); } }, // 振り返りはUI版だけにある
+    ranking() { populateFilters(); renderRankings(); renderSummary(); },
+    cheki() { populateFilters(); renderChekiBulk(); }, // グループの初期値に絞り込みのグループを使う
+    manage() { renderManage(); renderOshiManage(); renderGroupColors(); renderShare(); },
+  };
+  const markTabsDirty = () => Object.keys(TAB_DRAW).forEach(t => tabDirty.add(t));
+  // 描画を止めている間に開いたタブは、今の内容で描いておき、印は残す（再開したときに描き直す）
+  function drawTab(name) { TAB_DRAW[name](); if (!renderPaused) tabDirty.delete(name); }
+  // 1つのタブの一部だけを描き直す（表示中でなければ印だけ付ける）
+  function drawPart(tab, fn) { if (currentTab === tab) fn(); else tabDirty.add(tab); }
+  // どのタブを開いていても必要なもの（ヘッダー・小窓・入力中のフォームの体制・タブをまたいで使うボタンの表示）。軽いものだけにする
+  function drawCommon() {
+    renderPendingBadge();
+    renderShareHead();
+    refreshLineupSelect(false); // 「更新する」ボタンはほかのタブからも押せるので、フォームの体制はいつも最新にする
+    renderImgModal();
+    renderTTGroups(); // ライブ一覧の「TimeTreeで予定を更新」の表示もここで決まる
+    checkJoinLink();
+  }
   function renderAll() {
+    markTabsDirty();
     if (renderPaused) return;
     rebuildView();
-    populateFilters();
-    renderList();
-    renderCalendar();
-    renderRankings();
-    renderSummary();
-    renderManage();
-    renderChekiBulk();
-    renderOshiManage();
-    renderGroupColors();
-    refreshLineupSelect(false);
-    renderCostumePreview();
-    renderImgModal();
-    renderTTGroups();
-    renderPending();
-    renderAutoGroups();
-    renderAutoWordsInfo();
-    renderShare();
-    renderLogs();
-    checkJoinLink();
-    updateXSearchBtn();
+    drawCommon();
+    drawTab(currentTab);
   }
 
   // 初期表示
