@@ -3577,6 +3577,20 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const auto = prefAuto(venue);
     return auto ? `${auto}（自動判定）` : '都道府県（判定できず）';
   }
+  // 都道府県名のローマ字（文字入力の受け付け用。都市名の英語表記は会場名の自動判定だけに使う）
+  const PREF_ROMAJI = new Set('hokkaido aomori iwate miyagi akita yamagata fukushima ibaraki tochigi gunma saitama chiba tokyo toukyou kanagawa niigata toyama ishikawa fukui yamanashi nagano gifu shizuoka aichi mie shiga kyoto kyouto osaka oosaka hyogo hyougo nara wakayama tottori shimane okayama hiroshima yamaguchi tokushima kagawa ehime kochi kouchi fukuoka saga nagasaki kumamoto oita ooita miyazaki kagoshima okinawa'.split(' '));
+  // 候補の管理 → 会場の都道府県を文字で打ち込んだときの正規化
+  // （正式名・都道府県を省略した表記・ローマ字 → 正式名。空欄は解除の ''、判定できない文字列は null）
+  function normalizePrefInput(input) {
+    const t = String(input || '').trim();
+    if (!t) return '';
+    if (PREFS.includes(t)) return t;
+    const short = PREFS.find(p => p.replace(/[都府県]$/, '') === t);
+    if (short) return short;
+    const key = t.toLowerCase();
+    if (PREF_ROMAJI.has(key) && EN_PREF[key]) return EN_PREF[key];
+    return null;
+  }
   // 会場一覧の自動判定の内訳（登録済み／自動判定できた未登録／判定できない未登録）
   function venuePrefAutoList(venues, venuePrefs) {
     const register = [], undetected = [];
@@ -3599,7 +3613,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   function venuePrefBarHTML(items, venuePrefs) {
     const r = venuePrefAutoList(items, venuePrefs);
     return `<div class="dupbox"><b>会場の都道府県</b> 登録済み${r.registered}件／自動判定できた未登録${r.register.length}件／判定できない未登録${r.undetected.length}件
-      <div class="row" style="flex-wrap:wrap;align-items:center"><button type="button" class="btn sm primary" data-venue-pref-auto="1" ${r.register.length ? '' : 'disabled'}>自動判定できた会場をすべて登録（${r.register.length}件）</button><span class="hint">ボタンを押したときだけ保存します。登録済みの会場は上書きしません。判定できない会場は、各会場の選択欄から登録してください。</span></div></div>`;
+      <div class="row" style="flex-wrap:wrap;align-items:center"><button type="button" class="btn sm primary" data-venue-pref-auto="1" ${r.register.length ? '' : 'disabled'}>自動判定できた会場をすべて登録（${r.register.length}件）</button><span class="hint">ボタンを押したときだけ保存します。登録済みの会場は上書きしません。判定できない会場は、各会場の入力欄に都道府県を打ち込んで登録してください（正式名・東京のような省略表記・Tokyo のようなローマ字も可。空欄で解除）。</span></div><datalist id="venue-pref-list">${PREFS.map(p => `<option value="${esc(p)}"></option>`).join('')}</datalist></div>`;
   }
   // 都道府県地図の形状（kiyo提供の日本地図画像を領域分割して都道府県ごとの輪郭を簡略化したもの。
   // 画像そのものは使わず、輪郭データだけを埋め込んでいる。座標は元画像 1523x1523、沖縄は右下の枠内）
@@ -4322,13 +4336,23 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       <div class="row" style="flex-wrap:wrap;align-items:center"><select class="field" id="pickTo-${k}" style="flex:1 1 200px">${list.map(v => `<option value="${esc(v)}">「${esc(v)}」（${uses.get(v) || 0}件）に統一</option>`).join('')}</select>
       <button type="button" class="btn sm primary" data-pickmerge="${esc(k)}">統一する</button><button type="button" class="btn sm" data-pickclear="${esc(k)}">選択をはずす</button></div></div>`;
   }
+  $('tab-manage').addEventListener('keydown', e => {
+    if (e.key === 'Enter' && e.target.closest('[data-venue-pref]')) { e.preventDefault(); e.target.blur(); }
+  });
   $('tab-manage').addEventListener('change', e => {
     const vp = e.target.closest('[data-venue-pref]');
     if (vp) {
+      const pref = normalizePrefInput(vp.value);
+      if (pref === null) {
+        toast(`「${vp.value.trim()}」は都道府県として判定できません。正式名（例：東京都）・省略表記（例：東京）・ローマ字（例：Tokyo）で入力してください`);
+        renderCandPanel('venues');
+        return;
+      }
       cand.venuePrefs = cand.venuePrefs || {};
-      if (vp.value) cand.venuePrefs[vp.dataset.venuePref] = vp.value; else delete cand.venuePrefs[vp.dataset.venuePref];
+      if (pref) cand.venuePrefs[vp.dataset.venuePref] = pref; else delete cand.venuePrefs[vp.dataset.venuePref];
       Store.saveCandidates();
-      toast(vp.value ? `「${vp.dataset.venuePref}」を${vp.value}に登録しました` : `「${vp.dataset.venuePref}」の都道府県登録を外しました（会場名から自動判定）`);
+      toast(pref ? `「${vp.dataset.venuePref}」を${pref}に登録しました` : `「${vp.dataset.venuePref}」の都道府県登録を外しました（会場名から自動判定）`);
+      renderCandPanel('venues');
       return;
     }
     const c = e.target.closest('[data-cpick]');
@@ -4372,7 +4396,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       : !list.length ? '<p class="empty">条件に合う候補はありません</p>'
       : list.map(v => editing && editing.k === k && editing.value === v
         ? `<li class="editing"><div class="grow" style="flex:1 1 180px"><input class="field" id="rename-${k}" value="${esc(v)}"></div><span class="ops"><button type="button" class="btn sm primary" data-rename-save="${esc(k)}" data-item="${esc(v)}">変更</button><button type="button" class="btn sm" data-rename-cancel="1">やめる</button></span></li>`
-        : `<li><span><input type="checkbox" class="cpick" data-cpick="${esc(k)}" value="${esc(v)}" ${candPick[k] && candPick[k].has(v) ? 'checked' : ''} aria-label="${esc(v)}を選ぶ">${k === 'costume' && imgsOf(g, v)[0] ? thumbTag(imgsOf(g, v)[0], 'xs') : ''}${q ? highlight(v, q) : esc(v)}<span class="uses">${uses.get(v) || 0}件</span>${k === 'venues' ? ` <select class="field venue-pref" data-venue-pref="${esc(v)}" aria-label="${esc(v)}の都道府県"><option value="">${esc(venuePrefSelectLabel(v, cand.venuePrefs))}</option>${PREFS.map(p => `<option value="${esc(p)}" ${cand.venuePrefs && cand.venuePrefs[v] === p ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select>` : ''}</span><span class="ops">${k === 'costume' ? `<button type="button" class="btn sm" data-imgopen="${esc(v)}" data-group="${esc(g)}">写真${imgsOf(g, v).length ? `（${imgsOf(g, v).length}）` : ''}</button>` : ''}<button type="button" class="btn sm" data-rename="${esc(k)}" data-item="${esc(v)}">名前を変更</button><button type="button" class="btn sm danger" data-del="${esc(k)}" data-item="${esc(v)}">削除</button></span></li>`).join('');
+        : `<li><span><input type="checkbox" class="cpick" data-cpick="${esc(k)}" value="${esc(v)}" ${candPick[k] && candPick[k].has(v) ? 'checked' : ''} aria-label="${esc(v)}を選ぶ">${k === 'costume' && imgsOf(g, v)[0] ? thumbTag(imgsOf(g, v)[0], 'xs') : ''}${q ? highlight(v, q) : esc(v)}<span class="uses">${uses.get(v) || 0}件</span>${k === 'venues' ? ` <input class="field venue-pref" data-venue-pref="${esc(v)}" list="venue-pref-list" value="${esc((cand.venuePrefs && cand.venuePrefs[v]) || '')}" placeholder="${esc(venuePrefSelectLabel(v, cand.venuePrefs))}" aria-label="${esc(v)}の都道府県" title="都道府県を打ち込んで登録（正式名・省略表記・ローマ字可。空欄で解除）">` : ''}</span><span class="ops">${k === 'costume' ? `<button type="button" class="btn sm" data-imgopen="${esc(v)}" data-group="${esc(g)}">写真${imgsOf(g, v).length ? `（${imgsOf(g, v).length}）` : ''}</button>` : ''}<button type="button" class="btn sm" data-rename="${esc(k)}" data-item="${esc(v)}">名前を変更</button><button type="button" class="btn sm danger" data-del="${esc(k)}" data-item="${esc(v)}">削除</button></span></li>`).join('');
     if (q && list.length < items.length) $('list-' + k).insertAdjacentHTML('afterbegin', `<p class="hint">${items.length}件中 ${list.length}件を表示</p>`);
   }
   function renderManage() {
@@ -5830,7 +5854,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     { v: '5.10.4', date: '2026/12/24', items: [
       'ランキング：「1年のまとめ」を追加。年を選ぶと、行ったライブ数・全体ライブ数・出席率・チェキ数・曲数（のべ）・会場数、月ごとのライブ数、都道府県ごとの回数、グループごとの回数、いちばん多かった曲、曲数／チェキ数がいちばん多かったライブを表示する',
       '集計は上の絞り込みとは別に、その年の「今日まで」の記録から行う（これからのライブは入れない）。都道府県は日本地図で色分け表示（行った県は青・行っていない県は灰色、沖縄は右下の枠内）',
-      '会場に都道府県を登録できる（候補の管理 → 会場）。判定は登録した都道府県を優先し、なければ会場名の地名（都道府県名・主な都市名。Tokyo・Nagoya・Shibuya のような英語表記も）から判定する。未登録の会場は判定結果を「東京都（自動判定）」のように表示し、判定できないものは「都道府県（判定できず）」と表示。自動判定できた会場はボタンでまとめて登録できる（登録済みは上書きしない）',
+      '会場に都道府県を登録できる（候補の管理 → 会場）。判定は登録した都道府県を優先し、なければ会場名の地名（都道府県名・主な都市名。Tokyo・Nagoya・Shibuya のような英語表記も）から判定する。未登録の会場は入力欄に判定結果を「東京都（自動判定）」のように表示し、判定できないものは「都道府県（判定できず）」と表示。都道府県は文字の打ち込みでも登録できる（候補が出る。正式名・東京のような省略表記・Tokyo のようなローマ字を受け付けて正式名で保存し、空欄で解除。判定できない文字列は保存しない）。自動判定できた会場はボタンでまとめて登録できる（登録済みは上書きしない）',
       '1年のまとめはグループ別にも対応（「すべて」か登録グループを選ぶと、集計・都道府県地図・ベストの選択肢がそのグループだけになる。保存画像にもグループ名が入る）',
       'ベストセトリ・ベストライブを年×グループごとに自分で選んで保存できる（自分だけの設定。未選択のときは「未選択」）',
       '絞り込み：「ライブ一覧」「ランキング」「振り返り」の3画面で別々に覚えるようにした（ランキングで絞り込んでもライブ一覧に影響せず、逆も同じ。一曲目・締め曲を含む全条件）',
