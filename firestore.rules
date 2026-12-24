@@ -22,6 +22,13 @@ service cloud.firestore {
       function signedIn() { return request.auth != null; }
       function spaceDoc() { return get(/databases/$(database)/documents/spaces/$(sid)).data; }
       function isOwner() { return signedIn() && spaceDoc().owner == request.auth.uid; }
+      // 共同管理者：spaces の coAdmins（uidのリスト）に入っている参加者。付け外しは管理者だけ（spaces の update は管理者だけのため）
+      function isCoAdmin() {
+        return signedIn() && 'coAdmins' in spaceDoc() && spaceDoc().coAdmins is list
+          && request.auth.uid in spaceDoc().coAdmins;
+      }
+      // 管理者と同等の編集権限（共有内容の変更・削除、招待コードの作成）
+      function isAdmin() { return isOwner() || isCoAdmin(); }
       function isMember() {
         return signedIn() && (isOwner() || exists(/databases/$(database)/documents/spaces/$(sid)/members/$(request.auth.uid)));
       }
@@ -32,10 +39,10 @@ service cloud.firestore {
       allow update: if isOwner() && request.resource.data.owner == resource.data.owner;
       allow delete: if false;
 
-      // 招待コード：作る・消すのは管理者だけ。コードを知っている人だけが確かめられる（一覧は管理者だけ）
+      // 招待コード：作る・消すのは管理者と共同管理者だけ。コードを知っている人だけが確かめられる（一覧は管理者と共同管理者だけ）
       match /invites/{code} {
         allow get: if signedIn();
-        allow list, create, delete: if isOwner();
+        allow list, create, delete: if isAdmin();
         allow update: if false;
       }
 
@@ -48,13 +55,13 @@ service cloud.firestore {
         allow delete: if isOwner() || (signedIn() && request.auth.uid == uid);
       }
 
-      // ライブの記録：参加者はだれでも追加できる。変更・削除は作った本人と管理者だけ
+      // ライブの記録：参加者はだれでも追加できる。変更・削除は作った本人と管理者・共同管理者だけ
       match /lives/{id} {
         allow read: if isMember();
         allow create: if isMember() && request.resource.data.createdBy == request.auth.uid;
-        allow update: if isMember() && (resource.data.createdBy == request.auth.uid || isOwner())
+        allow update: if isMember() && (resource.data.createdBy == request.auth.uid || isAdmin())
           && request.resource.data.createdBy == resource.data.createdBy;
-        allow delete: if isMember() && (resource.data.createdBy == request.auth.uid || isOwner());
+        allow delete: if isMember() && (resource.data.createdBy == request.auth.uid || isAdmin());
       }
 
       // みんなに公開したメモ・チェキ：書けるのは本人だけ
@@ -64,16 +71,16 @@ service cloud.firestore {
         allow delete: if isMember() && resource.data.uid == request.auth.uid;
       }
 
-      // 衣装の写真：参加者はだれでも追加できる。変更・削除は載せた本人と管理者だけ
+      // 衣装の写真：参加者はだれでも追加できる。変更・削除は載せた本人と管理者・共同管理者だけ
       match /costumeThumbs/{id} {
         allow read: if isMember();
         allow create: if isMember() && request.resource.data.createdBy == request.auth.uid;
-        allow update, delete: if isMember() && (resource.data.createdBy == request.auth.uid || isOwner());
+        allow update, delete: if isMember() && (resource.data.createdBy == request.auth.uid || isAdmin());
       }
       match /costumeFull/{id} {
         allow read: if isMember();
         allow create: if isMember() && request.resource.data.createdBy == request.auth.uid;
-        allow update, delete: if isMember() && (resource.data.createdBy == request.auth.uid || isOwner());
+        allow update, delete: if isMember() && (resource.data.createdBy == request.auth.uid || isAdmin());
       }
 
       // 候補の管理・確認待ち：参加者みんなで読み書き
