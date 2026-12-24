@@ -3544,18 +3544,62 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
 
 
   // ================= 1年のまとめ（月ごと・都道府県・画像保存） =================
-  // 都道府県の判定: 候補の管理で会場に登録した都道府県 ＞ 会場名の地名（都道府県名・主な都市名）＞ 判定できず
+  // 都道府県の判定: 候補の管理で会場に登録した都道府県 ＞ 会場名の地名（都道府県名・主な都市名。英語表記も）＞ 判定できず
   const PREFS = ['北海道','青森県','岩手県','宮城県','秋田県','山形県','福島県','茨城県','栃木県','群馬県','埼玉県','千葉県','東京都','神奈川県','新潟県','富山県','石川県','福井県','山梨県','長野県','岐阜県','静岡県','愛知県','三重県','滋賀県','京都府','大阪府','兵庫県','奈良県','和歌山県','鳥取県','島根県','岡山県','広島県','山口県','徳島県','香川県','愛媛県','高知県','福岡県','佐賀県','長崎県','熊本県','大分県','宮崎県','鹿児島県','沖縄県'];
   const CITY_PREF = { '札幌':'北海道','青森':'青森県','盛岡':'岩手県','仙台':'宮城県','秋田':'秋田県','山形':'山形県','福島':'福島県','郡山':'福島県','水戸':'茨城県','つくば':'茨城県','宇都宮':'栃木県','前橋':'群馬県','高崎':'群馬県','さいたま':'埼玉県','大宮':'埼玉県','千葉':'千葉県','船橋':'千葉県','柏':'千葉県','渋谷':'東京都','新宿':'東京都','池袋':'東京都','秋葉原':'東京都','品川':'東京都','豊洲':'東京都','お台場':'東京都','立川':'東京都','町田':'東京都','八王子':'東京都','吉祥寺':'東京都','下北沢':'東京都','恵比寿':'東京都','六本木':'東京都','銀座':'東京都','上野':'東京都','浅草':'東京都','中野':'東京都','高円寺':'東京都','横浜':'神奈川県','川崎':'神奈川県','新潟':'新潟県','富山':'富山県','金沢':'石川県','福井':'福井県','甲府':'山梨県','長野':'長野県','岐阜':'岐阜県','静岡':'静岡県','浜松':'静岡県','沼津':'静岡県','名古屋':'愛知県','岡崎':'愛知県','豊田':'愛知県','一宮':'愛知県','四日市':'三重県','大津':'滋賀県','堺':'大阪府','吹田':'大阪府','枚方':'大阪府','神戸':'兵庫県','姫路':'兵庫県','尼崎':'兵庫県','奈良':'奈良県','和歌山':'和歌山県','鳥取':'鳥取県','松江':'島根県','岡山':'岡山県','広島':'広島県','山口':'山口県','下関':'山口県','徳島':'徳島県','高松':'香川県','松山':'愛媛県','高知':'高知県','福岡':'福岡県','北九州':'福岡県','佐賀':'佐賀県','長崎':'長崎県','熊本':'熊本県','大分':'大分県','宮崎':'宮崎県','鹿児島':'鹿児島県','那覇':'沖縄県' };
+  // 英語（ローマ字）の地名。都道府県名47件＋主な都市・地名（日本語の CITY_PREF に対応する範囲）
+  const EN_PREF = { 'hokkaido':'北海道','aomori':'青森県','iwate':'岩手県','miyagi':'宮城県','akita':'秋田県','yamagata':'山形県','fukushima':'福島県','ibaraki':'茨城県','tochigi':'栃木県','gunma':'群馬県','saitama':'埼玉県','chiba':'千葉県','tokyo':'東京都','toukyou':'東京都','kanagawa':'神奈川県','niigata':'新潟県','toyama':'富山県','ishikawa':'石川県','fukui':'福井県','yamanashi':'山梨県','nagano':'長野県','gifu':'岐阜県','shizuoka':'静岡県','aichi':'愛知県','mie':'三重県','shiga':'滋賀県','kyoto':'京都府','kyouto':'京都府','osaka':'大阪府','oosaka':'大阪府','hyogo':'兵庫県','hyougo':'兵庫県','nara':'奈良県','wakayama':'和歌山県','tottori':'鳥取県','shimane':'島根県','okayama':'岡山県','hiroshima':'広島県','yamaguchi':'山口県','tokushima':'徳島県','kagawa':'香川県','ehime':'愛媛県','kochi':'高知県','kouchi':'高知県','fukuoka':'福岡県','saga':'佐賀県','nagasaki':'長崎県','kumamoto':'熊本県','oita':'大分県','ooita':'大分県','miyazaki':'宮崎県','kagoshima':'鹿児島県','okinawa':'沖縄県',
+    'sapporo':'北海道','morioka':'岩手県','sendai':'宮城県','koriyama':'福島県','mito':'茨城県','tsukuba':'茨城県','utsunomiya':'栃木県','maebashi':'群馬県','takasaki':'群馬県','omiya':'埼玉県','funabashi':'千葉県','kashiwa':'千葉県','shibuya':'東京都','shinjuku':'東京都','ikebukuro':'東京都','akihabara':'東京都','shinagawa':'東京都','toyosu':'東京都','odaiba':'東京都','tachikawa':'東京都','machida':'東京都','hachioji':'東京都','kichijoji':'東京都','shimokitazawa':'東京都','ebisu':'東京都','roppongi':'東京都','ginza':'東京都','ueno':'東京都','asakusa':'東京都','nakano':'東京都','koenji':'東京都','yokohama':'神奈川県','kawasaki':'神奈川県','kanazawa':'石川県','kofu':'山梨県','hamamatsu':'静岡県','numazu':'静岡県','nagoya':'愛知県','okazaki':'愛知県','toyota':'愛知県','ichinomiya':'愛知県','yokkaichi':'三重県','otsu':'滋賀県','ohtsu':'滋賀県','sakai':'大阪府','suita':'大阪府','hirakata':'大阪府','kobe':'兵庫県','himeji':'兵庫県','amagasaki':'兵庫県','matsue':'島根県','shimonoseki':'山口県','takamatsu':'香川県','matsuyama':'愛媛県','kitakyushu':'福岡県','naha':'沖縄県' };
+  // 会場名だけから都道府県を自動判定する（登録済みの都道府県は見ない）
+  function prefAuto(venue) {
+    const v = String(venue || '').trim();
+    if (!v) return '';
+    for (const p of PREFS) if (v.includes(p) || v.includes(p.replace(/[都道府県]$/, ''))) return p;
+    const cities = Object.keys(CITY_PREF).sort((a, b) => b.length - a.length);
+    for (const c of cities) if (v.includes(c)) return CITY_PREF[c];
+    // 英語の地名は単語として現れたときだけ判定する（単語の一部に偶然含まれる文字列では判定しない。
+    // 大文字小文字は区別せず、NagoyaReNY のような大文字の切れ目も単語の区切りとして扱う）
+    const words = ' ' + v.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/([A-Za-z])([0-9])/g, '$1 $2').toLowerCase().replace(/[^a-z]+/g, ' ') + ' ';
+    const names = Object.keys(EN_PREF).sort((a, b) => b.length - a.length);
+    for (const n of names) if (words.includes(' ' + n + ' ')) return EN_PREF[n];
+    return '';
+  }
+  // 都道府県の判定: 登録済み ＞ 会場名の地名（日本語・英語）＞ 判定できず
   function prefOf(venue, venuePrefs) {
     const v = String(venue || '').trim();
     if (!v) return '';
     const reg = venuePrefs && venuePrefs[v];
     if (reg && PREFS.includes(reg)) return reg;
-    for (const p of PREFS) if (v.includes(p) || v.includes(p.replace(/[都道府県]$/, ''))) return p;
-    const cities = Object.keys(CITY_PREF).sort((a, b) => b.length - a.length);
-    for (const c of cities) if (v.includes(c)) return CITY_PREF[c];
-    return '';
+    return prefAuto(v);
+  }
+  // 候補の管理 → 会場の都道府県選択の、未登録のときの表示（判定できているかどうかが分かるように）
+  function venuePrefSelectLabel(venue, venuePrefs) {
+    const auto = prefAuto(venue);
+    return auto ? `${auto}（自動判定）` : '都道府県（判定できず）';
+  }
+  // 会場一覧の自動判定の内訳（登録済み／自動判定できた未登録／判定できない未登録）
+  function venuePrefAutoList(venues, venuePrefs) {
+    const register = [], undetected = [];
+    let registered = 0;
+    (venues || []).forEach(v => {
+      const reg = venuePrefs && venuePrefs[v];
+      if (reg && PREFS.includes(reg)) { registered++; return; }
+      const auto = prefAuto(v);
+      if (auto) register.push({ venue: v, pref: auto }); else undetected.push(v);
+    });
+    return { register, undetected, registered };
+  }
+  // 自動判定できた未登録の会場をまとめて登録する（登録済みは上書きしない。保存は呼び出し側）
+  function applyVenuePrefAuto(venues, venuePrefs) {
+    const r = venuePrefAutoList(venues, venuePrefs);
+    r.register.forEach(({ venue, pref }) => { venuePrefs[venue] = pref; });
+    return r;
+  }
+  // 候補の管理 → 会場の上に出す、自動判定の件数と一括登録ボタン
+  function venuePrefBarHTML(items, venuePrefs) {
+    const r = venuePrefAutoList(items, venuePrefs);
+    return `<div class="dupbox"><b>会場の都道府県</b> 登録済み${r.registered}件／自動判定できた未登録${r.register.length}件／判定できない未登録${r.undetected.length}件
+      <div class="row" style="flex-wrap:wrap;align-items:center"><button type="button" class="btn sm primary" data-venue-pref-auto="1" ${r.register.length ? '' : 'disabled'}>自動判定できた会場をすべて登録（${r.register.length}件）</button><span class="hint">ボタンを押したときだけ保存します。登録済みの会場は上書きしません。判定できない会場は、各会場の選択欄から登録してください。</span></div></div>`;
   }
   // 都道府県地図の形状（kiyo提供の日本地図画像を領域分割して都道府県ごとの輪郭を簡略化したもの。
   // 画像そのものは使わず、輪郭データだけを埋め込んでいる。座標は元画像 1523x1523、沖縄は右下の枠内）
@@ -4313,7 +4357,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         <div class="cl-items">${a.map(v => `<label class="cl-item"><input type="checkbox" class="cl-chk" value="${esc(v)}" ${checked ? 'checked' : ''}><span>「${esc(v)}」<span class="uses">${uses.get(v) || 0}件</span></span></label>`).join('')}</div>
         <div class="row cl-act"><select class="field cl-to" aria-label="どれに合わせるか">${(top => a.map(v => `<option value="${esc(v)}" ${v === top ? 'selected' : ''}>「${esc(v)}」に合わせる</option>`).join(''))(a.reduce((x, y) => (uses.get(y) || 0) > (uses.get(x) || 0) ? y : x))}</select>
         <button type="button" class="btn sm primary" data-clmerge="${esc(k)}">チェックしたものを統一</button>${skip ? `<button type="button" class="btn sm" data-simskip="${esc(k)}" data-items="${esc(JSON.stringify(a))}">この組は別のもの</button>` : ''}</div></div>`;
-    $('dup-' + k).innerHTML = (dups.length ? `<div class="dupbox"><b>表記ゆれかもしれない${LABEL[k]}が${dups.length}組あります。まとめるものにチェックを付け、どれに合わせるかを選んで「チェックしたものを統一」を押すと、ライブの記録もまとめて書き換えます。</b>
+    $('dup-' + k).innerHTML = (k === 'venues' ? venuePrefBarHTML(items, cand.venuePrefs) : '') + (dups.length ? `<div class="dupbox"><b>表記ゆれかもしれない${LABEL[k]}が${dups.length}組あります。まとめるものにチェックを付け、どれに合わせるかを選んで「チェックしたものを統一」を押すと、ライブの記録もまとめて書き換えます。</b>
       ${dups.map(a => dupRow(a, true, false)).join('')}</div>` : '')
       + (sims.length ? `<div class="dupbox"><b>似ている${LABEL[k]}が${sims.length}組あります。同じものだけにチェックを付け、どれに合わせるかを選んで統一してください。全部違うものなら「この組は別のもの」で出さないようにできます。</b>
       ${sims.map(a => dupRow(a, false, true)).join('')}</div>` : '')
@@ -4328,7 +4372,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       : !list.length ? '<p class="empty">条件に合う候補はありません</p>'
       : list.map(v => editing && editing.k === k && editing.value === v
         ? `<li class="editing"><div class="grow" style="flex:1 1 180px"><input class="field" id="rename-${k}" value="${esc(v)}"></div><span class="ops"><button type="button" class="btn sm primary" data-rename-save="${esc(k)}" data-item="${esc(v)}">変更</button><button type="button" class="btn sm" data-rename-cancel="1">やめる</button></span></li>`
-        : `<li><span><input type="checkbox" class="cpick" data-cpick="${esc(k)}" value="${esc(v)}" ${candPick[k] && candPick[k].has(v) ? 'checked' : ''} aria-label="${esc(v)}を選ぶ">${k === 'costume' && imgsOf(g, v)[0] ? thumbTag(imgsOf(g, v)[0], 'xs') : ''}${q ? highlight(v, q) : esc(v)}<span class="uses">${uses.get(v) || 0}件</span>${k === 'venues' ? ` <select class="field venue-pref" data-venue-pref="${esc(v)}" aria-label="${esc(v)}の都道府県"><option value="">都道府県（自動判定）</option>${PREFS.map(p => `<option value="${esc(p)}" ${cand.venuePrefs && cand.venuePrefs[v] === p ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select>` : ''}</span><span class="ops">${k === 'costume' ? `<button type="button" class="btn sm" data-imgopen="${esc(v)}" data-group="${esc(g)}">写真${imgsOf(g, v).length ? `（${imgsOf(g, v).length}）` : ''}</button>` : ''}<button type="button" class="btn sm" data-rename="${esc(k)}" data-item="${esc(v)}">名前を変更</button><button type="button" class="btn sm danger" data-del="${esc(k)}" data-item="${esc(v)}">削除</button></span></li>`).join('');
+        : `<li><span><input type="checkbox" class="cpick" data-cpick="${esc(k)}" value="${esc(v)}" ${candPick[k] && candPick[k].has(v) ? 'checked' : ''} aria-label="${esc(v)}を選ぶ">${k === 'costume' && imgsOf(g, v)[0] ? thumbTag(imgsOf(g, v)[0], 'xs') : ''}${q ? highlight(v, q) : esc(v)}<span class="uses">${uses.get(v) || 0}件</span>${k === 'venues' ? ` <select class="field venue-pref" data-venue-pref="${esc(v)}" aria-label="${esc(v)}の都道府県"><option value="">${esc(venuePrefSelectLabel(v, cand.venuePrefs))}</option>${PREFS.map(p => `<option value="${esc(p)}" ${cand.venuePrefs && cand.venuePrefs[v] === p ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select>` : ''}</span><span class="ops">${k === 'costume' ? `<button type="button" class="btn sm" data-imgopen="${esc(v)}" data-group="${esc(g)}">写真${imgsOf(g, v).length ? `（${imgsOf(g, v).length}）` : ''}</button>` : ''}<button type="button" class="btn sm" data-rename="${esc(k)}" data-item="${esc(v)}">名前を変更</button><button type="button" class="btn sm danger" data-del="${esc(k)}" data-item="${esc(v)}">削除</button></span></li>`).join('');
     if (q && list.length < items.length) $('list-' + k).insertAdjacentHTML('afterbegin', `<p class="hint">${items.length}件中 ${list.length}件を表示</p>`);
   }
   function renderManage() {
@@ -4422,7 +4466,16 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const t = e.target.closest('button');
     if (!t) return;
     const d = t.dataset;
-    if (d.add) {
+    if (d.venuePrefAuto) {
+      cand.venuePrefs = cand.venuePrefs || {};
+      const r = venuePrefAutoList(candItems('venues', ''), cand.venuePrefs);
+      if (!r.register.length) return toast('自動判定できた未登録の会場はありません');
+      if (!await confirmBox(`自動判定できた未登録の会場${r.register.length}件を、判定した都道府県で登録しますか？\n登録済みの会場は上書きしません。${r.undetected.length ? `\n判定できない未登録の会場${r.undetected.length}件はそのまま残ります。` : ''}`)) return;
+      const done = applyVenuePrefAuto(candItems('venues', ''), cand.venuePrefs);
+      await Store.saveCandidates();
+      toast(`自動判定できた会場${done.register.length}件を登録しました`);
+      renderCandPanel('venues');
+    } else if (d.add) {
       const k = d.add, g = scopeGroup(k), v = $('in-' + k).value.trim();
       if (!v) return toast('入力してください', 'error');
       const same = candItems(k, g).find(x => loose(x) === loose(v));
@@ -5777,7 +5830,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     { v: '5.10.4', date: '2026/12/24', items: [
       'ランキング：「1年のまとめ」を追加。年を選ぶと、行ったライブ数・全体ライブ数・出席率・チェキ数・曲数（のべ）・会場数、月ごとのライブ数、都道府県ごとの回数、グループごとの回数、いちばん多かった曲、曲数／チェキ数がいちばん多かったライブを表示する',
       '集計は上の絞り込みとは別に、その年の「今日まで」の記録から行う（これからのライブは入れない）。都道府県は日本地図で色分け表示（行った県は青・行っていない県は灰色、沖縄は右下の枠内）',
-      '会場に都道府県を登録できる（候補の管理 → 会場）。判定は登録した都道府県を優先し、なければ会場名の地名（都道府県名・主な都市名）から判定、判定できないものは「判定できず」に入る',
+      '会場に都道府県を登録できる（候補の管理 → 会場）。判定は登録した都道府県を優先し、なければ会場名の地名（都道府県名・主な都市名。Tokyo・Nagoya・Shibuya のような英語表記も）から判定する。未登録の会場は判定結果を「東京都（自動判定）」のように表示し、判定できないものは「都道府県（判定できず）」と表示。自動判定できた会場はボタンでまとめて登録できる（登録済みは上書きしない）',
       '1年のまとめはグループ別にも対応（「すべて」か登録グループを選ぶと、集計・都道府県地図・ベストの選択肢がそのグループだけになる。保存画像にもグループ名が入る）',
       'ベストセトリ・ベストライブを年×グループごとに自分で選んで保存できる（自分だけの設定。未選択のときは「未選択」）',
       '絞り込み：「ライブ一覧」「ランキング」「振り返り」の3画面で別々に覚えるようにした（ランキングで絞り込んでもライブ一覧に影響せず、逆も同じ。一曲目・締め曲を含む全条件）',
