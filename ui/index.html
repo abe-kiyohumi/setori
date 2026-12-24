@@ -1817,7 +1817,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
           else if (!snap.metadata.fromCache) { this.userName = ''; this.nameState = 'unset'; }
           // ユーザー名の反映は、下の「スペースが同じなら終わり」より前に行う
           updateNameUI();
-          if (this.userName !== prevName || this.nameState !== prevState) { this.syncMyName(false); renderAll(); }
+          if (this.userName !== prevName || this.nameState !== prevState) { this.syncMyName(false); scheduleRender(); }
           const sid = p.space || '';
           if (sid === this.profileSpace) return;
           this.profileSpace = sid;
@@ -1854,30 +1854,40 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         if (!snap.metadata.fromCache) this.loaded.logs = true;
         if (!firstLogs && !snap.docChanges().length) return;
         firstLogs = false;
-        this.logs = snap.docs.filter(d => d.id.startsWith('log_')).map(d => ({ ...d.data(), id: d.id })); renderAll();
+        this.logs = snap.docs.filter(d => d.id.startsWith('log_')).map(d => ({ ...d.data(), id: d.id })); scheduleRender();
       };
       if (this.space) {
         // 共有スペースそのもの（管理者がユーザー名を変えたら、すぐ反映する）
+        let spaceSig = '';
         this.dataUnsubs.push(onSnapshot(doc(fs, 'spaces', sid), { includeMetadataChanges: true }, snap => {
           if (!this.space || this.space.id !== sid || !snap.exists()) return;
           const d = snap.data();
           Object.assign(this.space, { ownerName: d.ownerName || '', ownerNameSet: !!d.ownerNameSet, name: d.name || '' });
           if (!snap.metadata.fromCache) this.spaceLoaded = true;
           this.syncMyName(false);
-          renderAll();
+          const sig = JSON.stringify([this.space.ownerName, this.space.ownerNameSet, this.space.name]);
+          if (sig === spaceSig) return; // 表示に使う中身が変わっていない
+          spaceSig = sig;
+          scheduleRender();
         }, e => console.warn('共有スペースの情報を読み込めませんでした', e)));
       }
+      let firstOwn = true;
       sub(collection(fs, ...U, 'lives'), true, snap => {
-        this.personalRaw = snap.docs.map(d => ({ ...d.data(), id: d.id }));
         if (!this.space && !snap.metadata.fromCache) this.loaded.lives = true;
         setSync(snap.metadata.fromCache ? 'offline' : 'cloud');
+        if (!firstOwn && !snap.docChanges().length) return; // 中身が変わっていない（サーバーと同期した知らせだけ）
+        firstOwn = false;
+        this.personalRaw = snap.docs.map(d => ({ ...d.data(), id: d.id }));
         this.rebuild();
       });
       if (this.space) {
+        let firstShared = true;
         sub(collection(fs, ...B, 'lives'), true, snap => {
-          this.sharedRaw = snap.docs.map(d => ({ ...d.data(), id: d.id }));
           if (!snap.metadata.fromCache) this.loaded.lives = true;
           setSync(snap.metadata.fromCache ? 'offline' : 'cloud');
+          if (!firstShared && !snap.docChanges().length) return;
+          firstShared = false;
+          this.sharedRaw = snap.docs.map(d => ({ ...d.data(), id: d.id }));
           this.rebuild();
         });
         let first = true;
@@ -1887,24 +1897,27 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
           first = false;
           this.personalMap = new Map(snap.docs.map(d => [d.id, d.data()])); this.rebuild();
         });
-        sub(collection(fs, ...B, 'notes'), false, snap => { this.notes = snap.docs.map(d => ({ ...d.data(), id: d.id })); renderAll(); });
+        sub(collection(fs, ...B, 'notes'), false, snap => { this.notes = snap.docs.map(d => ({ ...d.data(), id: d.id })); scheduleRender(); });
+        let firstMembers = true;
         sub(collection(fs, ...B, 'members'), true, snap => {
-          this.members = snap.docs.map(d => ({ ...d.data(), uid: d.id }));
+          const changed = firstMembers || snap.docChanges().length > 0;
+          firstMembers = false;
+          if (changed) this.members = snap.docs.map(d => ({ ...d.data(), uid: d.id }));
           this.membersSeen = true;
           if (!snap.metadata.fromCache) this.membersLoaded = true;
-          this.syncMyName(false);
-          renderAll();
+          this.syncMyName(false); // 名前の反映は「サーバーから読んだ」知らせだけのときも確かめる
+          if (changed) scheduleRender();
         });
         // だれが確認待ちを記録したか（共有の meta に1件ずつ）と、自分が「確認済み」にしたもの
         sub(collection(fs, ...B, 'meta'), true, onLogs);
-        sub(doc(fs, ...U, 'meta', 'seenLogs'), false, snap => { this.seenLogs = (snap.exists() && snap.data().ids) || {}; renderAll(); });
+        sub(doc(fs, ...U, 'meta', 'seenLogs'), false, snap => { this.seenLogs = (snap.exists() && snap.data().ids) || {}; scheduleRender(); });
       }
       // 共有していないときは、自分の meta の log_…だけを読む（自動承認の記録。「みんなが記録したもの」は自分の分なので出ない）
       else sub(query(collection(fs, ...U, 'meta'), where(documentId(), '>=', 'log_'), where(documentId(), '<', 'log`')), true, onLogs);
       // 衣装の写真（小さいサムネイルだけ購読。大きい写真は開いたときに読む）
       sub(collection(fs, ...B, 'costumeThumbs'), false, snap => {
         costumeImgs = snap.docs.map(d => ({ ...d.data(), id: d.id })).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
-        renderAll();
+        scheduleRender();
       });
       // 確認待ち（自動で見つけたセトリ）
       let firstPend = true;
@@ -1912,7 +1925,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         if (!snap.metadata.fromCache) this.loaded.pending = true; // サーバーから読み込み終わった（0件でも）
         if (!firstPend && !snap.docChanges().length) return;
         firstPend = false;
-        pendingData = snap.docs.map(d => ({ ...d.data(), id: d.id })); renderAll();
+        pendingData = snap.docs.map(d => ({ ...d.data(), id: d.id })); scheduleRender();
       });
       // 前回の自動チェックの日時（{ accounts: { アカウント名: { at } } }。log_…ではないので onLogs は読まない）
       sub(doc(fs, ...B, 'meta', 'autoCheck'), true, s => {
@@ -1922,10 +1935,13 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         if (!s.metadata || !s.metadata.fromCache) this.autoCheckLoaded = true;
         if (typeof renderAutoSince === 'function') renderAutoSince();
       });
+      let candSig = null; // 前に届いた候補の中身（1件のドキュメントなので docChanges の代わりに文字にして比べる）
       sub(doc(fs, ...B, 'meta', 'candidates'), true, s => {
-        cand = candFromJSON(s.exists() ? s.data() : null);
         if (!s.metadata || !s.metadata.fromCache) this.loaded.cand = true;
-        renderAll();
+        const next = candFromJSON(s.exists() ? s.data() : null), sig = JSON.stringify(candToJSON(next));
+        if (sig === candSig) return;
+        candSig = sig; cand = next;
+        scheduleRender(true);
       });
       renderAll();
     },
@@ -1941,7 +1957,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       }
       liveData = all.filter(x => !x.deleted);
       deletedLiveData = all.filter(x => x.deleted).sort((a, b) => (b.deletedAt || 0) - (a.deletedAt || 0));
-      renderAll();
+      scheduleRender(true);
     },
     denied(d) {
       if (Date.now() - this.deniedAt > 3000) toast(`「${(d && d.liveName) || 'このライブ'}」は${d && d.createdBy ? this.whoSan(d.createdBy) : 'ほかの人'}が作った記録なので、セトリなどの共有の内容は変更できません（行った・チェキ・メモは保存しました）`, 'error');
@@ -1957,7 +1973,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         const { id: _i, personalOnly, ...body } = entry;
         const i = this.personalRaw.findIndex(x => x.id === id);
         if (i >= 0) this.personalRaw[i] = { ...entry }; else this.personalRaw.push({ ...entry });
-        if (!this.space) { [liveData, deletedLiveData].forEach(arr => { const k = arr.findIndex(x => x.id === id); if (k >= 0) arr.splice(k, 1); }); (entry.deleted ? deletedLiveData : liveData).push(entry); renderAll(); }
+        if (!this.space) { [liveData, deletedLiveData].forEach(arr => { const k = arr.findIndex(x => x.id === id); if (k >= 0) arr.splice(k, 1); }); (entry.deleted ? deletedLiveData : liveData).push(entry); scheduleRender(true); }
         else this.rebuild();
         setDoc(doc(fs, 'users', this.uid, 'lives', id), JSON.parse(JSON.stringify(body))).catch(writeError);
         return true;
@@ -2073,12 +2089,12 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       const { id, ...body } = p;
       const i = pendingData.findIndex(x => x.id === id);
       if (i >= 0) pendingData[i] = p; else pendingData.push(p);
-      renderAll();
+      scheduleRender();
       return setDoc(doc(fs, ...this.base(), 'pending', id), JSON.parse(JSON.stringify(body))).catch(writeError);
     },
     deletePending(id) {
       pendingData = pendingData.filter(x => x.id !== id);
-      renderAll();
+      scheduleRender();
       return deleteDoc(doc(fs, ...this.base(), 'pending', id)).catch(writeError);
     },
     saveCandidates() {
@@ -2122,7 +2138,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         for (const x of lives) await put(doc(fs, 'users', uid, 'lives', x.id), { migrated: true }, { merge: true });
         await flush();
         progress && progress('仕上げています…');
-      } finally { renderPaused = false; }
+      } finally { renderPaused = false; scheduleRender(true); }
       await setDoc(doc(fs, 'users', uid, 'meta', 'profile'), { space: sid }, { merge: true });
       return sid;
     },
@@ -7732,9 +7748,28 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     renderTTGroups(); // ライブ一覧の「TimeTreeで予定を更新」の表示もここで決まる
     checkJoinLink();
   }
+  // 続けて届く知らせの描画を1フレームに1回へまとめる（Firestoreの購読と Store の書き込みから使う）
+  // ・候補の集計（rebuildView）は自動承認などの判定にも使うので、ライブ・候補が変わったとき（dataChanged）はその場で行い、画面の描画だけを遅らせる
+  // ・画面が裏にあると requestAnimationFrame が止まるので、タイマーでも描く（早いほうで1回だけ）
+  let drawRaf = 0, drawTimer = 0;
+  function cancelScheduled() { cancelAnimationFrame(drawRaf); clearTimeout(drawTimer); drawRaf = drawTimer = 0; }
+  function scheduleRender(dataChanged) {
+    markTabsDirty();
+    if (renderPaused) return; // 再開したときの renderAll で描く
+    if (dataChanged) rebuildView();
+    if (drawTimer) return;
+    const run = () => {
+      cancelScheduled();
+      if (renderPaused) return;
+      drawCommon();
+      if (tabDirty.has(currentTab)) drawTab(currentTab);
+    };
+    drawRaf = requestAnimationFrame(run); drawTimer = setTimeout(run, 200);
+  }
   function renderAll() {
     markTabsDirty();
     if (renderPaused) return;
+    cancelScheduled();
     rebuildView();
     drawCommon();
     drawTab(currentTab);
