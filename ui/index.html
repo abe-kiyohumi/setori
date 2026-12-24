@@ -2348,9 +2348,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
 
   // ================= タブ =================
   document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
-  // 絞り込みは「ライブ一覧・ランキング」と「振り返り」で別々に覚える（片方を変えても他方に影響しない）
+  // 絞り込みは「ライブ一覧」「ランキング」「振り返り」の3画面で別々に覚える（どれを変えても他に影響しない。初回は「すべて」から）
   let filterCtx = 'list';
-  const filterStates = { list: null, look: null };
+  const filterStates = { list: null, ranking: null, look: null };
   const captureFilters = () => ({ fYear, fGroup, fLineup, fAtt, fKind, fType, fFill, fFrom, fTo, fSong, fFirst, fLast, fVenue, fCostume, fMember });
   function applyFilters(s) {
     ({ fYear, fGroup, fLineup, fAtt, fKind, fType, fFill, fFrom, fTo, fSong, fFirst, fLast, fVenue, fCostume, fMember } = s
@@ -2360,7 +2360,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     $('costumeFilter').value = fCostume; $('memberFilter').value = fMember;
   }
   function switchFilterCtx(name) {
-    const ctx = name === 'look' ? 'look' : 'list';
+    if (!Object.prototype.hasOwnProperty.call(filterStates, name)) return; // 絞り込みのない画面では今の条件をそのまま保持
+    const ctx = name;
     if (ctx === filterCtx) return;
     filterStates[filterCtx] = captureFilters();
     filterCtx = ctx;
@@ -5705,6 +5706,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       '集計は上の絞り込みとは別に、その年の「今日まで」の記録から行う（これからのライブは入れない）。都道府県は地図で色分け表示（行った県は青・行っていない県は灰色）',
       '会場に都道府県を登録できる（候補の管理 → 会場）。判定は登録した都道府県を優先し、なければ会場名の地名（都道府県名・主な都市名）から判定、判定できないものは「判定できず」に入る',
       'ベストセトリ・ベストライブを年ごとに自分で選んで保存できる（自分だけの設定。未選択のときは「未選択」）',
+      '絞り込み：「ライブ一覧」「ランキング」「振り返り」の3画面で別々に覚えるようにした（ランキングで絞り込んでもライブ一覧に影響せず、逆も同じ。一曲目・締め曲を含む全条件）',
       '「画像を作る」でまとめ（都道府県地図・ベストセトリ／ベストライブ含む）を画像（PNG）にできる。「画像を保存（PNG）」から保存するか、スマホでは表示された画像を長押しして保存する（画像の中身は今後整理していく）',
     ] },
     { v: '5.10.3', date: '2026/12/24', items: [
