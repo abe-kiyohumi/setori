@@ -1006,6 +1006,17 @@ body.look-mode:not(.look-filters-open) #filterPanel h2 { font-size: 1rem; }
       </div>
       <div id="logList" class="log-list"></div>
     </details>
+    <details id="approvedBox" class="panel inset" hidden>
+      <summary style="cursor:pointer"><b id="approvedTitle">承認済み</b></summary>
+      <p class="hint">確認待ちから承認・確定して記録したライブです（自動承認と手動の確定の両方。自分の分も含みます）。内容を見て問題なければ「確認済みにする」で消せます（あなたの画面からだけ消えます）。</p>
+      <div class="row" style="flex-wrap:wrap;gap:6px;align-items:center">
+        <label class="hint"><input type="checkbox" id="approvedAll"> すべて選ぶ</label>
+        <button type="button" id="approvedDismissSel" class="btn sm">選んだものを確認済みにする</button>
+        <button type="button" id="approvedDismissAll" class="btn sm">すべて確認済みにする</button>
+      </div>
+      <div id="approvedList" class="log-list"></div>
+      <p id="approvedMore" class="hint" hidden></p>
+    </details>
     <div id="pendingList" class="lives"></div>
     <details id="rejectedBox" class="panel inset" hidden>
       <summary style="cursor:pointer"><b id="rejectedTitle">却下したもの</b></summary>
@@ -1739,6 +1750,10 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     // membersSeen：参加者の一覧を一度でも読んだ（キャッシュ可）／membersLoaded・spaceLoaded：サーバーから読んだ
     nameState: 'unknown', membersSeen: false, membersLoaded: false, spaceLoaded: false, nameSyncTried: new Set(),
     isOwner() { return !!(this.space && this.space.owner === this.uid); },
+    // 共同管理者（spaces の coAdmins に入っている参加者）。付け外しは管理者だけ。リストが無いスペースは従来どおり
+    isCoAdmin() { return !!(this.space && Array.isArray(this.space.coAdmins) && this.space.coAdmins.includes(this.uid)); },
+    // 管理者と同等の編集権限（共有内容の変更・削除、招待リンク作成）
+    canAdmin() { return this.isOwner() || this.isCoAdmin(); },
     base() { return this.space ? ['spaces', this.space.id] : ['users', this.uid]; },
     // 前回の自動チェックの日時を、成功したアカウントの分だけ更新する（merge なので、ほかのアカウントの日時は変わらない）
     async saveAutoCheck(list) {
@@ -1751,7 +1766,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     canEdit(d) {
       if (!this.space || !d || d.personalOnly || kindOf(d) !== 'live') return true;
       const raw = this.sharedRaw.find(x => x.id === d.id);
-      return !raw || !raw.createdBy || raw.createdBy === this.uid || this.isOwner();
+      return !raw || !raw.createdBy || raw.createdBy === this.uid || this.canAdmin();
     },
     // 共有相手の表示名（uid から引く）。記録に保存されている createdByName・name などは使わない
     // real：本人が決めたユーザー名かどうか（「さん」を付けてよいか）
@@ -1847,7 +1862,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       if (sid) {
         try {
           const sp = await getDoc(doc(fs, 'spaces', sid));
-          if (sp.exists()) { const d = sp.data(); this.space = { id: sid, owner: d.owner, ownerName: d.ownerName || '', ownerNameSet: !!d.ownerNameSet, name: d.name || '' }; this.spaceLoaded = !sp.metadata.fromCache; }
+          if (sp.exists()) { const d = sp.data(); this.space = { id: sid, owner: d.owner, ownerName: d.ownerName || '', ownerNameSet: !!d.ownerNameSet, name: d.name || '', coAdmins: Array.isArray(d.coAdmins) ? d.coAdmins : [] }; this.spaceLoaded = !sp.metadata.fromCache; }
         } catch (e) { if (gen === this.dataGen) toast('共有スペースを開けませんでした（参加が取り消されたか、Firestoreのルールが未設定です）。自分だけの記録を表示します。', 'error'); }
         if (gen !== this.dataGen) return;
       }
@@ -1868,10 +1883,10 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         this.dataUnsubs.push(onSnapshot(doc(fs, 'spaces', sid), { includeMetadataChanges: true }, snap => {
           if (!this.space || this.space.id !== sid || !snap.exists()) return;
           const d = snap.data();
-          Object.assign(this.space, { ownerName: d.ownerName || '', ownerNameSet: !!d.ownerNameSet, name: d.name || '' });
+          Object.assign(this.space, { ownerName: d.ownerName || '', ownerNameSet: !!d.ownerNameSet, name: d.name || '', coAdmins: Array.isArray(d.coAdmins) ? d.coAdmins : [] });
           if (!snap.metadata.fromCache) this.spaceLoaded = true;
           this.syncMyName(false);
-          const sig = JSON.stringify([this.space.ownerName, this.space.ownerNameSet, this.space.name]);
+          const sig = JSON.stringify([this.space.ownerName, this.space.ownerNameSet, this.space.name, this.space.coAdmins]);
           if (sig === spaceSig) return; // 表示に使う中身が変わっていない
           spaceSig = sig;
           scheduleRender();
@@ -1988,7 +2003,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       const { shared, personal } = splitEntry(entry);
       shared.createdBy = raw ? (raw.createdBy || this.uid) : this.uid;
       shared.createdByName = raw ? (raw.createdByName || '') : this.userName;
-      const may = !raw || !raw.createdBy || raw.createdBy === this.uid || this.isOwner();
+      const may = !raw || !raw.createdBy || raw.createdBy === this.uid || this.canAdmin();
       const changed = !raw || sharedSig({ ...raw, id: undefined }) !== sharedSig(shared);
       if (changed && may) {
         shared.updatedBy = this.uid; shared.updatedByName = this.userName;
@@ -2055,7 +2070,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     purgeLive(id) {
       const raw = this.space && this.sharedRaw.find(x => x.id === id);
       if (raw) {
-        if (!(raw.createdBy === this.uid || this.isOwner())) { this.denied(raw); return false; }
+        if (!(raw.createdBy === this.uid || this.canAdmin())) { this.denied(raw); return false; }
         this.sharedRaw = this.sharedRaw.filter(x => x.id !== id); this.rebuild();
         deleteDoc(doc(fs, 'spaces', this.space.id, 'lives', id)).catch(writeError);
         deleteDoc(doc(fs, 'users', this.uid, 'personal', id)).catch(() => {});
@@ -2118,7 +2133,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       const put = async (ref, data, opt) => { if (opt) batch.set(ref, data, opt); else batch.set(ref, data); n++; if (n >= 400) await flush(); };
       renderPaused = true;
       try {
-        await setDoc(doc(fs, 'spaces', sid), { owner: uid, ownerName: this.userName, ownerNameSet: !!this.userName, name: name || 'セトリ記録帳', createdAt: Date.now() });
+        await setDoc(doc(fs, 'spaces', sid), { owner: uid, ownerName: this.userName, ownerNameSet: !!this.userName, name: name || 'セトリ記録帳', coAdmins: [], createdAt: Date.now() });
         await setDoc(doc(fs, 'spaces', sid, 'meta', 'candidates'), candToJSON(cand));
         const lives = this.personalRaw.filter(x => kindOf(x) === 'live' && !x.migrated && !x.deleted);
         for (let i = 0; i < lives.length; i++) {
@@ -2192,7 +2207,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       return list.length;
     },
     async createInvite() {
-      if (!this.isOwner()) throw new Error('招待できるのは管理者だけです');
+      if (!this.canAdmin()) throw new Error('招待できるのは管理者と共同管理者だけです');
       const abc = 'abcdefghijkmnpqrstuvwxyz23456789'; const r = crypto.getRandomValues(new Uint8Array(14));
       const code = [...r].map(x => abc[x % abc.length]).join('');
       await setDoc(doc(fs, 'spaces', this.space.id, 'invites', code), { createdBy: this.uid, createdAt: Date.now() });
@@ -2210,6 +2225,16 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     async removeMember(uid) {
       if (!this.isOwner()) return;
       await deleteDoc(doc(fs, 'spaces', this.space.id, 'members', uid));
+      // 共同管理者のまま参加を取り消したら、権限も外す（残すと再参加したときに権限が戻ってしまう）
+      if ((this.space.coAdmins || []).includes(uid)) await this.setCoAdmin(uid, false);
+    },
+    // 共同管理者の付け外し（管理者だけ。spaces の coAdmins を書き換える。owner は変えない）
+    async setCoAdmin(uid, on) {
+      if (!this.isOwner()) throw new Error('共同管理者を付け外しできるのは管理者だけです');
+      const cur = Array.isArray(this.space.coAdmins) ? this.space.coAdmins : [];
+      const next = on ? [...new Set([...cur, uid])] : cur.filter(x => x !== uid);
+      await updateDoc(doc(fs, 'spaces', this.space.id), { coAdmins: next });
+      this.space.coAdmins = next;
     },
   };
   function writeError(e) {
@@ -2977,7 +3002,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     if (Store.putLive(entry)) toast((wasEdit ? '更新しました' : '保存しました') + learned);
     if (donePending) {
       if (donePendingData) learnFromConfirm(donePendingData, entry);
-      Store.addLog({ type: 'pending', how: 'フォームで修正して保存', liveId: entry.id, date: entry.date, group: entry.group, liveName: entry.liveName || '', songs: partsOf(entry).reduce((a, x) => a + splitSongs(x.setlist).length, 0) });
+      Store.addLog({ type: 'pending', how: 'フォームで修正して保存', liveId: entry.id, date: entry.date, group: entry.group, liveName: entry.liveName || '', songs: partsOf(entry).reduce((a, x) => a + splitSongs(x.setlist).length, 0), tweets: (donePendingData.tweets || []).map(t => t && t.url).filter(Boolean) });
       Store.deletePending(donePending); showTab('pending');
     }
   });
@@ -5912,6 +5937,12 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.10.10', date: '2026/12/25', items: [
+      '共有スペースに共同管理者を追加できるようにした：管理者は参加者一覧から共同管理者を付け外しできる。共同管理者は共有の記録（ライブ・衣装の写真など）の変更・削除と招待リンクの作成ができる。管理者の変更・共同管理者の付け外し・参加の取り消しは管理者だけ。使うにはFirestoreのルールの更新が必要',
+    ] },
+    { v: '5.10.9', date: '2026/12/25', items: [
+      '確認待ちタブに「承認済み」を追加：確認待ちから承認・確定して記録したライブ（自動承認と手動の確定の両方、自分の分も含む）を、日付・グループ・ライブ名・曲数・承認日時・出典リンクつきで新しい順に直近100件まで表示する。「確認済みにする」で自分の画面から消せる（「みんなが記録したもの」と同じ仕組み）',
+    ] },
     { v: '5.10.8', date: '2026/12/25', items: [
       '確認待ちの確定基準を変更：TimeTreeの予定・記録済みのライブに対応付けられていなくても、日付とセトリ（2曲以上）があれば確定してよい（会場は必須ではない）。未登録曲・複数ライブ混在・書き込み先が曖昧・既存セトリあり・権限なしなど、ほかの理由があるものは今までどおり止める',
       'FES☆TIVEの確認待ちを確定するときは、出典ツイートの日付をライブの日付にする（すでにある確認待ちの日付が次回ライブの日付にずれていても、確定時に直して登録する。出典ツイートの日付が複数あるものは確定せず確認待ちに残す）',
@@ -6502,14 +6533,14 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       const { entry, final: next } = buildConfirmed(p, t);
       Store.putLive(entry);
       learnFromConfirm(p, next);
-      Store.addLog({ type: 'pending', how: '確定', liveId: next.id, date: next.date, group: next.group, liveName: next.liveName || '', songs: partsOf(next).reduce((a, x) => a + splitSongs(x.setlist).length, 0) });
+      Store.addLog({ type: 'pending', how: '確定', liveId: next.id, date: next.date, group: next.group, liveName: next.liveName || '', songs: partsOf(next).reduce((a, x) => a + splitSongs(x.setlist).length, 0), tweets: (p.tweets || []).map(t => t && t.url).filter(Boolean) });
       toast(`「${next.liveName || 'ライブ'}」にセットリストを記録しました`);
     } else {
       if (t.same > 1 && !await confirmBox(`${fmtDate(p.date)}の${p.group}には、記録済みのライブが${t.same}件あります。新しいライブとして作成しますか？\n（既存のライブに入れたいときは「フォームで確認・修正」ではなく、一覧からそのライブを編集してください）`)) return;
       const { entry } = buildConfirmed(p, t);
       Store.putLive(entry);
       learnFromConfirm(p, entry);
-      Store.addLog({ type: 'pending', how: '確定', liveId: entry.id, date: entry.date, group: entry.group, liveName: entry.liveName || '', songs: partsOf(entry).reduce((a, x) => a + splitSongs(x.setlist).length, 0) });
+      Store.addLog({ type: 'pending', how: '確定', liveId: entry.id, date: entry.date, group: entry.group, liveName: entry.liveName || '', songs: partsOf(entry).reduce((a, x) => a + splitSongs(x.setlist).length, 0), tweets: (p.tweets || []).map(t => t && t.url).filter(Boolean) });
       toast(`「${entry.liveName || 'ライブ'}」を記録しました（グループ全体・行っていない扱い）`);
     }
     Store.deletePending(p.id);
@@ -7586,13 +7617,17 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         <p id="spaceProgress" class="hint"></p>`;
       return;
     }
-    const owner = Store.isOwner();
+    const owner = Store.isOwner(), canAdmin = Store.canAdmin();
     const ownerRow = `<div class="member-row"><span><b>${esc(Store.who(Store.space.owner))}</b> <span class="hint">管理者${owner ? '（あなた）' : ''}</span></span></div>`;
-    const rows = Store.members.sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0)).map(m => `<div class="member-row"><span>${esc(Store.who(m.uid))}${m.uid === Store.uid ? ' <span class="hint">（あなた）</span>' : ''}</span>${owner && m.uid !== Store.uid ? `<button type="button" class="btn sm danger" data-rmmember="${esc(m.uid)}" data-name="${esc(Store.person(m.uid).real ? Store.whoSan(m.uid) : 'この参加者（ユーザー名未設定）')}">参加を取り消す</button>` : ''}</div>`).join('');
-    box.innerHTML = nameRow + `<p class="hint">共有スペース「${esc(Store.space.name)}」に${owner ? '管理者として' : ''}参加しています。グループ全体の記録はみんなで共有し、「行った」の印と、公開しないチェキ・メモはあなただけのものです。記録のセトリなどを変えられるのは、作った人と管理者だけです。</p>
+    const rows = Store.members.sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0)).map(m => {
+      const co = (Store.space.coAdmins || []).includes(m.uid);
+      const nm = esc(Store.person(m.uid).real ? Store.whoSan(m.uid) : 'この参加者（ユーザー名未設定）');
+      return `<div class="member-row"><span>${esc(Store.who(m.uid))}${co ? ' <span class="hint">共同管理者</span>' : ''}${m.uid === Store.uid ? ' <span class="hint">（あなた）</span>' : ''}</span>${owner && m.uid !== Store.uid ? `<span class="row" style="gap:4px"><button type="button" class="btn sm" data-coadmin="${esc(m.uid)}" data-on="${co ? '' : '1'}" data-name="${nm}">${co ? '共同管理者を外す' : '共同管理者にする'}</button><button type="button" class="btn sm danger" data-rmmember="${esc(m.uid)}" data-name="${nm}">参加を取り消す</button></span>` : ''}</div>`;
+    }).join('');
+    box.innerHTML = nameRow + `<p class="hint">共有スペース「${esc(Store.space.name)}」に${owner ? '管理者として' : Store.isCoAdmin() ? '共同管理者として' : ''}参加しています。グループ全体の記録はみんなで共有し、「行った」の印と、公開しないチェキ・メモはあなただけのものです。記録のセトリなどを変えられるのは、作った人と管理者・共同管理者だけです。${owner ? '共同管理者は参加者一覧から付け外しできます（付け外しは管理者だけ）。' : ''}</p>
       ${Store.notShared().length ? `<div class="dupbox"><b>まだ共有に入っていないあなたのライブが${Store.notShared().length}件あります</b>（参加する前に記録したものなど）。今はあなただけに見えています。<div style="margin-top:6px"><button type="button" id="addOwnShared" class="btn sm primary">共有に追加する</button></div></div>` : ''}
       <h3>参加している人</h3>${ownerRow}${rows || '<p class="hint">まだ誰も参加していません</p>'}
-      ${owner ? `<h3>招待する</h3><p class="hint">招待リンクを作って、参加してほしい人に送ってください。相手がログインしてリンクを開くと参加できます。リンクは何人でも使えるので、知らない人には渡さないでください。</p>
+      ${canAdmin ? `<h3>招待する</h3><p class="hint">招待リンクを作って、参加してほしい人に送ってください。相手がログインしてリンクを開くと参加できます。リンクは何人でも使えるので、知らない人には渡さないでください。</p>
         <button type="button" id="inviteCreate" class="btn">招待リンクを作る</button><div id="inviteOut" style="margin-top:8px">${inviteHTML()}</div>` : ''}
       <div class="actions"><button type="button" id="spaceLeave" class="btn">${owner ? '共有スペースから離れる（自分だけの記録に戻す）' : '共有スペースから抜ける'}</button></div>`;
   }
@@ -7622,6 +7657,10 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       } else if (t.id === 'spaceLeave') {
         if (!await confirmBox(Store.isOwner() ? '共有スペースから離れて、自分だけの記録（共有する前のデータ）に戻しますか？共有スペースと仲間の記録はそのまま残り、あとで戻れます。' : '共有スペースから抜けますか？もう一度参加するには、招待リンクが必要です。')) return;
         await Store.leave(); toast('自分だけの記録に戻しました');
+      } else if (t.dataset.coadmin) {
+        const on = !!t.dataset.on;
+        if (!await confirmBox(on ? `${t.dataset.name || 'この参加者'}を共同管理者にしますか？\n共有の記録の変更・削除と招待リンクの作成ができるようになります。` : `${t.dataset.name || 'この参加者'}の共同管理者を外しますか？`)) return;
+        await Store.setCoAdmin(t.dataset.coadmin, on); toast(on ? '共同管理者にしました' : '共同管理者を外しました'); renderShare();
       } else if (t.dataset.rmmember) {
         if (!await confirmBox(`${t.dataset.name || 'この参加者'}の参加を取り消しますか？`)) return;
         await Store.removeMember(t.dataset.rmmember); toast('参加を取り消しました');
@@ -7685,6 +7724,54 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       if (!l) return;
       // 先にライブ一覧へ切り替えてから日付を設定する。先に setDay すると、直前に見ていた
       // ランキング／振り返り側の絞り込み条件として日付が保存され、ライブ一覧がその日に絞られない
+      showTab('list');
+      if (scope !== 'all') setScope('all');
+      calMonth = (l.date || '').slice(0, 7); setDay(l.date);
+    }
+  });
+
+// ================= 承認済み（確認待ちから承認・確定した記録。自分の分も含む） =================
+  // ログ（meta/log_…）のうち type:'pending' を新しい順に直近100件まで出す。「確認済み」は seenLogs を流用するので、
+  // 「みんなが記録したもの」で確認済みにしたものはここにも出ない（逆も同じ）
+  const approvedLogs = () => Store.logs.filter(l => l.type === 'pending' && !Store.seenLogs[l.id]).sort((a, b) => (b.at || 0) - (a.at || 0));
+  function renderApproved() {
+    const box = $('approvedBox');
+    const all = approvedLogs(), list = all.slice(0, 100);
+    box.hidden = !all.length;
+    if (!all.length) return;
+    $('approvedTitle').textContent = `承認済み（${all.length}件）`;
+    const keep = new Set([...document.querySelectorAll('#approvedList .appr-chk:checked')].map(c => c.value));
+    const when = t => { const d = new Date(t || Date.now()), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
+    $('approvedList').innerHTML = list.map(l => {
+      const d = liveData.find(x => x.id === l.liveId);
+      const src = (Array.isArray(l.tweets) ? l.tweets : []).filter(u => typeof u === 'string' && /^https:\/\//.test(u));
+      return `<div class="log-row"><input type="checkbox" class="appr-chk" value="${esc(l.id)}" ${keep.has(l.id) ? 'checked' : ''} aria-label="選ぶ">
+        <div class="log-main"><div><b>${esc(fmtDate(l.date))}</b> ${esc(l.group || '')}　${esc(l.liveName || (d && d.liveName) || 'ライブ')}${l.songs ? `<span class="hint">（${l.songs}曲）</span>` : ''}</div>
+        <div class="log-who">${l.auto ? '自動承認' : esc(l.how || '確定')}・${esc(Store.whoSan(l.uid))}・${when(l.at)}${src.length ? '・' + src.map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener">出典${src.length > 1 ? i + 1 : ''}</a>`).join(' ') : ''}</div></div>
+        <div class="row" style="gap:4px">${d ? `<button type="button" class="btn sm" data-apprview="${esc(l.id)}">見る</button>` : '<span class="hint">削除済み</span>'}<button type="button" class="btn sm" data-appr-ok="${esc(l.id)}">確認済み</button></div></div>`;
+    }).join('');
+    $('approvedMore').hidden = all.length <= list.length;
+    if (all.length > list.length) $('approvedMore').textContent = `ほか${all.length - list.length}件あります（新しい順に100件まで表示しています）`;
+    $('approvedAll').checked = list.length > 0 && list.every(l => keep.has(l.id));
+  }
+  $('approvedAll').addEventListener('change', e => { document.querySelectorAll('#approvedList .appr-chk').forEach(c => { c.checked = e.target.checked; }); });
+  $('approvedDismissSel').addEventListener('click', () => {
+    const ids = [...document.querySelectorAll('#approvedList .appr-chk:checked')].map(c => c.value);
+    if (!ids.length) return toast('確認済みにするものを選んでください', 'error');
+    Store.dismissLogs(ids); toast(`${ids.length}件を確認済みにしました`);
+  });
+  $('approvedDismissAll').addEventListener('click', async () => {
+    const ids = approvedLogs().map(l => l.id);
+    if (!ids.length) return;
+    if (!await confirmBox(`${ids.length}件をすべて確認済みにしますか？`)) return;
+    Store.dismissLogs(ids); toast(`${ids.length}件を確認済みにしました`);
+  });
+  $('approvedList').addEventListener('click', e => {
+    const ok = e.target.closest('[data-appr-ok]'), view = e.target.closest('[data-apprview]');
+    if (ok) { Store.dismissLogs([ok.dataset.apprOk]); toast('確認済みにしました'); return; }
+    if (view) {
+      const l = Store.logs.find(x => x.id === view.dataset.apprview);
+      if (!l) return;
       showTab('list');
       if (scope !== 'all') setScope('all');
       calMonth = (l.date || '').slice(0, 7); setDay(l.date);
@@ -7806,7 +7893,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // タブごとの描画。表示中のタブだけを描き、ほかのタブは tabDirty に「要再描画」の印を付けておき、開いたときに描く（showTab）
   const TAB_DRAW = {
     entry() { renderCostumePreview(); updateXSearchBtn(); },
-    pending() { renderPending(); renderAutoGroups(); renderAutoWordsInfo(); renderLogs(); },
+    pending() { renderPending(); renderAutoGroups(); renderAutoWordsInfo(); renderLogs(); renderApproved(); },
     list() { populateFilters(); renderCalendar(); if (lview === 'list') renderList(); },
     look() { if (typeof renderLook === 'function') { populateFilters(); renderLook(); } }, // 振り返りはUI版だけにある
     ranking() { populateFilters(); renderRankings(); renderSummary(); },
