@@ -2998,6 +2998,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       const add = tags.filter(t => !cur.includes(t));
       if (add.length) { cand.setoriTags[entry.group] = [...cur, ...add]; Store.saveCandidates(); learned += `。#${add.join('、#')} をセトリ用ハッシュタグとして覚えました`; }
     }
+    if (old && old.src && !entry.src) entry.src = old.src;
+    if (donePendingData) { const ms = mergeSrc(entry.src, donePendingData); if (ms) entry.src = ms; }
     resetForm();
     if (Store.putLive(entry)) toast((wasEdit ? '更新しました' : '保存しました') + learned);
     if (donePending) {
@@ -3042,6 +3044,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     formTT = tm ? { block: tm.block, id: d.timetreeId || ttIdFromUrl(tm.url), cal: d.timetreeCal || '' } : (d.timetreeId ? { block: '', id: d.timetreeId, cal: d.timetreeCal || '' } : null);
     F.memo.value = tm ? tm.rest : (d.memo || '');
     showFormTT();
+    if (typeof showLiveSourcePanel === 'function') showLiveSourcePanel(d);
     currentMembers = [...(d.members || [])]; chekiRemoved = new Set();
     $('noCheki').checked = !!d.noCheki;
     formParts = clone(partsOf(d)); loadPartToForm(0);
@@ -5937,6 +5940,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.10.12', date: '2026/12/25', items: [
+      'ライブ一覧からの記録修正でも、確認待ちと同じ「元の情報（ツイート・TimeTree）」パネルを読めるようにした。確定・保存時にツイート本文とTimeTree予定をライブ記録へ保存し、それ以前の記録は承認ログ・メモの出典URLからリンクを出して、本文は取得できれば表示する（取得できなくても編集はできる）',
+    ] },
     { v: '5.10.10', date: '2026/12/25', items: [
       '共有スペースに共同管理者を追加できるようにした：管理者は参加者一覧から共同管理者を付け外しできる。共同管理者は共有の記録（ライブ・衣装の写真など）の変更・削除と招待リンクの作成ができる。管理者の変更・共同管理者の付け外し・参加の取り消しは管理者だけ。使うにはFirestoreのルールの更新が必要',
     ] },
@@ -6465,6 +6471,59 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     if (rawVenue && final.venue && nkey(rawVenue) !== nkey(final.venue)) L.venues[nkey(rawVenue)] = final.venue;
     cap(L.names); cap(L.types); cap(L.venues);
   }
+
+  // 確定時に元の情報（ツイート本文・ライブ情報の元の投稿・TimeTree予定）をライブ記録へ保存する形
+  const srcTweet = t => t && t.url ? { url: String(t.url), account: String(t.account || ''), date: String(t.date || ''), text: String(t.text || '').slice(0, 2000) } : null;
+  function srcOfPending(p) {
+    const tt = p.timetree || null;
+    const src = {
+      tweets: (p.tweets || []).map(srcTweet).filter(Boolean),
+      infoTweets: (Array.isArray(p.infoTweets) ? p.infoTweets : []).map(srcTweet).filter(Boolean),
+    };
+    if (tt) src.timetree = { title: String(tt.title || ''), venue: String(tt.venue || ''), time: String(tt.time || ''), note: String(tt.note || '').slice(0, 2000), url: String(tt.url || ''), id: String(tt.id || ''), alias: String(tt.alias || '') };
+    return (src.tweets.length || src.infoTweets.length || src.timetree) ? src : null;
+  }
+  function mergeSrc(oldSrc, p) {
+    const add = srcOfPending(p);
+    if (!add) return oldSrc || null;
+    if (!oldSrc) return add;
+    const dedupe = (a, b) => { const seen = new Set((a || []).map(t => t.url)); return [...(a || []), ...(b || []).filter(t => !seen.has(t.url))]; };
+    const out = { tweets: dedupe(oldSrc.tweets, add.tweets), infoTweets: dedupe(oldSrc.infoTweets, add.infoTweets) };
+    const tt = add.timetree || oldSrc.timetree;
+    if (tt) out.timetree = tt;
+    return out;
+  }
+  // ライブ一覧からの記録修正でも元の情報パネルを出す。本文が保存されていない既存分は
+  // 承認ログ・メモの出典URLからリンクを出し、本文は取得できれば後から埋める（失敗しても編集は妨げない）
+  function showLiveSourcePanel(d) {
+    const box = $('srcPanel');
+    const src = d.src || {};
+    const tm = splitTTMemo(d.memo);
+    const tt = src.timetree || null;
+    const logUrls = (Store.logs || []).filter(l => l.liveId === d.id).flatMap(l => Array.isArray(l.tweets) ? l.tweets : []);
+    const memoUrls = [...String(d.memo || '').matchAll(/元ツイート:\s*(https?:\/\/\S+)/g)].map(m => m[1]);
+    const tweets = [...(src.tweets || [])];
+    [...logUrls, ...memoUrls].forEach(u => { if (u && !tweets.some(t => t.url === u)) tweets.push({ url: u, account: '', date: '', text: '' }); });
+    const infoTweets = src.infoTweets || [];
+    if (!tt && !tm && !tweets.length && !infoTweets.length) { box.hidden = true; $('srcBody').innerHTML = ''; return; }
+    const ttText = tt ? [tt.title ? '■ ' + tt.title : '', `日付: ${fmtDate(d.date)}${tt.time ? ' ' + tt.time : ''}`, tt.venue ? '会場: ' + tt.venue : '', tt.note ? '\n' + tt.note : ''].filter(Boolean).join('\n') : (tm ? tm.block : '');
+    const ttUrl = (tt && tt.url) || (tm && tm.url) || '';
+    const ttHtml = ttText || ttUrl ? `<div class="src-item"><h4>TimeTreeの予定</h4><div class="src-text">${esc(ttText)}</div>${ttUrl ? `<a href="${esc(ttUrl)}" target="_blank" rel="noopener">TimeTreeで開く</a>` : ''}</div>` : '';
+    const twItem = (t, i, label) => `<div class="src-item"><h4>${label}${t.account ? '：@' + esc(t.account) : ''}${t.date ? ' ' + esc(fmtDate(t.date)) : ''}</h4><div class="src-text" id="srcTw${i}">${t.text ? linkify(t.text) : '（本文は保存されていません）'}</div><a href="${esc(t.url)}" target="_blank" rel="noopener">Xで開く</a></div>`;
+    const twHtml = tweets.map((t, i) => twItem(t, i, 'ツイート' + (tweets.length > 1 ? i + 1 : ''))).join('');
+    const infoHtml = infoTweets.map((t, i) => twItem(t, 'i' + i, 'ライブ情報の元')).join('');
+    $('srcBody').innerHTML = ttHtml + twHtml + infoHtml;
+    box.hidden = false; box.open = true;
+    // 本文未保存の分は取得を試みる（失敗したらリンク表示のまま）
+    [...tweets.map((t, i) => [t, 'srcTw' + i]), ...infoTweets.map((t, i) => [t, 'srcTwi' + i])].forEach(async ([t, id]) => {
+      if (t.text || !tweetId(t.url)) return;
+      try {
+        const info = await fetchTweetInfo(t.url);
+        const el = $(id);
+        if (el && info && info.text) el.innerHTML = linkify(info.text);
+      } catch (e) { /* 取得できなくても編集は続けられる */ }
+    });
+  }
   // 記録画面に、元のツイートの文章とTimeTreeの情報を出す
   function showSourcePanel(p) {
     const box = $('srcPanel');
@@ -6502,6 +6561,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       const d = t.live;
       const memo = [d.memo || '', ...pendTweetMemo(p, d.memo)].filter(Boolean).join('\n');
       const next = { ...d, liveName: d.liveName || best.liveName || '', venue: d.venue || best.venue || '', liveType: d.liveType || best.liveType || '', memo, updatedAt: Date.now() };
+      const mergedSrc = mergeSrc(d.src, p); if (mergedSrc) next.src = mergedSrc;
       if (!(d.members || []).length && (p.members || []).length) next.members = [...p.members];
       if (p.startTime && !d.startTime && !(p.timetree && p.timetree.time)) next.startTime = p.startTime;
       return { entry: withParts(next, mergeParts(partsOf(d), parts)), final: next };
@@ -6519,6 +6579,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       memo, createdAt: Date.now(), updatedAt: Date.now(),
     }, parts);
     if (tt && tt.id) { entry.timetreeId = String(tt.id); if (tt.alias) entry.timetreeCal = tt.alias; }
+    const newSrc = srcOfPending(p); if (newSrc) entry.src = newSrc;
     if (p.startTime && !(tt && tt.time)) entry.startTime = p.startTime;
     return { entry, final: entry };
   }
