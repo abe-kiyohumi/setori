@@ -134,6 +134,8 @@ input.count { width: 76px; }
 .stats { display: flex; gap: 24px; flex-wrap: wrap; }
 .stat b { font-family: var(--f-display); font-size: 1.6rem; font-variant-numeric: tabular-nums; color: var(--accent); margin-right: 4px; }
 .lives { display: flex; flex-direction: column; gap: 10px; }
+.more-bar { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 0; }
+.more-bar[hidden] { display: none; }
 .live { border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); padding: 14px; display: grid; grid-template-columns: 1fr auto; gap: 10px; }
 .live .meta { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .live .date { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 0.85rem; }
@@ -505,6 +507,8 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
   .member-row > span { min-width: 0; overflow-wrap: anywhere; }
   .member-row .btn { flex-shrink: 0; }
   #shareBody .actions .btn { white-space: normal; }
+  /* 続けて押したときに画面が拡大しないように（2本指での拡大はそのまま使える） */
+  html, body, a, button, input, select, textarea, label, summary { touch-action: manipulation; }
 </style>
 </head>
 <body class="signed-out">
@@ -1215,6 +1219,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   let lineupWhy = '';     // 体制を自動で選んだ理由
   let costumeImgs = [];   // { id, group, costume, thumb, createdAt }
   let currentLineup = '', lineupManual = false;
+  let viewStale = true;          // ライブ・候補が変わったのに、候補の集計（rebuildView）をまだやり直していない
+  let currentTab = 'entry';      // 表示中のタブ（showTab で変わる）
+  const tabDirty = new Set();    // 内容が変わったが、まだ描き直していないタブ（開いたときに描く）
   let editingId = null, fYear = 'all', fGroup = 'all', fLineup = 'all', sortOrder = 'desc';
   let hideFuture = false, calMonth = '';
   try { hideFuture = localStorage.getItem('setori-hide-future') === '1'; } catch (e) { }
@@ -1292,6 +1299,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       (d.members || []).forEach(m => addTo(view, 'member', g, m));
     });
     buildLineups();
+    viewStale = false;
   }
 
   // ================= ステージ・部 =================
@@ -1332,7 +1340,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     $('attFilterBox').hidden = sc !== 'all'; $('kindFilterBox').hidden = sc === 'all';
     if (sc === 'all') fKind = 'all'; else fAtt = 'all';
     if (!editingId) { $('liveAttended').checked = sc === 'mine'; applyAttend(); }
-    renderAll();
+    renderView();
   }
   document.querySelectorAll('[data-scope]').forEach(b => b.addEventListener('click', () => setScope(b.dataset.scope)));
 
@@ -1538,13 +1546,13 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     init() {
       onAuthStateChanged(auth, user => {
         this.unsubs.forEach(u => u()); this.unsubs = []; this.stopData();
-        liveData = []; deletedLiveData = []; cand = emptyCandidates(); costumeImgs = []; pendingData = [];
+        liveData = []; deletedLiveData = []; cand = emptyCandidates(); costumeImgs = []; pendingData = []; viewStale = true;
         this.space = null; this.profileSpace = null; this.uid = null; this.userName = ''; this.nameState = 'unknown';
         // ユーザーが変わったら、前の人の「読み込み終わった」を残さない（新しい人の startData が終わるまで ready() を false にする）
         this.dataGen++; this.logs = []; this.seenLogs = {}; this.autoCheck = {}; this.autoCheckLoaded = false;
         this.loaded = { lives: false, cand: false, pending: false, personal: false, logs: false };
         showAuth(user);
-        if (!user) { this.uid = null; this.mode = 'signedout'; setSync(); devMemoUser(null); oshiUser(null); yearBestUser(null); renderAll(); return; }
+        if (!user) { this.uid = null; this.mode = 'signedout'; setSync(); devMemoUser(null); oshiUser(null); yearBestUser(null); renderAll(); Object.keys(TAB_DRAW).forEach(drawTab); return; } // ログアウトしたら、開いていないタブにも前の人の内容を残さない
         this.uid = user.uid; this.mode = 'cloud'; setSync();
         // 改善メモ（自分だけ。users/自分のID/meta/devMemo）
         devMemoUser(user.uid); oshiUser(user.uid); yearBestUser(user.uid);
@@ -1561,7 +1569,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
           else if (!snap.metadata.fromCache) { this.userName = ''; this.nameState = 'unset'; }
           // ユーザー名の反映は、下の「スペースが同じなら終わり」より前に行う
           updateNameUI();
-          if (this.userName !== prevName || this.nameState !== prevState) { this.syncMyName(false); renderAll(); }
+          if (this.userName !== prevName || this.nameState !== prevState) { this.syncMyName(false); scheduleRender(); }
           const sid = p.space || '';
           if (sid === this.profileSpace) return;
           this.profileSpace = sid;
@@ -1576,7 +1584,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     async startData(sid) {
       this.stopData();
       const gen = ++this.dataGen; // 読み込みの途中でユーザー・スペースが変わったら、古い読み込みは続けない
-      liveData = []; deletedLiveData = []; cand = emptyCandidates(); costumeImgs = []; pendingData = [];
+      liveData = []; deletedLiveData = []; cand = emptyCandidates(); costumeImgs = []; pendingData = []; viewStale = true;
       this.sharedRaw = []; this.personalRaw = []; this.personalMap = new Map(); this.notes = []; this.members = []; this.logs = []; this.seenLogs = {}; this.space = null;
       // 前回の自動チェックの日時（meta/autoCheck）。前のスペース・アカウントの値は使わない
       this.autoCheck = {}; this.autoCheckLoaded = false; if (typeof renderAutoSince === 'function') renderAutoSince();
@@ -1598,30 +1606,40 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         if (!snap.metadata.fromCache) this.loaded.logs = true;
         if (!firstLogs && !snap.docChanges().length) return;
         firstLogs = false;
-        this.logs = snap.docs.filter(d => d.id.startsWith('log_')).map(d => ({ ...d.data(), id: d.id })); renderAll();
+        this.logs = snap.docs.filter(d => d.id.startsWith('log_')).map(d => ({ ...d.data(), id: d.id })); scheduleRender();
       };
       if (this.space) {
         // 共有スペースそのもの（管理者がユーザー名を変えたら、すぐ反映する）
+        let spaceSig = '';
         this.dataUnsubs.push(onSnapshot(doc(fs, 'spaces', sid), { includeMetadataChanges: true }, snap => {
           if (!this.space || this.space.id !== sid || !snap.exists()) return;
           const d = snap.data();
           Object.assign(this.space, { ownerName: d.ownerName || '', ownerNameSet: !!d.ownerNameSet, name: d.name || '' });
           if (!snap.metadata.fromCache) this.spaceLoaded = true;
           this.syncMyName(false);
-          renderAll();
+          const sig = JSON.stringify([this.space.ownerName, this.space.ownerNameSet, this.space.name]);
+          if (sig === spaceSig) return; // 表示に使う中身が変わっていない
+          spaceSig = sig;
+          scheduleRender();
         }, e => console.warn('共有スペースの情報を読み込めませんでした', e)));
       }
+      let firstOwn = true;
       sub(collection(fs, ...U, 'lives'), true, snap => {
-        this.personalRaw = snap.docs.map(d => ({ ...d.data(), id: d.id }));
         if (!this.space && !snap.metadata.fromCache) this.loaded.lives = true;
         setSync(snap.metadata.fromCache ? 'offline' : 'cloud');
+        if (!firstOwn && !snap.docChanges().length) return; // 中身が変わっていない（サーバーと同期した知らせだけ）
+        firstOwn = false;
+        this.personalRaw = snap.docs.map(d => ({ ...d.data(), id: d.id }));
         this.rebuild();
       });
       if (this.space) {
+        let firstShared = true;
         sub(collection(fs, ...B, 'lives'), true, snap => {
-          this.sharedRaw = snap.docs.map(d => ({ ...d.data(), id: d.id }));
           if (!snap.metadata.fromCache) this.loaded.lives = true;
           setSync(snap.metadata.fromCache ? 'offline' : 'cloud');
+          if (!firstShared && !snap.docChanges().length) return;
+          firstShared = false;
+          this.sharedRaw = snap.docs.map(d => ({ ...d.data(), id: d.id }));
           this.rebuild();
         });
         let first = true;
@@ -1631,24 +1649,27 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
           first = false;
           this.personalMap = new Map(snap.docs.map(d => [d.id, d.data()])); this.rebuild();
         });
-        sub(collection(fs, ...B, 'notes'), false, snap => { this.notes = snap.docs.map(d => ({ ...d.data(), id: d.id })); renderAll(); });
+        sub(collection(fs, ...B, 'notes'), false, snap => { this.notes = snap.docs.map(d => ({ ...d.data(), id: d.id })); scheduleRender(); });
+        let firstMembers = true;
         sub(collection(fs, ...B, 'members'), true, snap => {
-          this.members = snap.docs.map(d => ({ ...d.data(), uid: d.id }));
+          const changed = firstMembers || snap.docChanges().length > 0;
+          firstMembers = false;
+          if (changed) this.members = snap.docs.map(d => ({ ...d.data(), uid: d.id }));
           this.membersSeen = true;
           if (!snap.metadata.fromCache) this.membersLoaded = true;
-          this.syncMyName(false);
-          renderAll();
+          this.syncMyName(false); // 名前の反映は「サーバーから読んだ」知らせだけのときも確かめる
+          if (changed) scheduleRender();
         });
         // だれが確認待ちを記録したか（共有の meta に1件ずつ）と、自分が「確認済み」にしたもの
         sub(collection(fs, ...B, 'meta'), true, onLogs);
-        sub(doc(fs, ...U, 'meta', 'seenLogs'), false, snap => { this.seenLogs = (snap.exists() && snap.data().ids) || {}; renderAll(); });
+        sub(doc(fs, ...U, 'meta', 'seenLogs'), false, snap => { this.seenLogs = (snap.exists() && snap.data().ids) || {}; scheduleRender(); });
       }
       // 共有していないときは、自分の meta の log_…だけを読む（自動承認の記録。「みんなが記録したもの」は自分の分なので出ない）
       else sub(query(collection(fs, ...U, 'meta'), where(documentId(), '>=', 'log_'), where(documentId(), '<', 'log`')), true, onLogs);
       // 衣装の写真（小さいサムネイルだけ購読。大きい写真は開いたときに読む）
       sub(collection(fs, ...B, 'costumeThumbs'), false, snap => {
         costumeImgs = snap.docs.map(d => ({ ...d.data(), id: d.id })).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
-        renderAll();
+        scheduleRender();
       });
       // 確認待ち（自動で見つけたセトリ）
       let firstPend = true;
@@ -1656,7 +1677,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         if (!snap.metadata.fromCache) this.loaded.pending = true; // サーバーから読み込み終わった（0件でも）
         if (!firstPend && !snap.docChanges().length) return;
         firstPend = false;
-        pendingData = snap.docs.map(d => ({ ...d.data(), id: d.id })); renderAll();
+        pendingData = snap.docs.map(d => ({ ...d.data(), id: d.id })); scheduleRender();
       });
       // 前回の自動チェックの日時（{ accounts: { アカウント名: { at } } }。log_…ではないので onLogs は読まない）
       sub(doc(fs, ...B, 'meta', 'autoCheck'), true, s => {
@@ -1666,10 +1687,13 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         if (!s.metadata || !s.metadata.fromCache) this.autoCheckLoaded = true;
         if (typeof renderAutoSince === 'function') renderAutoSince();
       });
+      let candSig = null; // 前に届いた候補の中身（1件のドキュメントなので docChanges の代わりに文字にして比べる）
       sub(doc(fs, ...B, 'meta', 'candidates'), true, s => {
-        cand = candFromJSON(s.exists() ? s.data() : null);
         if (!s.metadata || !s.metadata.fromCache) this.loaded.cand = true;
-        renderAll();
+        const next = candFromJSON(s.exists() ? s.data() : null), sig = JSON.stringify(candToJSON(next));
+        if (sig === candSig) return;
+        candSig = sig; cand = next;
+        scheduleRender(true);
       });
       renderAll();
     },
@@ -1685,7 +1709,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       }
       liveData = all.filter(x => !x.deleted);
       deletedLiveData = all.filter(x => x.deleted).sort((a, b) => (b.deletedAt || 0) - (a.deletedAt || 0));
-      renderAll();
+      scheduleRender(true);
     },
     denied(d) {
       if (Date.now() - this.deniedAt > 3000) toast(`「${(d && d.liveName) || 'このライブ'}」は${d && d.createdBy ? this.whoSan(d.createdBy) : 'ほかの人'}が作った記録なので、セトリなどの共有の内容は変更できません（行った・チェキ・メモは保存しました）`, 'error');
@@ -1701,7 +1725,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         const { id: _i, personalOnly, ...body } = entry;
         const i = this.personalRaw.findIndex(x => x.id === id);
         if (i >= 0) this.personalRaw[i] = { ...entry }; else this.personalRaw.push({ ...entry });
-        if (!this.space) { [liveData, deletedLiveData].forEach(arr => { const k = arr.findIndex(x => x.id === id); if (k >= 0) arr.splice(k, 1); }); (entry.deleted ? deletedLiveData : liveData).push(entry); renderAll(); }
+        if (!this.space) { [liveData, deletedLiveData].forEach(arr => { const k = arr.findIndex(x => x.id === id); if (k >= 0) arr.splice(k, 1); }); (entry.deleted ? deletedLiveData : liveData).push(entry); scheduleRender(true); }
         else this.rebuild();
         setDoc(doc(fs, 'users', this.uid, 'lives', id), JSON.parse(JSON.stringify(body))).catch(writeError);
         return true;
@@ -1817,12 +1841,12 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       const { id, ...body } = p;
       const i = pendingData.findIndex(x => x.id === id);
       if (i >= 0) pendingData[i] = p; else pendingData.push(p);
-      renderAll();
+      scheduleRender();
       return setDoc(doc(fs, ...this.base(), 'pending', id), JSON.parse(JSON.stringify(body))).catch(writeError);
     },
     deletePending(id) {
       pendingData = pendingData.filter(x => x.id !== id);
-      renderAll();
+      scheduleRender();
       return deleteDoc(doc(fs, ...this.base(), 'pending', id)).catch(writeError);
     },
     saveCandidates() {
@@ -1866,7 +1890,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         for (const x of lives) await put(doc(fs, 'users', uid, 'lives', x.id), { migrated: true }, { merge: true });
         await flush();
         progress && progress('仕上げています…');
-      } finally { renderPaused = false; }
+      } finally { renderPaused = false; scheduleRender(true); }
       await setDoc(doc(fs, 'users', uid, 'meta', 'profile'), { space: sid }, { merge: true });
       return sid;
     },
@@ -2107,21 +2131,26 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     $('costumeFilter').value = fCostume; $('memberFilter').value = fMember;
   }
   function switchFilterCtx(name) {
-    if (!Object.prototype.hasOwnProperty.call(filterStates, name)) return; // 絞り込みのない画面では今の条件をそのまま保持
+    if (!Object.prototype.hasOwnProperty.call(filterStates, name)) return false; // 絞り込みのない画面では今の条件をそのまま保持
     const ctx = name;
-    if (ctx === filterCtx) return;
+    if (ctx === filterCtx) return false;
     filterStates[filterCtx] = captureFilters();
     filterCtx = ctx;
     applyFilters(filterStates[ctx]);
-    renderAll();
+    tabDirty.add('cheki'); // チェキ一括のグループの初期値は、絞り込みのグループを使う
+    return true;
   }
   function showTab(name) {
+    currentTab = name;
     document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === name)));
     document.querySelectorAll('section.tab').forEach(s => { s.hidden = s.id !== 'tab-' + name; });
     $('filterPanel').hidden = !(name === 'list' || name === 'ranking');
-    switchFilterCtx(name);
+    const ctxChanged = switchFilterCtx(name);
     document.body.classList.toggle('in-list', name === 'list');
     try { localStorage.setItem('setori-tab', name); } catch (e) { }
+    // 前に描いてから内容が変わったタブだけ描き直す。変わっていなければ、上の「絞り込み」の表示だけをこの画面の条件に合わせる
+    if (tabDirty.has(name)) drawTab(name);
+    else if (ctxChanged) populateFilters();
     window.scrollTo({ top: 0 });
   }
 
@@ -2263,7 +2292,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   function oshiApply(o) {
     oshiData = { groups: o.groups || {}, at: o.at || 0 };
     try { localStorage.setItem(oshiKey, JSON.stringify(oshiData)); } catch (e) { }
-    renderCheki(); renderOshiManage(); if (typeof renderChekiBulk === 'function') renderChekiBulk();
+    renderCheki(); drawPart('manage', renderOshiManage); drawPart('cheki', renderChekiBulk);
   }
   function oshiUser(uid) { oshiKey = 'setori-oshi:' + (uid || 'guest'); oshiApply(oshiLocal() || { groups: {}, at: 0 }); }
   function oshiRemote(r) {
@@ -2297,7 +2326,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   function yearBestApply(o) {
     yearBestData = { years: o.years || {}, at: o.at || 0 };
     try { localStorage.setItem(yearBestKey, JSON.stringify(yearBestData)); } catch (e) { }
-    if (typeof renderSummary === 'function') renderSummary();
+    drawPart('ranking', renderSummary);
   }
   function yearBestUser(uid) { yearBestKey = 'setori-year-best:' + (uid || 'guest'); yearBestApply(yearBestLocal() || { years: {}, at: 0 }); }
   function yearBestRemote(r) {
@@ -3052,11 +3081,36 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     bulkSel.clear(); renderList();
     toast(`${plan.length}件のライブの体制を変更しました`);
   }
+  // ----- 長い一覧の表示上限（はじめは50件。「もっと見る」で50件ずつ足す） -----
+  // key（絞り込みなどの条件）が変わったら50件に戻す。データが変わっただけなら、広げた件数のまま描き直す
+  const PAGE_SIZE = 50, pagers = {};
+  function drawPaged(boxId, key, items, card, emptyHTML) {
+    const pg = pagers[boxId] || (pagers[boxId] = { n: PAGE_SIZE, key });
+    if (pg.key !== key) { pg.key = key; pg.n = PAGE_SIZE; }
+    pg.items = items; pg.card = card;
+    $(boxId).innerHTML = items.length ? items.slice(0, pg.n).map(card).join('') : emptyHTML;
+    drawMoreBar(boxId);
+  }
+  function drawMoreBar(boxId) {
+    const { items, n } = pagers[boxId], rest = items.length - n;
+    let bar = document.querySelector(`[data-more-for="${boxId}"]`);
+    if (!bar) { bar = document.createElement('div'); bar.className = 'more-bar'; bar.dataset.moreFor = boxId; $(boxId).after(bar); }
+    bar.hidden = rest <= 0;
+    bar.innerHTML = rest > 0 ? `<span class="hint">${items.length}件中 ${n}件まで表示しています</span><button type="button" class="btn" data-more="${boxId}">もっと見る（あと${rest}件）</button>` : '';
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-more]'); if (!b) return;
+    const id = b.dataset.more, pg = pagers[id], from = pg.n;
+    pg.n += PAGE_SIZE;
+    // 見ていた所（開いたセトリなど）を変えないよう、続きだけを足す
+    $(id).insertAdjacentHTML('beforeend', pg.items.slice(from, pg.n).map(pg.card).join(''));
+    drawMoreBar(id);
+  });
   function renderList() {
     const list = listShown().sort((a, b) => (sortOrder === 'desc' ? -1 : 1) * ((a.date || '').localeCompare(b.date || '') || (a.createdAt || 0) - (b.createdAt || 0)));
-    $('liveDataList').innerHTML = list.length ? list.map(d => withPick(liveCard(d, false), d)).join('')
-      : `<div class="panel"><p class="empty">${liveData.length ? (scope === 'mine' ? '条件に合うライブがありません。行っていないライブは上の「グループ全体」で表示されます。' : '条件に合うライブがありません。') : 'まだライブが記録されていません。「記録する」タブでセトリツイートを貼り付けるか、フォームから1件目を登録してください。'}</p></div>`;
-    $('deletedLiveDataList').innerHTML = deletedLiveData.length ? deletedLiveData.map(d => liveCard(d, true)).join('') : '<p class="empty">削除したライブはありません。</p>';
+    drawPaged('liveDataList', JSON.stringify([scope, sortOrder, hideFuture, [...selGroups].sort(), captureFilters()]), list, d => withPick(liveCard(d, false), d),
+      `<div class="panel"><p class="empty">${liveData.length ? (scope === 'mine' ? '条件に合うライブがありません。行っていないライブは上の「グループ全体」で表示されます。' : '条件に合うライブがありません。') : 'まだライブが記録されていません。「記録する」タブでセトリツイートを貼り付けるか、フォームから1件目を登録してください。'}</p></div>`);
+    drawPaged('deletedLiveDataList', '', deletedLiveData, d => liveCard(d, true), '<p class="empty">削除したライブはありません。</p>');
     const lives = list.filter(isLive);
     $('liveCount').textContent = lives.length;
     $('attStat').hidden = scope !== 'all'; $('attCount').textContent = lives.filter(attended).length;
@@ -3183,6 +3237,12 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   const stripMeta = d => { const { id, deleted, deletedAt, createdAt, updatedAt, autoInfo, ...rest } = d; return rest; };
 
   // ================= フィルター =================
+  // 選択肢は、内容が前と違うときだけ作り直す（選んでいる値は毎回そろえる）
+  const optHTML = {};
+  function setOptions(id, html, value) {
+    if (optHTML[id] !== html) { $(id).innerHTML = html; optHTML[id] = html; }
+    $(id).value = value;
+  }
   function populateFilters() {
     const years = [...new Set(liveData.map(d => (d.date || '').slice(0, 4)).filter(Boolean))].sort().reverse();
     if (fYear !== 'all' && !years.includes(fYear)) fYear = 'all';
@@ -3190,13 +3250,12 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     if (fGroup !== 'all' && !view.groups.has(fGroup)) fGroup = 'all';
     const yOpts = '<option value="all">すべて</option>' + years.map(y => `<option value="${esc(y)}">${esc(y)}年</option>`).join('');
     const gOpts = '<option value="all">すべて</option>' + groups.map(g => `<option value="${esc(g)}">${esc(g)}</option>`).join('');
-    $('yearFilter').innerHTML = yOpts; $('yearFilter').value = fYear;
-    $('groupFilter').innerHTML = gOpts; $('groupFilter').value = fGroup;
+    setOptions('yearFilter', yOpts, fYear);
+    setOptions('groupFilter', gOpts, fGroup);
     const types = sortJa(new Set(liveData.map(d => d.liveType).filter(Boolean)));
     if (fType !== 'all' && fType !== '__none' && !types.includes(fType)) fType = 'all';
-    $('typeFilter').innerHTML = '<option value="all">すべて</option>' + types.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join('')
-      + (liveData.some(d => !d.liveType) ? '<option value="__none">（未設定）</option>' : '');
-    $('typeFilter').value = fType;
+    setOptions('typeFilter', '<option value="all">すべて</option>' + types.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join('')
+      + (liveData.some(d => !d.liveType) ? '<option value="__none">（未設定）</option>' : ''), fType);
     $('kindFilter').value = fKind; $('attFilter').value = fAtt; $('fillFilter').value = fFill;
     const conds = [fAtt !== 'all' && (fAtt === 'yes' ? '行ったライブ' : '行っていないライブ'), fKind !== 'all' && KIND_LABEL[fKind], fYear !== 'all' && `${fYear}年`, fGroup !== 'all' && fGroup, fLineup !== 'all' && lineupMap.get(fLineup)?.short,
       fType !== 'all' && (fType === '__none' ? '種類未設定' : fType), (fFrom || fTo) && `${fmtDate(fFrom)}〜${fmtDate(fTo)}`,
@@ -3207,18 +3266,18 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const ls = fGroup === 'all' ? [] : lineupsOfGroup(fGroup);
     if (fLineup !== 'all' && !ls.some(l => l.key === fLineup)) fLineup = 'all';
     const lOpts = '<option value="all">すべて</option>' + ls.map(l => `<option value="${esc(l.key)}">${esc(l.name)}（${esc(l.period)}）</option>`).join('');
-    $('lineupFilter').innerHTML = lOpts; $('lineupFilter').value = fLineup;
+    setOptions('lineupFilter', lOpts, fLineup);
     document.querySelectorAll('.lineup-filter').forEach(el => { el.hidden = !ls.length; });
   }
-  $('lineupFilter').addEventListener('change', e => { fLineup = e.target.value; renderAll(); });
-  $('yearFilter').addEventListener('change', e => { fYear = e.target.value; renderAll(); });
-  $('groupFilter').addEventListener('change', e => { fGroup = e.target.value; fLineup = 'all'; renderAll(); });
-  $('typeFilter').addEventListener('change', e => { fType = e.target.value; renderAll(); });
-  $('kindFilter').addEventListener('change', e => { fKind = e.target.value; renderAll(); });
-  $('fillFilter').addEventListener('change', e => { fFill = e.target.value; renderAll(); });
-  $('attFilter').addEventListener('change', e => { fAtt = e.target.value; renderAll(); });
-  $('fromFilter').addEventListener('change', e => { fFrom = e.target.value; renderAll(); });
-  $('toFilter').addEventListener('change', e => { fTo = e.target.value; renderAll(); });
+  $('lineupFilter').addEventListener('change', e => { fLineup = e.target.value; renderView(); });
+  $('yearFilter').addEventListener('change', e => { fYear = e.target.value; renderView(); });
+  $('groupFilter').addEventListener('change', e => { fGroup = e.target.value; fLineup = 'all'; renderView(); });
+  $('typeFilter').addEventListener('change', e => { fType = e.target.value; renderView(); });
+  $('kindFilter').addEventListener('change', e => { fKind = e.target.value; renderView(); });
+  $('fillFilter').addEventListener('change', e => { fFill = e.target.value; renderView(); });
+  $('attFilter').addEventListener('change', e => { fAtt = e.target.value; renderView(); });
+  $('fromFilter').addEventListener('change', e => { fFrom = e.target.value; renderView(); });
+  $('toFilter').addEventListener('change', e => { fTo = e.target.value; renderView(); });
   // 文字の絞り込み（部分一致・候補つき）。打ち終わってから反映
   const fGroupOrAll = () => fGroup === 'all' ? '' : fGroup;
   const textFilters = {
@@ -3232,14 +3291,14 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   let filterTimer;
   Object.entries(textFilters).forEach(([id, [set, items]]) => {
     attachAutocomplete($(id), items);
-    const apply = () => { clearTimeout(filterTimer); filterTimer = setTimeout(() => { set($(id).value.trim()); renderAll(); }, 300); };
+    const apply = () => { clearTimeout(filterTimer); filterTimer = setTimeout(() => { set($(id).value.trim()); renderView(); }, 300); };
     $(id).addEventListener('input', apply);
     $(id).addEventListener('change', apply);
   });
   $('clearFilters').addEventListener('click', () => {
     fYear = fGroup = fLineup = fType = fKind = fAtt = fFill = 'all'; fFrom = fTo = fSong = fFirst = fLast = fVenue = fCostume = fMember = '';
     ['fromFilter', 'toFilter', ...Object.keys(textFilters)].forEach(id => { $(id).value = ''; });
-    renderAll();
+    renderView();
   });
   $('sortOrder').addEventListener('change', e => { sortOrder = e.target.value; renderList(); });
 
@@ -5516,7 +5575,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const b = e.target.closest('[data-ocg]'); if (!b) return;
     const g = b.dataset.ocg;
     if (!g) selGroups.clear(); else if (selGroups.has(g)) selGroups.delete(g); else selGroups.add(g);
-    saveSelGroups(); renderGroupChips(); renderList(); renderCalendar();
+    saveSelGroups(); renderCalendar(); if (lview === 'list') renderList();
   });
 
   function renderCalendar() {
@@ -5631,14 +5690,20 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     showTab('entry');
     setTimeout(() => $('liveEntryForm').scrollIntoView({ behavior: 'smooth', block: 'start' }), 30);
   });
-  const setDay = ds => { fFrom = fTo = ds; $('fromFilter').value = $('toFilter').value = ds; if (ds) { fYear = 'all'; ocSel = ds; calMonth = ds.slice(0, 7); } renderAll(); };
+  const setDay = ds => { fFrom = fTo = ds; $('fromFilter').value = $('toFilter').value = ds; if (ds) { fYear = 'all'; ocSel = ds; calMonth = ds.slice(0, 7); } renderView(); };
   $('calClear').addEventListener('click', () => setDay(''));
-  $('hideFuture').addEventListener('change', e => { hideFuture = e.target.checked; try { localStorage.setItem('setori-hide-future', hideFuture ? '1' : '0'); } catch (err) { } renderAll(); });
+  $('hideFuture').addEventListener('change', e => { hideFuture = e.target.checked; try { localStorage.setItem('setori-hide-future', hideFuture ? '1' : '0'); } catch (err) { } renderView(); });
 
 
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.10.5', date: '2026/12/24', items: [
+      'サイトが重く止まる・操作が遅れるのを改善：開いているタブだけを描くようにした（ほかのタブは、内容が変わっていれば開いたときに最新の内容で描く）',
+      'データの中身が変わっていない同期の知らせでは画面を描き直さず、続けて届いた知らせは1回にまとめて描くようにした',
+      'ライブ一覧（リスト）・最近削除したライブ・確認待ち・却下したものは、はじめに50件まで表示し、「もっと見る」で50件ずつ増やす。件数の表示・「表示中をすべて選択」・「表示中のデータをコピー」は、今までどおり条件に合う全件が対象',
+      'ボタンなどを続けて押したときに画面が拡大しないようにした（2本指での拡大はそのまま使える）',
+    ] },
     { v: '5.10.4', date: '2026/12/24', items: [
       'ランキング：「1年のまとめ」を追加。年を選ぶと、行ったライブ数・全体ライブ数・出席率・チェキ数・曲数（のべ）・会場数、月ごとのライブ数、都道府県ごとの回数、グループごとの回数、いちばん多かった曲、曲数／チェキ数がいちばん多かったライブを表示する',
       '集計は上の絞り込みとは別に、その年の「今日まで」の記録から行う（これからのライブは入れない）。都道府県は日本地図で色分け表示（行った県は青・行っていない県は灰色、沖縄は右下の枠内）',
@@ -6020,6 +6085,11 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     return out.concat(oldParts.slice(newParts.length));
   }
 
+  // 確認待ちタブの件数（どのタブを開いていても最新にする）
+  function renderPendingBadge() {
+    const n = pendingData.filter(p => p.status !== 'rejected').length, badge = $('pendingBadge');
+    badge.hidden = !n; badge.textContent = n;
+  }
   function renderPending() {
     const all = pendingData.filter(p => p.status !== 'rejected');
     // 絞り込みの選択肢（グループ・月）
@@ -6034,8 +6104,6 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       && (!fq || norm([p.liveName, p.venue, p.timetree && p.timetree.title, p.timetree && p.timetree.venue, ...pendParts(p).map(x => x.label + ' ' + x.costume + ' ' + x.setlist)].join(' ')).includes(norm(fq))))
       .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (a.group || '').localeCompare(b.group || '', 'ja'));
     const rej = pendingData.filter(p => p.status === 'rejected').sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-    const badge = $('pendingBadge');
-    badge.hidden = !all.length; badge.textContent = all.length;
     const filtering = ftt !== 'all' || fg !== 'all' || fm !== 'all' || ft !== 'all' || fq || fmul;
     $('pfClear').hidden = !filtering;
     $('pendingSummary').textContent = !all.length ? '確認待ちはありません。' : filtering ? `${all.length}件中 ${open.length}件を表示しています。` : `${all.length}件の確認待ちがあります。`;
@@ -6062,11 +6130,15 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         <div class="row">${btns}</div>
       </article>`;
     };
-    $('pendingList').innerHTML = open.length ? open.map(p => card(p, false)).join('') : filtering ? '<div class="panel"><p class="empty">条件に合う確認待ちはありません。</p></div>' : '<div class="panel"><p class="empty">確認待ちのセトリはありません。毎週の自動チェックで見つかると、ここに出ます。</p></div>';
+    drawPaged('pendingList', JSON.stringify([fg, fm, ft, ftt, fmul, fq]), open, p => card(p, false), filtering ? '<div class="panel"><p class="empty">条件に合う確認待ちはありません。</p></div>' : '<div class="panel"><p class="empty">確認待ちのセトリはありません。毎週の自動チェックで見つかると、ここに出ます。</p></div>');
     $('rejectedBox').hidden = !rej.length;
     $('rejectedTitle').textContent = `却下したもの（${rej.length}件）`;
-    $('rejectedList').innerHTML = rej.map(p => card(p, true)).join('');
+    // 却下したものは、開いているときだけ描く
+    drawRejected = () => drawPaged('rejectedList', '', $('rejectedBox').open ? rej : [], p => card(p, true), '');
+    drawRejected();
   }
+  let drawRejected = () => {};
+  $('rejectedBox').addEventListener('toggle', () => drawRejected());
 
 
   // ================= 確認待ちの精度アップ：ライブ名・種類の選び方と、確定した内容からの学習 =================
@@ -7254,13 +7326,18 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   }
   let lastInvite = '';
   const inviteHTML = () => lastInvite ? `<input class="field invite-url" readonly value="${esc(lastInvite)}"><button type="button" class="btn sm" id="inviteCopy" style="margin-top:6px">コピー</button>` : '';
-  function renderShare() {
-    const box = $('shareBody'), badge = $('spaceBadge');
+  // 共有スペースの名前（ヘッダー）と、記録フォームの「公開する」の欄（どのタブを開いていても最新にする）
+  function renderShareHead() {
+    const badge = $('spaceBadge');
     $('shareOpts').hidden = !Store.space;
-    if (!Store.uid) { box.innerHTML = ''; badge.hidden = true; return; }
+    badge.hidden = !Store.uid || !Store.space;
+    if (!badge.hidden) badge.textContent = `共有: ${Store.space.name || '共有スペース'}`;
+  }
+  function renderShare() {
+    const box = $('shareBody');
+    if (!Store.uid) { box.innerHTML = ''; return; }
     const nameRow = `<div class="name-row"><span>ユーザー名: <b>${Store.userName ? esc(Store.userName) : '未設定'}</b> <span class="hint">（共有している人に表示される名前）</span></span><button type="button" id="nameChange" class="btn sm">ユーザー名を変更</button></div>`;
     if (!Store.space) {
-      badge.hidden = true;
       box.innerHTML = nameRow + `<p class="hint">いまは<b>自分だけの記録</b>です。共有スペースを作ると、グループ全体の記録（ライブ・セトリ・衣装・候補・確認待ち）を招待した人と一緒に読み書きできます。「行った」の印は人ごとに分かれ、チェキとメモは公開するかを1件ずつ選べます。</p>
         <p class="hint">作ると、今のあなたのライブ${Store.personalRaw.filter(x => kindOf(x) === 'live' && !x.deleted).length}件を共有スペースに移します（元のデータは消さずに残すので、共有をやめると元に戻せます）。先にFirebaseで共有用のルールを公開しておいてください。</p>
         <div class="row" style="flex-wrap:wrap;align-items:flex-end"><div class="grow"><label class="lbl" for="spaceName">共有スペースの名前</label><input id="spaceName" class="field" value="セトリ記録帳"></div>
@@ -7269,7 +7346,6 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       return;
     }
     const owner = Store.isOwner();
-    badge.hidden = false; badge.textContent = `共有: ${Store.space.name || '共有スペース'}`;
     const ownerRow = `<div class="member-row"><span><b>${esc(Store.who(Store.space.owner))}</b> <span class="hint">管理者${owner ? '（あなた）' : ''}</span></span></div>`;
     const rows = Store.members.sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0)).map(m => `<div class="member-row"><span>${esc(Store.who(m.uid))}${m.uid === Store.uid ? ' <span class="hint">（あなた）</span>' : ''}</span>${owner && m.uid !== Store.uid ? `<button type="button" class="btn sm danger" data-rmmember="${esc(m.uid)}" data-name="${esc(Store.person(m.uid).real ? Store.whoSan(m.uid) : 'この参加者（ユーザー名未設定）')}">参加を取り消す</button>` : ''}</div>`).join('');
     box.innerHTML = nameRow + `<p class="hint">共有スペース「${esc(Store.space.name)}」に${owner ? '管理者として' : ''}参加しています。グループ全体の記録はみんなで共有し、「行った」の印と、公開しないチェキ・メモはあなただけのものです。記録のセトリなどを変えられるのは、作った人と管理者だけです。</p>
@@ -7373,29 +7449,58 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
 
   // ================= 描画まとめ =================
   let renderPaused = false; // 大量に書き込む間は画面の描き直しを止める
-  function renderAll() {
-    if (renderPaused) return;
-    rebuildView();
-    populateFilters();
-    renderList();
-    renderCalendar();
-    renderRankings();
-    renderSummary();
-    renderManage();
-    renderChekiBulk();
-    renderOshiManage();
-    renderGroupColors();
-    refreshLineupSelect(false);
-    renderCostumePreview();
+  // タブごとの描画。表示中のタブだけを描き、ほかのタブは tabDirty に「要再描画」の印を付けておき、開いたときに描く（showTab）
+  const TAB_DRAW = {
+    entry() { renderCostumePreview(); updateXSearchBtn(); },
+    pending() { renderPending(); renderAutoGroups(); renderAutoWordsInfo(); renderLogs(); },
+    list() { populateFilters(); renderCalendar(); if (lview === 'list') renderList(); },
+    look() { if (typeof renderLook === 'function') { populateFilters(); renderLook(); } }, // 振り返りはUI版だけにある
+    ranking() { populateFilters(); renderRankings(); renderSummary(); },
+    cheki() { populateFilters(); renderChekiBulk(); }, // グループの初期値に絞り込みのグループを使う
+    manage() { renderManage(); renderOshiManage(); renderGroupColors(); renderShare(); },
+  };
+  const markTabsDirty = () => Object.keys(TAB_DRAW).forEach(t => tabDirty.add(t));
+  // 描画を止めている間に開いたタブは、今の内容で描いておき、印は残す（再開したときに描き直す）
+  function drawTab(name) { TAB_DRAW[name](); if (!renderPaused) tabDirty.delete(name); }
+  // 1つのタブの一部だけを描き直す（表示中でなければ印だけ付ける）
+  function drawPart(tab, fn) { if (currentTab === tab) fn(); else tabDirty.add(tab); }
+  // どのタブを開いていても必要なもの（ヘッダー・小窓・入力中のフォームの体制・タブをまたいで使うボタンの表示）。軽いものだけにする
+  function drawCommon() {
+    renderPendingBadge();
+    renderShareHead();
+    refreshLineupSelect(false); // 「更新する」ボタンはほかのタブからも押せるので、フォームの体制はいつも最新にする
     renderImgModal();
-    renderTTGroups();
-    renderPending();
-    renderAutoGroups();
-    renderAutoWordsInfo();
-    renderShare();
-    renderLogs();
+    renderTTGroups(); // ライブ一覧の「TimeTreeで予定を更新」の表示もここで決まる
     checkJoinLink();
-    updateXSearchBtn();
+  }
+  // 続けて届く知らせの描画を1フレームに1回へまとめる（Firestoreの購読と Store の書き込みから使う）
+  // ・候補の集計（rebuildView）は自動承認などの判定にも使うので、ライブ・候補が変わったとき（dataChanged）はその場で行い、画面の描画だけを遅らせる
+  // ・画面が裏にあると requestAnimationFrame が止まるので、タイマーでも描く（早いほうで1回だけ）
+  let drawRaf = 0, drawTimer = 0;
+  function cancelScheduled() { cancelAnimationFrame(drawRaf); clearTimeout(drawTimer); drawRaf = drawTimer = 0; }
+  function scheduleRender(dataChanged) {
+    markTabsDirty();
+    if (renderPaused) { if (dataChanged) viewStale = true; return; } // 再開したときの renderAll で描く
+    if (dataChanged || viewStale) rebuildView();
+    if (drawTimer) return;
+    const run = () => {
+      cancelScheduled();
+      if (renderPaused) return;
+      drawCommon();
+      if (tabDirty.has(currentTab)) drawTab(currentTab);
+    };
+    drawRaf = requestAnimationFrame(run); drawTimer = setTimeout(run, 200);
+  }
+  // データが変わったかもしれないときの描画（候補の集計からやり直す）。迷ったらこちらを使う
+  function renderAll() { viewStale = true; renderView(); }
+  // 絞り込み・表示の切り替えなど、ライブと候補が変わっていないとわかっているときの描画（候補の集計は使い回す）
+  function renderView() {
+    markTabsDirty();
+    if (renderPaused) return;
+    cancelScheduled();
+    if (viewStale) rebuildView();
+    drawCommon();
+    drawTab(currentTab);
   }
 
   // 初期表示
