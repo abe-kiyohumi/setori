@@ -1217,6 +1217,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   let lineupWhy = '';     // 体制を自動で選んだ理由
   let costumeImgs = [];   // { id, group, costume, thumb, createdAt }
   let currentLineup = '', lineupManual = false;
+  let viewStale = true;          // ライブ・候補が変わったのに、候補の集計（rebuildView）をまだやり直していない
   let currentTab = 'entry';      // 表示中のタブ（showTab で変わる）
   const tabDirty = new Set();    // 内容が変わったが、まだ描き直していないタブ（開いたときに描く）
   let editingId = null, fYear = 'all', fGroup = 'all', fLineup = 'all', sortOrder = 'desc';
@@ -1296,6 +1297,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       (d.members || []).forEach(m => addTo(view, 'member', g, m));
     });
     buildLineups();
+    viewStale = false;
   }
 
   // ================= ステージ・部 =================
@@ -1336,7 +1338,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     $('attFilterBox').hidden = sc !== 'all'; $('kindFilterBox').hidden = sc === 'all';
     if (sc === 'all') fKind = 'all'; else fAtt = 'all';
     if (!editingId) { $('liveAttended').checked = sc === 'mine'; applyAttend(); }
-    renderAll();
+    renderView();
   }
   document.querySelectorAll('[data-scope]').forEach(b => b.addEventListener('click', () => setScope(b.dataset.scope)));
 
@@ -1542,7 +1544,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     init() {
       onAuthStateChanged(auth, user => {
         this.unsubs.forEach(u => u()); this.unsubs = []; this.stopData();
-        liveData = []; deletedLiveData = []; cand = emptyCandidates(); costumeImgs = []; pendingData = [];
+        liveData = []; deletedLiveData = []; cand = emptyCandidates(); costumeImgs = []; pendingData = []; viewStale = true;
         this.space = null; this.profileSpace = null; this.uid = null; this.userName = ''; this.nameState = 'unknown';
         // ユーザーが変わったら、前の人の「読み込み終わった」を残さない（新しい人の startData が終わるまで ready() を false にする）
         this.dataGen++; this.logs = []; this.seenLogs = {}; this.autoCheck = {}; this.autoCheckLoaded = false;
@@ -1580,7 +1582,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     async startData(sid) {
       this.stopData();
       const gen = ++this.dataGen; // 読み込みの途中でユーザー・スペースが変わったら、古い読み込みは続けない
-      liveData = []; deletedLiveData = []; cand = emptyCandidates(); costumeImgs = []; pendingData = [];
+      liveData = []; deletedLiveData = []; cand = emptyCandidates(); costumeImgs = []; pendingData = []; viewStale = true;
       this.sharedRaw = []; this.personalRaw = []; this.personalMap = new Map(); this.notes = []; this.members = []; this.logs = []; this.seenLogs = {}; this.space = null;
       // 前回の自動チェックの日時（meta/autoCheck）。前のスペース・アカウントの値は使わない
       this.autoCheck = {}; this.autoCheckLoaded = false; if (typeof renderAutoSince === 'function') renderAutoSince();
@@ -3233,6 +3235,12 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   const stripMeta = d => { const { id, deleted, deletedAt, createdAt, updatedAt, autoInfo, ...rest } = d; return rest; };
 
   // ================= フィルター =================
+  // 選択肢は、内容が前と違うときだけ作り直す（選んでいる値は毎回そろえる）
+  const optHTML = {};
+  function setOptions(id, html, value) {
+    if (optHTML[id] !== html) { $(id).innerHTML = html; optHTML[id] = html; }
+    $(id).value = value;
+  }
   function populateFilters() {
     const years = [...new Set(liveData.map(d => (d.date || '').slice(0, 4)).filter(Boolean))].sort().reverse();
     if (fYear !== 'all' && !years.includes(fYear)) fYear = 'all';
@@ -3240,13 +3248,12 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     if (fGroup !== 'all' && !view.groups.has(fGroup)) fGroup = 'all';
     const yOpts = '<option value="all">すべて</option>' + years.map(y => `<option value="${esc(y)}">${esc(y)}年</option>`).join('');
     const gOpts = '<option value="all">すべて</option>' + groups.map(g => `<option value="${esc(g)}">${esc(g)}</option>`).join('');
-    $('yearFilter').innerHTML = yOpts; $('yearFilter').value = fYear;
-    $('groupFilter').innerHTML = gOpts; $('groupFilter').value = fGroup;
+    setOptions('yearFilter', yOpts, fYear);
+    setOptions('groupFilter', gOpts, fGroup);
     const types = sortJa(new Set(liveData.map(d => d.liveType).filter(Boolean)));
     if (fType !== 'all' && fType !== '__none' && !types.includes(fType)) fType = 'all';
-    $('typeFilter').innerHTML = '<option value="all">すべて</option>' + types.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join('')
-      + (liveData.some(d => !d.liveType) ? '<option value="__none">（未設定）</option>' : '');
-    $('typeFilter').value = fType;
+    setOptions('typeFilter', '<option value="all">すべて</option>' + types.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join('')
+      + (liveData.some(d => !d.liveType) ? '<option value="__none">（未設定）</option>' : ''), fType);
     $('kindFilter').value = fKind; $('attFilter').value = fAtt; $('fillFilter').value = fFill;
     const conds = [fAtt !== 'all' && (fAtt === 'yes' ? '行ったライブ' : '行っていないライブ'), fKind !== 'all' && KIND_LABEL[fKind], fYear !== 'all' && `${fYear}年`, fGroup !== 'all' && fGroup, fLineup !== 'all' && lineupMap.get(fLineup)?.short,
       fType !== 'all' && (fType === '__none' ? '種類未設定' : fType), (fFrom || fTo) && `${fmtDate(fFrom)}〜${fmtDate(fTo)}`,
@@ -3257,18 +3264,18 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const ls = fGroup === 'all' ? [] : lineupsOfGroup(fGroup);
     if (fLineup !== 'all' && !ls.some(l => l.key === fLineup)) fLineup = 'all';
     const lOpts = '<option value="all">すべて</option>' + ls.map(l => `<option value="${esc(l.key)}">${esc(l.name)}（${esc(l.period)}）</option>`).join('');
-    $('lineupFilter').innerHTML = lOpts; $('lineupFilter').value = fLineup;
+    setOptions('lineupFilter', lOpts, fLineup);
     document.querySelectorAll('.lineup-filter').forEach(el => { el.hidden = !ls.length; });
   }
-  $('lineupFilter').addEventListener('change', e => { fLineup = e.target.value; renderAll(); });
-  $('yearFilter').addEventListener('change', e => { fYear = e.target.value; renderAll(); });
-  $('groupFilter').addEventListener('change', e => { fGroup = e.target.value; fLineup = 'all'; renderAll(); });
-  $('typeFilter').addEventListener('change', e => { fType = e.target.value; renderAll(); });
-  $('kindFilter').addEventListener('change', e => { fKind = e.target.value; renderAll(); });
-  $('fillFilter').addEventListener('change', e => { fFill = e.target.value; renderAll(); });
-  $('attFilter').addEventListener('change', e => { fAtt = e.target.value; renderAll(); });
-  $('fromFilter').addEventListener('change', e => { fFrom = e.target.value; renderAll(); });
-  $('toFilter').addEventListener('change', e => { fTo = e.target.value; renderAll(); });
+  $('lineupFilter').addEventListener('change', e => { fLineup = e.target.value; renderView(); });
+  $('yearFilter').addEventListener('change', e => { fYear = e.target.value; renderView(); });
+  $('groupFilter').addEventListener('change', e => { fGroup = e.target.value; fLineup = 'all'; renderView(); });
+  $('typeFilter').addEventListener('change', e => { fType = e.target.value; renderView(); });
+  $('kindFilter').addEventListener('change', e => { fKind = e.target.value; renderView(); });
+  $('fillFilter').addEventListener('change', e => { fFill = e.target.value; renderView(); });
+  $('attFilter').addEventListener('change', e => { fAtt = e.target.value; renderView(); });
+  $('fromFilter').addEventListener('change', e => { fFrom = e.target.value; renderView(); });
+  $('toFilter').addEventListener('change', e => { fTo = e.target.value; renderView(); });
   // 文字の絞り込み（部分一致・候補つき）。打ち終わってから反映
   const fGroupOrAll = () => fGroup === 'all' ? '' : fGroup;
   const textFilters = {
@@ -3282,14 +3289,14 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   let filterTimer;
   Object.entries(textFilters).forEach(([id, [set, items]]) => {
     attachAutocomplete($(id), items);
-    const apply = () => { clearTimeout(filterTimer); filterTimer = setTimeout(() => { set($(id).value.trim()); renderAll(); }, 300); };
+    const apply = () => { clearTimeout(filterTimer); filterTimer = setTimeout(() => { set($(id).value.trim()); renderView(); }, 300); };
     $(id).addEventListener('input', apply);
     $(id).addEventListener('change', apply);
   });
   $('clearFilters').addEventListener('click', () => {
     fYear = fGroup = fLineup = fType = fKind = fAtt = fFill = 'all'; fFrom = fTo = fSong = fFirst = fLast = fVenue = fCostume = fMember = '';
     ['fromFilter', 'toFilter', ...Object.keys(textFilters)].forEach(id => { $(id).value = ''; });
-    renderAll();
+    renderView();
   });
   $('sortOrder').addEventListener('change', e => { sortOrder = e.target.value; renderList(); });
 
@@ -5681,9 +5688,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     showTab('entry');
     setTimeout(() => $('liveEntryForm').scrollIntoView({ behavior: 'smooth', block: 'start' }), 30);
   });
-  const setDay = ds => { fFrom = fTo = ds; $('fromFilter').value = $('toFilter').value = ds; if (ds) { fYear = 'all'; ocSel = ds; calMonth = ds.slice(0, 7); } renderAll(); };
+  const setDay = ds => { fFrom = fTo = ds; $('fromFilter').value = $('toFilter').value = ds; if (ds) { fYear = 'all'; ocSel = ds; calMonth = ds.slice(0, 7); } renderView(); };
   $('calClear').addEventListener('click', () => setDay(''));
-  $('hideFuture').addEventListener('change', e => { hideFuture = e.target.checked; try { localStorage.setItem('setori-hide-future', hideFuture ? '1' : '0'); } catch (err) { } renderAll(); });
+  $('hideFuture').addEventListener('change', e => { hideFuture = e.target.checked; try { localStorage.setItem('setori-hide-future', hideFuture ? '1' : '0'); } catch (err) { } renderView(); });
 
 
   // ================= バージョン・更新履歴 =================
@@ -7465,8 +7472,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   function cancelScheduled() { cancelAnimationFrame(drawRaf); clearTimeout(drawTimer); drawRaf = drawTimer = 0; }
   function scheduleRender(dataChanged) {
     markTabsDirty();
-    if (renderPaused) return; // 再開したときの renderAll で描く
-    if (dataChanged) rebuildView();
+    if (renderPaused) { if (dataChanged) viewStale = true; return; } // 再開したときの renderAll で描く
+    if (dataChanged || viewStale) rebuildView();
     if (drawTimer) return;
     const run = () => {
       cancelScheduled();
@@ -7476,11 +7483,14 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     };
     drawRaf = requestAnimationFrame(run); drawTimer = setTimeout(run, 200);
   }
-  function renderAll() {
+  // データが変わったかもしれないときの描画（候補の集計からやり直す）。迷ったらこちらを使う
+  function renderAll() { viewStale = true; renderView(); }
+  // 絞り込み・表示の切り替えなど、ライブと候補が変わっていないとわかっているときの描画（候補の集計は使い回す）
+  function renderView() {
     markTabsDirty();
     if (renderPaused) return;
     cancelScheduled();
-    rebuildView();
+    if (viewStale) rebuildView();
     drawCommon();
     drawTab(currentTab);
   }
