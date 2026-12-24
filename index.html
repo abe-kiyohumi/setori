@@ -763,6 +763,17 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
       </div>
       <div id="logList" class="log-list"></div>
     </details>
+    <details id="approvedBox" class="panel inset" hidden>
+      <summary style="cursor:pointer"><b id="approvedTitle">承認済み</b></summary>
+      <p class="hint">確認待ちから承認・確定して記録したライブです（自動承認と手動の確定の両方。自分の分も含みます）。内容を見て問題なければ「確認済みにする」で消せます（あなたの画面からだけ消えます）。</p>
+      <div class="row" style="flex-wrap:wrap;gap:6px;align-items:center">
+        <label class="hint"><input type="checkbox" id="approvedAll"> すべて選ぶ</label>
+        <button type="button" id="approvedDismissSel" class="btn sm">選んだものを確認済みにする</button>
+        <button type="button" id="approvedDismissAll" class="btn sm">すべて確認済みにする</button>
+      </div>
+      <div id="approvedList" class="log-list"></div>
+      <p id="approvedMore" class="hint" hidden></p>
+    </details>
     <div id="pendingList" class="lives"></div>
     <details id="rejectedBox" class="panel inset" hidden>
       <summary style="cursor:pointer"><b id="rejectedTitle">却下したもの</b></summary>
@@ -2722,7 +2733,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     if (Store.putLive(entry)) toast((wasEdit ? '更新しました' : '保存しました') + learned);
     if (donePending) {
       if (donePendingData) learnFromConfirm(donePendingData, entry);
-      Store.addLog({ type: 'pending', how: 'フォームで修正して保存', liveId: entry.id, date: entry.date, group: entry.group, liveName: entry.liveName || '', songs: partsOf(entry).reduce((a, x) => a + splitSongs(x.setlist).length, 0) });
+      Store.addLog({ type: 'pending', how: 'フォームで修正して保存', liveId: entry.id, date: entry.date, group: entry.group, liveName: entry.liveName || '', songs: partsOf(entry).reduce((a, x) => a + splitSongs(x.setlist).length, 0), tweets: (donePendingData.tweets || []).map(t => t && t.url).filter(Boolean) });
       Store.deletePending(donePending); showTab('pending');
     }
   });
@@ -5701,6 +5712,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.10.9', date: '2026/12/25', items: [
+      '確認待ちタブに「承認済み」を追加：確認待ちから承認・確定して記録したライブ（自動承認と手動の確定の両方、自分の分も含む）を、日付・グループ・ライブ名・曲数・承認日時・出典リンクつきで新しい順に直近100件まで表示する。「確認済みにする」で自分の画面から消せる（「みんなが記録したもの」と同じ仕組み）',
+    ] },
     { v: '5.10.8', date: '2026/12/25', items: [
       '確認待ちの確定基準を変更：TimeTreeの予定・記録済みのライブに対応付けられていなくても、日付とセトリ（2曲以上）があれば確定してよい（会場は必須ではない）。未登録曲・複数ライブ混在・書き込み先が曖昧・既存セトリあり・権限なしなど、ほかの理由があるものは今までどおり止める',
       'FES☆TIVEの確認待ちを確定するときは、出典ツイートの日付をライブの日付にする（すでにある確認待ちの日付が次回ライブの日付にずれていても、確定時に直して登録する。出典ツイートの日付が複数あるものは確定せず確認待ちに残す）',
@@ -6291,14 +6305,14 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       const { entry, final: next } = buildConfirmed(p, t);
       Store.putLive(entry);
       learnFromConfirm(p, next);
-      Store.addLog({ type: 'pending', how: '確定', liveId: next.id, date: next.date, group: next.group, liveName: next.liveName || '', songs: partsOf(next).reduce((a, x) => a + splitSongs(x.setlist).length, 0) });
+      Store.addLog({ type: 'pending', how: '確定', liveId: next.id, date: next.date, group: next.group, liveName: next.liveName || '', songs: partsOf(next).reduce((a, x) => a + splitSongs(x.setlist).length, 0), tweets: (p.tweets || []).map(t => t && t.url).filter(Boolean) });
       toast(`「${next.liveName || 'ライブ'}」にセットリストを記録しました`);
     } else {
       if (t.same > 1 && !await confirmBox(`${fmtDate(p.date)}の${p.group}には、記録済みのライブが${t.same}件あります。新しいライブとして作成しますか？\n（既存のライブに入れたいときは「フォームで確認・修正」ではなく、一覧からそのライブを編集してください）`)) return;
       const { entry } = buildConfirmed(p, t);
       Store.putLive(entry);
       learnFromConfirm(p, entry);
-      Store.addLog({ type: 'pending', how: '確定', liveId: entry.id, date: entry.date, group: entry.group, liveName: entry.liveName || '', songs: partsOf(entry).reduce((a, x) => a + splitSongs(x.setlist).length, 0) });
+      Store.addLog({ type: 'pending', how: '確定', liveId: entry.id, date: entry.date, group: entry.group, liveName: entry.liveName || '', songs: partsOf(entry).reduce((a, x) => a + splitSongs(x.setlist).length, 0), tweets: (p.tweets || []).map(t => t && t.url).filter(Boolean) });
       toast(`「${entry.liveName || 'ライブ'}」を記録しました（グループ全体・行っていない扱い）`);
     }
     Store.deletePending(p.id);
@@ -7480,12 +7494,60 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     }
   });
 
+// ================= 承認済み（確認待ちから承認・確定した記録。自分の分も含む） =================
+  // ログ（meta/log_…）のうち type:'pending' を新しい順に直近100件まで出す。「確認済み」は seenLogs を流用するので、
+  // 「みんなが記録したもの」で確認済みにしたものはここにも出ない（逆も同じ）
+  const approvedLogs = () => Store.logs.filter(l => l.type === 'pending' && !Store.seenLogs[l.id]).sort((a, b) => (b.at || 0) - (a.at || 0));
+  function renderApproved() {
+    const box = $('approvedBox');
+    const all = approvedLogs(), list = all.slice(0, 100);
+    box.hidden = !all.length;
+    if (!all.length) return;
+    $('approvedTitle').textContent = `承認済み（${all.length}件）`;
+    const keep = new Set([...document.querySelectorAll('#approvedList .appr-chk:checked')].map(c => c.value));
+    const when = t => { const d = new Date(t || Date.now()), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
+    $('approvedList').innerHTML = list.map(l => {
+      const d = liveData.find(x => x.id === l.liveId);
+      const src = (Array.isArray(l.tweets) ? l.tweets : []).filter(u => typeof u === 'string' && /^https:\/\//.test(u));
+      return `<div class="log-row"><input type="checkbox" class="appr-chk" value="${esc(l.id)}" ${keep.has(l.id) ? 'checked' : ''} aria-label="選ぶ">
+        <div class="log-main"><div><b>${esc(fmtDate(l.date))}</b> ${esc(l.group || '')}　${esc(l.liveName || (d && d.liveName) || 'ライブ')}${l.songs ? `<span class="hint">（${l.songs}曲）</span>` : ''}</div>
+        <div class="log-who">${l.auto ? '自動承認' : esc(l.how || '確定')}・${esc(Store.whoSan(l.uid))}・${when(l.at)}${src.length ? '・' + src.map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener">出典${src.length > 1 ? i + 1 : ''}</a>`).join(' ') : ''}</div></div>
+        <div class="row" style="gap:4px">${d ? `<button type="button" class="btn sm" data-apprview="${esc(l.id)}">見る</button>` : '<span class="hint">削除済み</span>'}<button type="button" class="btn sm" data-appr-ok="${esc(l.id)}">確認済み</button></div></div>`;
+    }).join('');
+    $('approvedMore').hidden = all.length <= list.length;
+    if (all.length > list.length) $('approvedMore').textContent = `ほか${all.length - list.length}件あります（新しい順に100件まで表示しています）`;
+    $('approvedAll').checked = list.length > 0 && list.every(l => keep.has(l.id));
+  }
+  $('approvedAll').addEventListener('change', e => { document.querySelectorAll('#approvedList .appr-chk').forEach(c => { c.checked = e.target.checked; }); });
+  $('approvedDismissSel').addEventListener('click', () => {
+    const ids = [...document.querySelectorAll('#approvedList .appr-chk:checked')].map(c => c.value);
+    if (!ids.length) return toast('確認済みにするものを選んでください', 'error');
+    Store.dismissLogs(ids); toast(`${ids.length}件を確認済みにしました`);
+  });
+  $('approvedDismissAll').addEventListener('click', async () => {
+    const ids = approvedLogs().map(l => l.id);
+    if (!ids.length) return;
+    if (!await confirmBox(`${ids.length}件をすべて確認済みにしますか？`)) return;
+    Store.dismissLogs(ids); toast(`${ids.length}件を確認済みにしました`);
+  });
+  $('approvedList').addEventListener('click', e => {
+    const ok = e.target.closest('[data-appr-ok]'), view = e.target.closest('[data-apprview]');
+    if (ok) { Store.dismissLogs([ok.dataset.apprOk]); toast('確認済みにしました'); return; }
+    if (view) {
+      const l = Store.logs.find(x => x.id === view.dataset.apprview);
+      if (!l) return;
+      showTab('list');
+      if (scope !== 'all') setScope('all');
+      calMonth = (l.date || '').slice(0, 7); setDay(l.date);
+    }
+  });
+
   // ================= 描画まとめ =================
   let renderPaused = false; // 大量に書き込む間は画面の描き直しを止める
   // タブごとの描画。表示中のタブだけを描き、ほかのタブは tabDirty に「要再描画」の印を付けておき、開いたときに描く（showTab）
   const TAB_DRAW = {
     entry() { renderCostumePreview(); updateXSearchBtn(); },
-    pending() { renderPending(); renderAutoGroups(); renderAutoWordsInfo(); renderLogs(); },
+    pending() { renderPending(); renderAutoGroups(); renderAutoWordsInfo(); renderLogs(); renderApproved(); },
     list() { populateFilters(); renderCalendar(); if (lview === 'list') renderList(); },
     look() { if (typeof renderLook === 'function') { populateFilters(); renderLook(); } }, // 振り返りはUI版だけにある
     ranking() { populateFilters(); renderRankings(); renderSummary(); },
