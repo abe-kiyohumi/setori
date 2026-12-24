@@ -162,6 +162,9 @@ input.count { width: 76px; }
 .sum-bar { height: 10px; background: var(--line); border-radius: 5px; overflow: hidden; }
 .sum-bar i { display: block; height: 100%; background: var(--accent); }
 .sum-img { max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; margin-top: 8px; }
+.sum-map { max-width: 420px; width: 100%; height: auto; display: block; margin: 4px 0; }
+.sum-best { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px 18px; margin: 8px 0; }
+.venue-pref { width: auto; max-width: 150px; padding: 2px 6px; font-size: 0.85rem; }
 
 
 /* 体制 */
@@ -915,7 +918,7 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
         <button type="button" id="sumImgBtn" class="btn">画像を作る</button>
         <a id="sumDl" class="btn" download hidden>画像を保存（PNG）</a>
       </div>
-      <p class="hint">上の絞り込みとは別に、その年の「今日まで」の記録から集計します（これからのライブは入れません）。都道府県は会場名（都道府県名・主な都市名）から判定し、判定できないものは「判定できず」に入ります。</p>
+      <p class="hint">上の絞り込みとは別に、その年の「今日まで」の記録から集計します（これからのライブは入れません）。都道府県は、候補の管理で会場に登録した都道府県を優先し、なければ会場名（都道府県名・主な都市名）から判定します。判定できないものは「判定できず」に入ります。ベストセトリ・ベストライブは年ごとに自分で選べます（自分だけの設定）。</p>
       <div id="summaryBody"></div>
       <img id="sumImg" class="sum-img" alt="1年のまとめの画像" hidden>
       <p class="hint" id="sumImgHint" hidden>スマホでは、画像を長押しして保存もできます。</p>
@@ -1225,7 +1228,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   let liveLineup = new Map();       // ライブID → 体制key
 
   function emptyCandidates() {
-    return { venues: new Set(), groups: new Set(), liveTypes: new Set(DEFAULT_TYPES), member: new Map(), song: new Map(), costume: new Map(), cheki: new Map(), lineups: [], accounts: {}, mergeIgnore: [], timetree: { worker: '', cals: {} }, setoriTags: {}, searchWords: {}, learn: { names: {}, types: {}, venues: {} }, groupColors: {} };
+    return { venues: new Set(), groups: new Set(), liveTypes: new Set(DEFAULT_TYPES), member: new Map(), song: new Map(), costume: new Map(), cheki: new Map(), lineups: [], accounts: {}, mergeIgnore: [], timetree: { worker: '', cals: {} }, setoriTags: {}, searchWords: {}, learn: { names: {}, types: {}, venues: {} }, groupColors: {}, venuePrefs: {} };
   }
   function candToJSON(c) {
     const o = { venues: [...c.venues], groups: [...c.groups], liveTypes: [...c.liveTypes] };
@@ -1239,6 +1242,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const L = c.learn || {};
     o.learn = { names: { ...(L.names || {}) }, types: { ...(L.types || {}) }, venues: { ...(L.venues || {}) } };
     o.groupColors = { ...(c.groupColors || {}) }; // グループの色（候補の管理 → グループの色。カレンダーの色分けに使う）
+    o.venuePrefs = { ...(c.venuePrefs || {}) }; // 会場ごとの都道府県（候補の管理 → 会場。1年のまとめの地図・集計に使う）
     return o;
   }
   function candFromJSON(o) {
@@ -1256,6 +1260,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const obj = x => (x && typeof x === 'object' ? { ...x } : {});
     c.learn = { names: obj(LL.names), types: obj(LL.types), venues: obj(LL.venues) };
     c.groupColors = obj(o.groupColors);
+    c.venuePrefs = Object.fromEntries(Object.entries(obj(o.venuePrefs)).filter(([, p]) => typeof p === 'string' && p));
     const tt = o.timetree && typeof o.timetree === 'object' ? o.timetree : {};
     c.timetree = { worker: typeof tt.worker === 'string' ? tt.worker : '', cals: tt.cals && typeof tt.cals === 'object' ? { ...tt.cals } : {} };
     return c;
@@ -1538,11 +1543,12 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         this.dataGen++; this.logs = []; this.seenLogs = {}; this.autoCheck = {}; this.autoCheckLoaded = false;
         this.loaded = { lives: false, cand: false, pending: false, personal: false, logs: false };
         showAuth(user);
-        if (!user) { this.uid = null; this.mode = 'signedout'; setSync(); devMemoUser(null); oshiUser(null); renderAll(); return; }
+        if (!user) { this.uid = null; this.mode = 'signedout'; setSync(); devMemoUser(null); oshiUser(null); yearBestUser(null); renderAll(); return; }
         this.uid = user.uid; this.mode = 'cloud'; setSync();
         // 改善メモ（自分だけ。users/自分のID/meta/devMemo）
-        devMemoUser(user.uid); oshiUser(user.uid);
+        devMemoUser(user.uid); oshiUser(user.uid); yearBestUser(user.uid);
         this.unsubs.push(onSnapshot(doc(fs, 'users', user.uid, 'meta', 'oshi'), snap => oshiRemote(snap.exists() ? snap.data() : null), () => { }));
+        this.unsubs.push(onSnapshot(doc(fs, 'users', user.uid, 'meta', 'yearBest'), snap => yearBestRemote(snap.exists() ? snap.data() : null), () => { }));
         this.unsubs.push(onSnapshot(doc(fs, 'users', user.uid, 'meta', 'devMemo'), snap => devMemoRemote(snap.exists() ? snap.data() : null), () => { }));
         // 自分のプロフィール（ユーザー名と、参加している共有スペース）
         // オフライン用の保存があるので、キャッシュだけを見て「ユーザー名が未設定」とは決めない（サーバーから届いたときだけ判断する）
@@ -1564,6 +1570,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     },
     stopData() { this.dataUnsubs.forEach(u => u()); this.dataUnsubs = []; },
     saveOshi(o) { if (this.uid) setDoc(doc(fs, 'users', this.uid, 'meta', 'oshi'), JSON.parse(JSON.stringify(o))).catch(writeError); },
+    saveYearBest(o) { if (this.uid) setDoc(doc(fs, 'users', this.uid, 'meta', 'yearBest'), JSON.parse(JSON.stringify(o))).catch(writeError); },
     saveDevMemo(m) { if (this.uid) setDoc(doc(fs, 'users', this.uid, 'meta', 'devMemo'), m).catch(writeError); },
     async startData(sid) {
       this.stopData();
@@ -2273,6 +2280,30 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   function toggleOshi(g, n) {
     const cur = oshiOf(g);
     setOshi(g, isOshi(g, n) ? cur.filter(x => norm(x) !== norm(n)) : [...cur, n]);
+  }
+  // ================= ベストセトリ・ベストライブ（年ごと、自分だけの設定。users/自分のID/meta/yearBest） =================
+  // { years: { '2026': { setlist: ライブID, live: ライブID } }, at }。推しメンと同じく端末とアカウントの両方に保存する
+  var yearBestData = { years: {}, at: 0 }, yearBestKey = 'setori-year-best:guest';
+  function yearBestOf(year) { return (yearBestData.years && yearBestData.years[String(year)]) || {}; }
+  function yearBestLocal() { try { const o = JSON.parse(localStorage.getItem(yearBestKey) || 'null'); return o && o.years ? o : null; } catch (e) { return null; } }
+  function yearBestApply(o) {
+    yearBestData = { years: o.years || {}, at: o.at || 0 };
+    try { localStorage.setItem(yearBestKey, JSON.stringify(yearBestData)); } catch (e) { }
+    if (typeof renderSummary === 'function') renderSummary();
+  }
+  function yearBestUser(uid) { yearBestKey = 'setori-year-best:' + (uid || 'guest'); yearBestApply(yearBestLocal() || { years: {}, at: 0 }); }
+  function yearBestRemote(r) {
+    const local = yearBestLocal();
+    if (r && (r.at || 0) >= (local ? local.at : 0)) { if (JSON.stringify(r.years || {}) !== JSON.stringify(yearBestData.years)) yearBestApply(r); }
+    else if (local && local.at) Store.saveYearBest(local);
+  }
+  function setYearBest(year, kind, id) {
+    const years = { ...yearBestData.years };
+    const cur = { ...(years[String(year)] || {}) };
+    if (id) cur[kind] = id; else delete cur[kind];
+    if (Object.keys(cur).length) years[String(year)] = cur; else delete years[String(year)];
+    const o = { years, at: Date.now() };
+    yearBestApply(o); Store.saveYearBest(o);
   }
   // グループのメンバー全員（新しい体制の並び順 → それ以外）
   function groupMembers(g) {
@@ -3246,19 +3277,34 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
 
 
   // ================= 1年のまとめ（月ごと・都道府県・画像保存） =================
-  // 都道府県は会場データに項目がないため、会場名に含まれる都道府県名・主な都市名から判定する（判定できなければ空）
+  // 都道府県の判定: 候補の管理で会場に登録した都道府県 ＞ 会場名の地名（都道府県名・主な都市名）＞ 判定できず
   const PREFS = ['北海道','青森県','岩手県','宮城県','秋田県','山形県','福島県','茨城県','栃木県','群馬県','埼玉県','千葉県','東京都','神奈川県','新潟県','富山県','石川県','福井県','山梨県','長野県','岐阜県','静岡県','愛知県','三重県','滋賀県','京都府','大阪府','兵庫県','奈良県','和歌山県','鳥取県','島根県','岡山県','広島県','山口県','徳島県','香川県','愛媛県','高知県','福岡県','佐賀県','長崎県','熊本県','大分県','宮崎県','鹿児島県','沖縄県'];
   const CITY_PREF = { '札幌':'北海道','青森':'青森県','盛岡':'岩手県','仙台':'宮城県','秋田':'秋田県','山形':'山形県','福島':'福島県','郡山':'福島県','水戸':'茨城県','つくば':'茨城県','宇都宮':'栃木県','前橋':'群馬県','高崎':'群馬県','さいたま':'埼玉県','大宮':'埼玉県','千葉':'千葉県','船橋':'千葉県','柏':'千葉県','渋谷':'東京都','新宿':'東京都','池袋':'東京都','秋葉原':'東京都','品川':'東京都','豊洲':'東京都','お台場':'東京都','立川':'東京都','町田':'東京都','八王子':'東京都','吉祥寺':'東京都','下北沢':'東京都','恵比寿':'東京都','六本木':'東京都','銀座':'東京都','上野':'東京都','浅草':'東京都','中野':'東京都','高円寺':'東京都','横浜':'神奈川県','川崎':'神奈川県','新潟':'新潟県','富山':'富山県','金沢':'石川県','福井':'福井県','甲府':'山梨県','長野':'長野県','岐阜':'岐阜県','静岡':'静岡県','浜松':'静岡県','沼津':'静岡県','名古屋':'愛知県','岡崎':'愛知県','豊田':'愛知県','一宮':'愛知県','四日市':'三重県','大津':'滋賀県','堺':'大阪府','吹田':'大阪府','枚方':'大阪府','神戸':'兵庫県','姫路':'兵庫県','尼崎':'兵庫県','奈良':'奈良県','和歌山':'和歌山県','鳥取':'鳥取県','松江':'島根県','岡山':'岡山県','広島':'広島県','山口':'山口県','下関':'山口県','徳島':'徳島県','高松':'香川県','松山':'愛媛県','高知':'高知県','福岡':'福岡県','北九州':'福岡県','佐賀':'佐賀県','長崎':'長崎県','熊本':'熊本県','大分':'大分県','宮崎':'宮崎県','鹿児島':'鹿児島県','那覇':'沖縄県' };
-  function prefOf(venue) {
+  function prefOf(venue, venuePrefs) {
     const v = String(venue || '').trim();
     if (!v) return '';
+    const reg = venuePrefs && venuePrefs[v];
+    if (reg && PREFS.includes(reg)) return reg;
     for (const p of PREFS) if (v.includes(p) || v.includes(p.replace(/[都道府県]$/, ''))) return p;
     const cities = Object.keys(CITY_PREF).sort((a, b) => b.length - a.length);
     for (const c of cities) if (v.includes(c)) return CITY_PREF[c];
     return '';
   }
+  // 都道府県タイル地図の位置 [列, 行]（位置関係が分かる簡略地図。外部画像・ライブラリなし）
+  const PREF_TILES = { '北海道':[11,0],'青森県':[11,1],'岩手県':[11,2],'秋田県':[10,2],'宮城県':[11,3],'山形県':[10,3],'福島県':[10,4],'新潟県':[8,4],'茨城県':[11,5],'栃木県':[10,5],'群馬県':[9,5],'長野県':[8,5],'富山県':[7,5],'石川県':[6,5],'福井県':[5,5],'千葉県':[11,6],'東京都':[10,6],'埼玉県':[9,6],'山梨県':[8,6],'岐阜県':[6,6],'滋賀県':[5,6],'京都府':[4,6],'兵庫県':[3,6],'鳥取県':[2,6],'島根県':[1,6],'神奈川県':[9,7],'静岡県':[8,7],'愛知県':[7,7],'三重県':[6,7],'奈良県':[5,7],'大阪府':[4,7],'香川県':[3,7],'岡山県':[2,7],'広島県':[1,7],'山口県':[0,7],'和歌山県':[4,8],'徳島県':[3,8],'愛媛県':[2,8],'福岡県':[1,8],'佐賀県':[0,8],'高知県':[2,9],'大分県':[1,9],'長崎県':[0,9],'宮崎県':[1,10],'熊本県':[0,10],'鹿児島県':[0,11],'沖縄県':[0,13] };
+  const prefShort = p => p === '北海道' ? '北海' : p.replace(/[都道府県]$/, '');
+  // 行った県は青、行っていない県は灰色のタイル地図（SVG）
+  function prefMapSVG(prefs) {
+    const counts = Object.fromEntries(prefs);
+    const T = 34;
+    const tiles = PREFS.map(p => {
+      const [cx, cy] = PREF_TILES[p], n = counts[p] || 0;
+      return `<g><title>${esc(p)}${n ? `（${n}回）` : ''}</title><rect x="${cx * T + 1}" y="${cy * T + 1}" width="${T - 2}" height="${T - 2}" rx="5" fill="${n ? '#2563eb' : '#d1d5db'}"/><text x="${cx * T + T / 2}" y="${cy * T + T / 2 + 4}" text-anchor="middle" font-size="11" fill="${n ? '#ffffff' : '#6b7280'}">${esc(prefShort(p))}</text></g>`;
+    }).join('');
+    return `<svg class="sum-map" viewBox="0 0 ${12 * T} ${14 * T}" role="img" aria-label="都道府県地図（行った県は青、行っていない県は灰色）">${tiles}</svg>`;
+  }
   // その年の「今日まで」の記録から集計する（これからのライブは入れない）
-  function yearSummary(data, year, today) {
+  function yearSummary(data, year, today, venuePrefs) {
     const inYear = d => (d.date || '').startsWith(year + '-') && d.date <= today;
     const isL = d => !d.kind || d.kind === 'live';
     const att = d => d.attended !== false;
@@ -3272,7 +3318,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     let bestSetlist = null, bestCheki = null;
     data.filter(d => inYear(d) && att(d)).forEach(d => { cheki += chekiSum(d); });
     mine.forEach(d => {
-      const p = prefOf(d.venue) || '判定できず';
+      const p = prefOf(d.venue, venuePrefs) || '判定できず';
       prefs[p] = (prefs[p] || 0) + 1;
       const g = (d.group || '').trim(); if (g) groups[g] = (groups[g] || 0) + 1;
       if ((d.venue || '').trim()) venues.add(d.venue.trim());
@@ -3297,10 +3343,18 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     sel.innerHTML = years.map(y => `<option value="${esc(y)}">${esc(y)}年</option>`).join('');
     sel.value = years.includes(keep) ? keep : (years.includes(todayStr().slice(0, 4)) ? todayStr().slice(0, 4) : (years[0] || ''));
     if (!sel.value) { $('summaryBody').innerHTML = '<p class="empty">記録がまだありません。</p>'; summaryCache = null; return; }
-    const s = yearSummary(liveData, sel.value, todayStr());
+    const s = yearSummary(liveData, sel.value, todayStr(), cand.venuePrefs);
     summaryCache = s;
     const maxM = Math.max(1, ...s.months);
     const liveLabel = b => b ? `${esc(fmtDate(b.d.date))} ${esc(b.d.liveName || b.d.venue || '（名前なし）')}` : '—';
+    // ベストセトリ・ベストライブ（年ごとに自分で選択。その年の行ったライブから選ぶ）
+    const best = yearBestOf(sel.value);
+    const yearLives = liveData.filter(d => (!d.kind || d.kind === 'live') && (d.date || '').startsWith(sel.value + '-') && d.date <= todayStr() && d.attended !== false)
+      .sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+    const bestOf = id => yearLives.find(d => d.id === id) || liveData.find(d => d.id === id) || null;
+    s.bestSetlistPick = bestOf(best.setlist); s.bestLivePick = bestOf(best.live);
+    const pickLabel = d => d ? `${esc(fmtDate(d.date))} ${esc(d.liveName || d.venue || '（名前なし）')}${d.group ? `（${esc(d.group)}）` : ''}` : '未選択';
+    const bestOptions = cur => `<option value="">未選択</option>` + yearLives.map(d => `<option value="${esc(d.id)}" ${d.id === cur ? 'selected' : ''}>${esc(fmtDate(d.date))} ${esc(d.liveName || d.venue || '（名前なし）')}${d.group ? `（${esc(d.group)}）` : ''}</option>`).join('');
     $('summaryBody').innerHTML = `
       <div class="stats">
         <span class="stat"><b>${s.attended}</b>ライブ（行った）</span>
@@ -3312,6 +3366,13 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       </div>
       <h4>月ごとのライブ数（行った）</h4>
       <div class="sum-months">${s.months.map((n, i) => `<div class="sum-month"><span>${i + 1}月</span><span class="sum-bar"><i style="width:${Math.round(n / maxM * 100)}%"></i></span><span>${n}回${s.monthsAll[i] !== n ? `（全体${s.monthsAll[i]}）` : ''}</span></div>`).join('')}</div>
+      <h4>ベストセトリ・ベストライブ（自分で選択）</h4>
+      <div class="sum-best">
+        <div><label class="lbl" for="sumBestSetlist">ベストセトリ：${pickLabel(s.bestSetlistPick)}</label><select id="sumBestSetlist" class="field">${bestOptions(best.setlist || '')}</select></div>
+        <div><label class="lbl" for="sumBestLive">ベストライブ：${pickLabel(s.bestLivePick)}</label><select id="sumBestLive" class="field">${bestOptions(best.live || '')}</select></div>
+      </div>
+      <h4>都道府県地図（行った県は青・行っていない県は灰色）</h4>
+      ${prefMapSVG(s.prefs)}
       <h4>都道府県（行ったライブ）</h4>
       ${s.prefs.length ? `<ol class="rank">${s.prefs.map(([p, n]) => `<li><span class="no"></span><span class="item">${esc(p)}</span><span class="n">${n}回</span></li>`).join('')}</ol>` : '<p class="empty">行ったライブがまだありません。</p>'}
       <h4>グループ</h4>
@@ -3322,9 +3383,14 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       チェキがいちばん多かったライブ: ${liveLabel(s.bestCheki)}${s.bestCheki ? `（${s.bestCheki.n}枚）` : ''}</p>`;
   }
   $('sumYear').addEventListener('change', () => { $('sumImg').hidden = $('sumDl').hidden = $('sumImgHint').hidden = true; renderSummary(); });
+  $('summaryBody').addEventListener('change', e => {
+    const year = $('sumYear').value;
+    if (e.target.id === 'sumBestSetlist') setYearBest(year, 'setlist', e.target.value);
+    else if (e.target.id === 'sumBestLive') setYearBest(year, 'live', e.target.value);
+  });
   // まとめをCanvasに描いてPNGにする（外部ライブラリなし）
   function drawSummaryImage(s) {
-    const W = 1080, H = 1350, cv = document.createElement('canvas');
+    const W = 1080, H = 1600, cv = document.createElement('canvas');
     cv.width = W; cv.height = H;
     const x = cv.getContext('2d');
     const F = (w, px) => `${w} ${px}px "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif`;
@@ -3351,15 +3417,29 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       x.fillStyle = '#222222'; x.font = F('bold', 32); x.fillText(`${n}`, cx + 28, cy + 8);
       x.fillStyle = '#666666'; x.font = F('normal', 28); x.fillText(`${i + 1}月`, cx + 22, cy + 118);
     });
-    y += 300;
-    x.fillStyle = '#222222'; x.font = F('bold', 40); x.fillText('都道府県', 64, y); y += 56;
-    x.font = F('normal', 36);
+    y += 350;
+    x.fillStyle = '#222222'; x.font = F('bold', 40); x.fillText('都道府県（行った県は青）', 64, y);
+    // タイル地図（画面と同じ配置・青／灰色）
+    const counts = Object.fromEntries(s.prefs), T = 28, mx = 640, my = y - 36;
+    PREFS.forEach(p => {
+      const [cx, cy] = PREF_TILES[p], n = counts[p] || 0;
+      x.fillStyle = n ? '#2563eb' : '#d1d5db';
+      x.fillRect(mx + cx * T + 1, my + cy * T + 1, T - 2, T - 2);
+      x.fillStyle = n ? '#ffffff' : '#6b7280'; x.font = F('normal', 16); x.textAlign = 'center';
+      x.fillText(prefShort(p), mx + cx * T + T / 2, my + cy * T + T / 2 + 5);
+      x.textAlign = 'left';
+    });
+    y += 56; x.font = F('normal', 36);
     s.prefs.slice(0, 5).forEach(([p, n]) => { x.fillText(`${p}　${n}回`, 64, y); y += 52; });
+    const clip = t => t.length > 24 ? t.slice(0, 24) + '…' : t;
+    const pickText = d => d ? clip(`${d.date} ${d.liveName || d.venue || '（名前なし）'}`) : '未選択';
+    y = Math.max(y, my + 14 * T) + 24;
+    x.fillStyle = '#222222'; x.font = F('bold', 36);
+    x.fillText(`ベストセトリ: ${pickText(s.bestSetlistPick)}`, 64, y); y += 52;
+    x.fillText(`ベストライブ: ${pickText(s.bestLivePick)}`, 64, y); y += 52;
     if (s.topSongs.length) {
-      y += 16; x.font = F('bold', 40); x.fillText('いちばん多かった曲', 64, y); y += 56;
       x.font = F('normal', 36);
-      const t = `${s.topSongs[0][0]}　${s.topSongs[0][1]}回`;
-      x.fillText(t.length > 26 ? t.slice(0, 26) + '…' : t, 64, y);
+      x.fillText(clip(`いちばん多かった曲: ${s.topSongs[0][0]}　${s.topSongs[0][1]}回`), 64, y);
     }
     return cv;
   }
@@ -3869,6 +3949,14 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       <button type="button" class="btn sm primary" data-pickmerge="${esc(k)}">統一する</button><button type="button" class="btn sm" data-pickclear="${esc(k)}">選択をはずす</button></div></div>`;
   }
   $('tab-manage').addEventListener('change', e => {
+    const vp = e.target.closest('[data-venue-pref]');
+    if (vp) {
+      cand.venuePrefs = cand.venuePrefs || {};
+      if (vp.value) cand.venuePrefs[vp.dataset.venuePref] = vp.value; else delete cand.venuePrefs[vp.dataset.venuePref];
+      Store.saveCandidates();
+      toast(vp.value ? `「${vp.dataset.venuePref}」を${vp.value}に登録しました` : `「${vp.dataset.venuePref}」の都道府県登録を外しました（会場名から自動判定）`);
+      return;
+    }
     const c = e.target.closest('[data-cpick]');
     if (!c) return;
     const k = c.dataset.cpick;
@@ -3910,7 +3998,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       : !list.length ? '<p class="empty">条件に合う候補はありません</p>'
       : list.map(v => editing && editing.k === k && editing.value === v
         ? `<li class="editing"><div class="grow" style="flex:1 1 180px"><input class="field" id="rename-${k}" value="${esc(v)}"></div><span class="ops"><button type="button" class="btn sm primary" data-rename-save="${esc(k)}" data-item="${esc(v)}">変更</button><button type="button" class="btn sm" data-rename-cancel="1">やめる</button></span></li>`
-        : `<li><span><input type="checkbox" class="cpick" data-cpick="${esc(k)}" value="${esc(v)}" ${candPick[k] && candPick[k].has(v) ? 'checked' : ''} aria-label="${esc(v)}を選ぶ">${k === 'costume' && imgsOf(g, v)[0] ? thumbTag(imgsOf(g, v)[0], 'xs') : ''}${q ? highlight(v, q) : esc(v)}<span class="uses">${uses.get(v) || 0}件</span></span><span class="ops">${k === 'costume' ? `<button type="button" class="btn sm" data-imgopen="${esc(v)}" data-group="${esc(g)}">写真${imgsOf(g, v).length ? `（${imgsOf(g, v).length}）` : ''}</button>` : ''}<button type="button" class="btn sm" data-rename="${esc(k)}" data-item="${esc(v)}">名前を変更</button><button type="button" class="btn sm danger" data-del="${esc(k)}" data-item="${esc(v)}">削除</button></span></li>`).join('');
+        : `<li><span><input type="checkbox" class="cpick" data-cpick="${esc(k)}" value="${esc(v)}" ${candPick[k] && candPick[k].has(v) ? 'checked' : ''} aria-label="${esc(v)}を選ぶ">${k === 'costume' && imgsOf(g, v)[0] ? thumbTag(imgsOf(g, v)[0], 'xs') : ''}${q ? highlight(v, q) : esc(v)}<span class="uses">${uses.get(v) || 0}件</span>${k === 'venues' ? ` <select class="field venue-pref" data-venue-pref="${esc(v)}" aria-label="${esc(v)}の都道府県"><option value="">都道府県（自動判定）</option>${PREFS.map(p => `<option value="${esc(p)}" ${cand.venuePrefs && cand.venuePrefs[v] === p ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select>` : ''}</span><span class="ops">${k === 'costume' ? `<button type="button" class="btn sm" data-imgopen="${esc(v)}" data-group="${esc(g)}">写真${imgsOf(g, v).length ? `（${imgsOf(g, v).length}）` : ''}</button>` : ''}<button type="button" class="btn sm" data-rename="${esc(k)}" data-item="${esc(v)}">名前を変更</button><button type="button" class="btn sm danger" data-del="${esc(k)}" data-item="${esc(v)}">削除</button></span></li>`).join('');
     if (q && list.length < items.length) $('list-' + k).insertAdjacentHTML('afterbegin', `<p class="hint">${items.length}件中 ${list.length}件を表示</p>`);
   }
   function renderManage() {
@@ -3981,6 +4069,11 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       F.forEach(f => { if (f !== to && cand.searchWords[f]) { cand.searchWords[to] = [...new Set([...(cand.searchWords[to] || []), ...cand.searchWords[f]])]; delete cand.searchWords[f]; } });
     } else if (!isScoped(k)) {
       froms.forEach(f => cand[k].delete(f)); cand[k].add(to);
+      if (k === 'venues' && cand.venuePrefs) {
+        const pref = cand.venuePrefs[to] || froms.map(f => cand.venuePrefs[f]).find(Boolean);
+        froms.forEach(f => { if (f !== to) delete cand.venuePrefs[f]; });
+        if (pref) cand.venuePrefs[to] = pref;
+      }
     } else {
       const set = cand[k].get(g);
       if (set) froms.forEach(f => set.delete(f));
@@ -4063,7 +4156,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       for (const x of pics) await Store.deleteCostumeImage(x.id);
       if (isGroup) { cand.groups.delete(item); KINDS.forEach(kind => cand[kind].delete(item)); cand.lineups = cand.lineups.filter(l => l.group !== item); Object.keys(cand.accounts).forEach(a => { if (cand.accounts[a] === item) delete cand.accounts[a]; }); Object.keys(cand.timetree.cals).forEach(a => { if (cand.timetree.cals[a] === item) delete cand.timetree.cals[a]; }); delete cand.setoriTags[item]; delete cand.searchWords[item]; }
       else if (isScoped(k)) cand[k].get(g)?.delete(item);
-      else cand[k].delete(item);
+      else { cand[k].delete(item); if (k === 'venues' && cand.venuePrefs) delete cand.venuePrefs[item]; }
       await Store.saveCandidates();
       toast(`「${item}」を削除しました`);
     }
@@ -5397,8 +5490,10 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   const VERSIONS = [
     { v: '5.10.4', date: '2026/12/24', items: [
       'ランキング：「1年のまとめ」を追加。年を選ぶと、行ったライブ数・全体ライブ数・出席率・チェキ数・曲数（のべ）・会場数、月ごとのライブ数、都道府県ごとの回数、グループごとの回数、いちばん多かった曲、曲数／チェキ数がいちばん多かったライブを表示する',
-      '集計は上の絞り込みとは別に、その年の「今日まで」の記録から行う（これからのライブは入れない）。都道府県は会場名（都道府県名・主な都市名）から判定し、判定できないものは「判定できず」に入る',
-      '「画像を作る」でまとめを画像（PNG）にできる。「画像を保存（PNG）」から保存するか、スマホでは表示された画像を長押しして保存する',
+      '集計は上の絞り込みとは別に、その年の「今日まで」の記録から行う（これからのライブは入れない）。都道府県は地図で色分け表示（行った県は青・行っていない県は灰色）',
+      '会場に都道府県を登録できる（候補の管理 → 会場）。判定は登録した都道府県を優先し、なければ会場名の地名（都道府県名・主な都市名）から判定、判定できないものは「判定できず」に入る',
+      'ベストセトリ・ベストライブを年ごとに自分で選んで保存できる（自分だけの設定。未選択のときは「未選択」）',
+      '「画像を作る」でまとめ（都道府県地図・ベストセトリ／ベストライブ含む）を画像（PNG）にできる。「画像を保存（PNG）」から保存するか、スマホでは表示された画像を長押しして保存する（画像の中身は今後整理していく）',
     ] },
     { v: '5.10.3', date: '2026/12/24', items: [
       '絞り込み：「一曲目」「締め曲」で絞り込めるようにした（くわしい絞り込みの中。曲名の一部でOK、候補も出る）。各ステージのセットリストの最初が一曲目、最後が締め曲（アンコールも含む。ステージが複数あるときは、どれかのステージで合えば表示。1曲だけのライブはその曲が一曲目でも締め曲でもある）',
