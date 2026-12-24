@@ -5909,6 +5909,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.10.6', date: '2026/12/25', items: [
+      '確認待ち「みんなが記録したもの」の「見る」で、ライブ一覧がその日に絞られないことがある問題を修正（ランキングや振り返りを見たあとでも、その日のライブだけが表示され、ランキング・振り返り側の絞り込み条件も変わらない）',
+    ] },
     { v: '5.10.5', date: '2026/12/24', items: [
       'サイトが重く止まる・操作が遅れるのを改善：開いているタブだけを描くようにした（ほかのタブは、内容が変わっていれば開いたときに最新の内容で描く）',
       'データの中身が変わっていない同期の知らせでは画面を描き直さず、続けて届いた知らせは1回にまとめて描くようにした',
@@ -7653,8 +7656,11 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     if (view) {
       const l = Store.logs.find(x => x.id === view.dataset.logview);
       if (!l) return;
+      // 先にライブ一覧へ切り替えてから日付を設定する。先に setDay すると、直前に見ていた
+      // ランキング／振り返り側の絞り込み条件として日付が保存され、ライブ一覧がその日に絞られない
+      showTab('list');
       if (scope !== 'all') setScope('all');
-      calMonth = (l.date || '').slice(0, 7); setDay(l.date); showTab('list');
+      calMonth = (l.date || '').slice(0, 7); setDay(l.date);
     }
   });
 
