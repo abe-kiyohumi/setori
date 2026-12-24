@@ -5701,6 +5701,11 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.10.8', date: '2026/12/25', items: [
+      '確認待ちの確定基準を変更：TimeTreeの予定・記録済みのライブに対応付けられていなくても、日付とセトリ（2曲以上）があれば確定してよい（会場は必須ではない）。未登録曲・複数ライブ混在・書き込み先が曖昧・既存セトリあり・権限なしなど、ほかの理由があるものは今までどおり止める',
+      'FES☆TIVEの確認待ちを確定するときは、出典ツイートの日付をライブの日付にする（すでにある確認待ちの日付が次回ライブの日付にずれていても、確定時に直して登録する。出典ツイートの日付が複数あるものは確定せず確認待ちに残す）',
+      '既存のライブに対応付いているものの日付は変えない。修正した日付に同じグループのセトリ記録済みライブがあるときは、上書き・重複登録を避けて止める',
+    ] },
     { v: '5.10.7', date: '2026/12/25', items: [
       'FES☆TIVEのセトリ投稿は、ツイートの日付をライブの日付にするようにした（本文中の次回ライブ・宣伝の日付や、前の投稿の「次のライブはこちら」の日付でずれないように。深夜投稿の前日扱いもFES☆TIVEには使わない）',
       '前の投稿の「次のライブはこちら」は、ライブ名・会場・開演時刻の補完にだけ使う（日付の決定には使わない）',
@@ -6239,6 +6244,15 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     toast('ライブ名を入れ替えました');
   });
 
+  // 確定するときのライブ日付。FES☆TIVEで対応先が決まっていないものは、出典ツイートの日付を使う（次回ライブの日付にずれた確認待ちを直すため）。
+  // 出典ツイートの日付が複数あるときは決められないので multi を返し、自動承認では止める。ほかのグループ・対応先ありは確認待ちの日付のまま
+  function pendFixDate(p) {
+    const dates = [...new Set((p.tweets || []).map(x => String((x && x.date) || '')).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)))];
+    if (!isFestiveGroup(p.group) || p.liveId || (p.timetree && p.timetree.id)) return { date: p.date || '', fixed: false, multi: false, tweetDates: dates };
+    if (dates.length > 1) return { date: p.date || '', fixed: false, multi: true, tweetDates: dates };
+    if (dates.length === 1) return { date: dates[0], fixed: dates[0] !== p.date, multi: false, tweetDates: dates };
+    return { date: p.date || '', fixed: false, multi: false, tweetDates: dates };
+  }
   // 確認待ち → 保存するライブ（手動の「確定」と自動承認で共通）。entry：保存する内容、final：学習に使う内容
   function buildConfirmed(p, t) {
     const parts = pendParts(p), best = pendBest(p);
@@ -6250,13 +6264,14 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       if (p.startTime && !d.startTime && !(p.timetree && p.timetree.time)) next.startTime = p.startTime;
       return { entry: withParts(next, mergeParts(partsOf(d), parts)), final: next };
     }
+    const fixDate = pendFixDate(p).date || p.date;
     const list = lineupsOfGroup(p.group);
-    const l = pickLineupByDate(list, p.date) || (list.length ? list[list.length - 1] : null);
+    const l = pickLineupByDate(list, fixDate) || (list.length ? list[list.length - 1] : null);
     const tt = p.timetree || null;
     const memo = [pendTTMemo(tt), ...pendTweetMemo(p, '')].filter(Boolean).join('\n');
     const members = (p.members || []).length ? [...p.members] : l ? [...l.members] : [];
     const entry = withParts({
-      id: genId(), kind: 'live', attended: false, date: p.date, group: p.group,
+      id: genId(), kind: 'live', attended: false, date: fixDate, group: p.group,
       liveName: best.liveName, liveType: best.liveType, venue: best.venue,
       members, lineup: l && (!(p.members || []).length || lineupKey(p.group, members) === l.key) ? l.key : '',
       memo, createdAt: Date.now(), updatedAt: Date.now(),
@@ -6363,7 +6378,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   const uniqIds = ids => [...new Set([].concat(ids ?? []).map(String))];
   // 承認しない理由（この順で、いちばん上のものを reason にする）
   const REASON_ORDER = ['not-ready', 'not-found', 'already-processed', 'rejected', 'empty-setlist', 'too-few-songs', 'invalid-date', 'future-date', 'no-source', 'unregistered-account',
-    'target-deleted', 'target-mismatch', 'ambiguous-target', 'multi-live-tweet', 'existing-setlist', 'stage-mismatch', 'no-permission', 'no-timetree-or-live-match', 'duplicate-pending', 'unknown-songs'];
+    'target-deleted', 'target-mismatch', 'ambiguous-target', 'multi-live-tweet', 'existing-setlist', 'stage-mismatch', 'no-permission', 'no-timetree-or-live-match', 'multi-tweet-dates', 'duplicate-pending', 'unknown-songs'];
   const countBy = (rows, f) => { const o = {}; rows.forEach(r => [].concat(f(r)).filter(Boolean).forEach(k => { o[k] = (o[k] || 0) + 1; })); return o; };
   // グループの既知の曲（候補の管理 ＋ 記録済みのセトリ）。ほかのグループの曲は混ぜない
   const knownSongsOf = g => [...(view.song.get(g) || [])].map(normSong);
@@ -6453,9 +6468,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   }
   // 書き込み先を決める。手動の pendTarget と同じ順（ライブID → TimeTree → 同じ日）だが、少しでもあいまいなら決めない
   function auditTarget(p, ix) {
-    const ttId = pendTTId(p), same = ix.byDay.get(`${p.date}|${p.group}`) || [];
+    const ttId = pendTTId(p), effDate = pendFixDate(p).date || p.date, same = ix.byDay.get(`${effDate}|${p.group}`) || [];
     const out = (type, live, by) => ({ type, live: live || null, by: by || '', same, key: type === 'existing' ? 'live:' + live.id : type === 'new' && ttId ? 'tt:' + ttId : '' });
-    const found = (d, by) => (d.date === p.date && d.group === p.group ? out('existing', d, by) : out('mismatch', d, by));
+    const found = (d, by) => (d.date === effDate && d.group === p.group ? out('existing', d, by) : out('mismatch', d, by));
     const byTT = ttId ? ix.byTT.get(ttId) || [] : [];
     if (byTT.length > 1) return out('ambiguous');
     const byId = p.liveId ? ix.byId.get(p.liveId) : null;
@@ -6476,16 +6491,18 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // 確認待ち1件の判定（書き込みはしない）
   function auditOne(p, ix, opts = {}) {
     const R = new Set(), songs = pendSongs(p), parts = pendParts(p), rejected = p.status === 'rejected';
-    const t = ix.target.get(p.id) || auditTarget(p, ix), live = t.live, ttId = pendTTId(p);
+    const t = ix.target.get(p.id) || auditTarget(p, ix), live = t.live, ttId = pendTTId(p), fix = pendFixDate(p), effDate = fix.date || p.date;
     if (rejected) R.add('rejected');
     if (!songs.length) R.add('empty-setlist'); else if (songs.length < 2) R.add('too-few-songs');
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(p.date || '') || !p.group) R.add('invalid-date');
-    else if (p.date > todayStr()) R.add('future-date');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(effDate || '') || !p.group) R.add('invalid-date');
+    else if (effDate > todayStr()) R.add('future-date');
     const tweets = (p.tweets || []).filter(x => x && tweetId(x.url)).map(x => { const a = tweetAcc(x), g = groupOfAccount(a); return { url: x.url, account: a, accountGroup: g, registered: !!g && g === p.group }; });
     if (!tweets.length) R.add('no-source'); else if (!tweets.every(x => x.registered)) R.add('unregistered-account');
     const typeReason = { deleted: 'target-deleted', mismatch: 'target-mismatch', ambiguous: 'ambiguous-target' }[t.type];
     if (typeReason) R.add(typeReason);
-    if (t.type === 'new' && !ttId) R.add('no-timetree-or-live-match');
+    // 日付とセトリ（2曲以上）があれば、TimeTree・記録済みライブに対応付けられていなくても確定してよい（会場は必須ではない）。
+    // そのため no-timetree-or-live-match は理由にしない（コードは互換のため REASON_ORDER に残す）。日付なし・曲不足は invalid-date / too-few-songs で止まる
+    if (fix.multi && t.type === 'new') R.add('multi-tweet-dates'); // FES☆TIVEで出典ツイートの日付が複数あり、ライブ日付を決められない
     if (multiLiveTweet(p, parts, t, ix)) R.add('multi-live-tweet');
     const liveSongs = live ? partsOf(live).flatMap(x => splitSongs(x.setlist)) : [];
     if (t.type === 'existing') {
@@ -6504,7 +6521,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const reasons = REASON_ORDER.filter(r => R.has(r)), ids = l => l.map(x => x.id);
     return {
       ok: !reasons.length, pendingId: p.id, reason: reasons[0] || 'ok', reasons,
-      date: p.date || '', group: p.group || '', liveName: (live && live.liveName) || pendBest(p).liveName || '', status: p.status || 'pending', source: p.source || '', foundReason: p.reason || '',
+      date: effDate || '', pendingDate: p.date || '', dateFixed: !!fix.fixed, tweetDates: fix.tweetDates, group: p.group || '', liveName: (live && live.liveName) || pendBest(p).liveName || '', status: p.status || 'pending', source: p.source || '', foundReason: p.reason || '',
       tweets, accountRegistered: !!tweets.length && tweets.every(x => x.registered),
       timetreeId: ttId, ttMatch: p.ttMatch || (ttId ? 'tt' : p.liveId ? 'live' : 'none'), timetree: ttId ? { id: ttId, alias: p.timetree.alias || '', title: p.timetree.title || '', venue: p.timetree.venue || '', time: p.timetree.time || '' } : null,
       target: { type: t.type === 'existing' && liveSongs.length ? 'existing-setlist' : t.type, by: t.by, liveId: live ? live.id : '', sameDayCount: t.same.length, sameDay: t.same.map(d => ({ liveId: d.id, liveName: d.liveName || '', venue: d.venue || '' })),
@@ -6537,7 +6554,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       const row = auditId(id, auditIndex(), opts);
       if (!row.ok) return { result: failOf(row, base) };
       const p = pendingData.find(x => x.id === id), live = row.target.liveId ? liveData.find(d => d.id === row.target.liveId) : null;
-      const done = { ok: true, pendingId: id, liveId: live ? live.id : '', created: !live, date: p.date, group: p.group, liveName: row.liveName, songs: row.songCount, songNames: row.songs, sourceUrls: row.tweets.map(t => t.url), ...base };
+      const done = { ok: true, pendingId: id, liveId: live ? live.id : '', created: !live, date: row.date, pendingDate: row.pendingDate, dateFixed: row.dateFixed, group: p.group, liveName: row.liveName, songs: row.songCount, songNames: row.songs, sourceUrls: row.tweets.map(t => t.url), ...base };
       if (dryRun) return { result: done };
       const { entry, final } = buildConfirmed(p, { live });
       const log = { type: 'pending', how: '自動承認', auto: true, runId, pendingId: id, liveId: entry.id, date: entry.date, group: entry.group, liveName: entry.liveName || '', songs: row.songCount, tweets: done.sourceUrls };
@@ -6575,7 +6592,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       return { ok: true, runId, dryRun, total: list.length, approved, notApproved: list.length - approved, byReason: countBy(results, r => (r.ok ? [] : r.reasons)), byPrimaryReason: countBy(results, r => (r.ok ? 'ok' : r.reason)), ...extra, results };
     };
     if (dryRun) {
-      list.forEach((id, i) => { const row = first.get(id); results.push({ order: i + 1, ...(row.ok ? { ok: true, pendingId: id, liveId: row.target.liveId, created: !row.target.liveId, date: row.date, group: row.group, liveName: row.liveName, songs: row.songCount, songNames: row.songs, sourceUrls: row.tweets.map(t => t.url), runId, dryRun } : failOf(row, { runId, dryRun })) }); });
+      list.forEach((id, i) => { const row = first.get(id); results.push({ order: i + 1, ...(row.ok ? { ok: true, pendingId: id, liveId: row.target.liveId, created: !row.target.liveId, date: row.date, pendingDate: row.pendingDate, dateFixed: row.dateFixed, group: row.group, liveName: row.liveName, songs: row.songCount, songNames: row.songs, sourceUrls: row.tweets.map(t => t.url), runId, dryRun } : failOf(row, { runId, dryRun })) }); });
       return summary({});
     }
     renderPaused = true; // 1件ごとに画面を描き直さない（50件ごとに1回）
