@@ -2219,14 +2219,22 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     },
     async leave() {
       if (!this.space) return;
+      // 共同管理者のまま抜けると権限が残って再参加で戻るので、先に自分の分だけ外す。
+      // 外せなかったら退出を止める（権限が残ったまま抜けないように。ルール未反映のときはここで止まる）
+      if (this.isCoAdmin()) {
+        const next = (this.space.coAdmins || []).filter(x => x !== this.uid);
+        await updateDoc(doc(fs, 'spaces', this.space.id), { coAdmins: next });
+        this.space.coAdmins = next;
+      }
       if (!this.isOwner()) await deleteDoc(doc(fs, 'spaces', this.space.id, 'members', this.uid)).catch(() => {});
       await setDoc(doc(fs, 'users', this.uid, 'meta', 'profile'), { space: '' }, { merge: true });
     },
     async removeMember(uid) {
       if (!this.isOwner()) return;
-      await deleteDoc(doc(fs, 'spaces', this.space.id, 'members', uid));
-      // 共同管理者のまま参加を取り消したら、権限も外す（残すと再参加したときに権限が戻ってしまう）
+      // 共同管理者のまま参加を取り消したら、先に権限を外してから参加者を消す
+      // （逆の順だと、途中で失敗したときに権限だけ残って再参加で戻ってしまう）
       if ((this.space.coAdmins || []).includes(uid)) await this.setCoAdmin(uid, false);
+      await deleteDoc(doc(fs, 'spaces', this.space.id, 'members', uid));
     },
     // 共同管理者の付け外し（管理者だけ。spaces の coAdmins を書き換える。owner は変えない）
     async setCoAdmin(uid, on) {
@@ -5937,6 +5945,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.10.11', date: '2026/12/25', items: [
+      '共有スペースの共同管理者が自分で抜けたとき、共同管理者の権限も外れるようにした（再参加しても、管理者が付け直すまでは通常の参加者）。参加していない人は招待リンクを作ったり消したりできないようにした。使うにはFirestoreのルールの更新が必要',
+    ] },
     { v: '5.10.10', date: '2026/12/25', items: [
       '共有スペースに共同管理者を追加できるようにした：管理者は参加者一覧から共同管理者を付け外しできる。共同管理者は共有の記録（ライブ・衣装の写真など）の変更・削除と招待リンクの作成ができる。管理者の変更・共同管理者の付け外し・参加の取り消しは管理者だけ。使うにはFirestoreのルールの更新が必要',
     ] },
