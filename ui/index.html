@@ -1169,10 +1169,11 @@ body.look-mode:not(.look-filters-open) #filterPanel h2 { font-size: 1rem; }
       <h3>1年のまとめ</h3>
       <div class="row" style="align-items:center">
         <div><label class="lbl" for="sumYear">年</label><select id="sumYear" class="field"></select></div>
+        <div><label class="lbl" for="sumGroup">グループ</label><select id="sumGroup" class="field"></select></div>
         <button type="button" id="sumImgBtn" class="btn">画像を作る</button>
         <a id="sumDl" class="btn" download hidden>画像を保存（PNG）</a>
       </div>
-      <p class="hint">上の絞り込みとは別に、その年の「今日まで」の記録から集計します（これからのライブは入れません）。都道府県は、候補の管理で会場に登録した都道府県を優先し、なければ会場名（都道府県名・主な都市名）から判定します。判定できないものは「判定できず」に入ります。ベストセトリ・ベストライブは年ごとに自分で選べます（自分だけの設定）。</p>
+      <p class="hint">上の絞り込みとは別に、その年の「今日まで」の記録から集計します（これからのライブは入れません）。都道府県は、候補の管理で会場に登録した都道府県を優先し、なければ会場名（都道府県名・主な都市名）から判定します。判定できないものは「判定できず」に入ります。グループを選ぶと、そのグループだけのまとめになります。ベストセトリ・ベストライブは年×グループごとに自分で選べます（自分だけの設定）。</p>
       <div id="summaryBody"></div>
       <img id="sumImg" class="sum-img" alt="1年のまとめの画像" hidden>
       <p class="hint" id="sumImgHint" hidden>スマホでは、画像を長押しして保存もできます。</p>
@@ -2537,10 +2538,16 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const cur = oshiOf(g);
     setOshi(g, isOshi(g, n) ? cur.filter(x => norm(x) !== norm(n)) : [...cur, n]);
   }
-  // ================= ベストセトリ・ベストライブ（年ごと、自分だけの設定。users/自分のID/meta/yearBest） =================
-  // { years: { '2026': { setlist: ライブID, live: ライブID } }, at }。推しメンと同じく端末とアカウントの両方に保存する
+  // ================= ベストセトリ・ベストライブ（年×グループごと、自分だけの設定。users/自分のID/meta/yearBest） =================
+  // { years: { '2026': { all: { setlist: ライブID, live: ライブID }, groups: { グループ名: { setlist, live } } } }, at }
+  // 以前の形 { '2026': { setlist, live } } は「すべて」として引き継ぐ。推しメンと同じく端末とアカウントの両方に保存する
   var yearBestData = { years: {}, at: 0 }, yearBestKey = 'setori-year-best:guest';
-  function yearBestOf(year) { return (yearBestData.years && yearBestData.years[String(year)]) || {}; }
+  function yearBestYear(year) {
+    const y = (yearBestData.years && yearBestData.years[String(year)]) || {};
+    if (y.all || y.groups) return { all: y.all || {}, groups: y.groups || {} };
+    return { all: (y.setlist || y.live) ? { setlist: y.setlist, live: y.live } : {}, groups: {} };
+  }
+  function yearBestOf(year, group) { const y = yearBestYear(year); return group ? (y.groups[group] || {}) : y.all; }
   function yearBestLocal() { try { const o = JSON.parse(localStorage.getItem(yearBestKey) || 'null'); return o && o.years ? o : null; } catch (e) { return null; } }
   function yearBestApply(o) {
     yearBestData = { years: o.years || {}, at: o.at || 0 };
@@ -2553,11 +2560,14 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     if (r && (r.at || 0) >= (local ? local.at : 0)) { if (JSON.stringify(r.years || {}) !== JSON.stringify(yearBestData.years)) yearBestApply(r); }
     else if (local && local.at) Store.saveYearBest(local);
   }
-  function setYearBest(year, kind, id) {
+  function setYearBest(year, group, kind, id) {
     const years = { ...yearBestData.years };
-    const cur = { ...(years[String(year)] || {}) };
+    const y = yearBestYear(year);
+    const cur = { ...(group ? (y.groups[group] || {}) : y.all) };
     if (id) cur[kind] = id; else delete cur[kind];
-    if (Object.keys(cur).length) years[String(year)] = cur; else delete years[String(year)];
+    if (group) { if (Object.keys(cur).length) y.groups[group] = cur; else delete y.groups[group]; }
+    else y.all = cur;
+    if (Object.keys(y.all).length || Object.keys(y.groups).length) years[String(year)] = y; else delete years[String(year)];
     const o = { years, at: Date.now() };
     yearBestApply(o); Store.saveYearBest(o);
   }
@@ -3613,8 +3623,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     return `<svg class="sum-map" viewBox="0 0 1523 1523" role="img" aria-label="都道府県地図（行った県は青、行っていない県は灰色）">${frame}${shapes}</svg>`;
   }
   // その年の「今日まで」の記録から集計する（これからのライブは入れない）
-  function yearSummary(data, year, today, venuePrefs) {
-    const inYear = d => (d.date || '').startsWith(year + '-') && d.date <= today;
+  function yearSummary(data, year, today, venuePrefs, group) {
+    group = String(group || '').trim();
+    const inYear = d => (d.date || '').startsWith(year + '-') && d.date <= today && (!group || (d.group || '').trim() === group);
     const isL = d => !d.kind || d.kind === 'live';
     const att = d => d.attended !== false;
     const lives = data.filter(d => isL(d) && inYear(d));
@@ -3639,7 +3650,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       if (c && (!bestCheki || c > bestCheki.n)) bestCheki = { d, n: c };
     });
     const top = o => Object.entries(o).sort(([a, x], [b, y]) => y - x || a.localeCompare(b, 'ja'));
-    return { year, total: lives.length, attended: mine.length,
+    return { year, group, total: lives.length, attended: mine.length,
       rate: lives.length ? Math.round(mine.length / lives.length * 100) : null,
       months, monthsAll, cheki, songTotal, stages, venueCount: venues.size,
       prefs: top(prefs), groups: top(groups), topSongs: top(songs).slice(0, 5),
@@ -3652,13 +3663,17 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     sel.innerHTML = years.map(y => `<option value="${esc(y)}">${esc(y)}年</option>`).join('');
     sel.value = years.includes(keep) ? keep : (years.includes(todayStr().slice(0, 4)) ? todayStr().slice(0, 4) : (years[0] || ''));
     if (!sel.value) { $('summaryBody').innerHTML = '<p class="empty">記録がまだありません。</p>'; summaryCache = null; return; }
-    const s = yearSummary(liveData, sel.value, todayStr(), cand.venuePrefs);
+    const gSel = $('sumGroup'), gKeep = gSel.value;
+    gSel.innerHTML = '<option value="">すべて</option>' + sortJa(view.groups).map(g => `<option value="${esc(g)}">${esc(g)}</option>`).join('');
+    gSel.value = view.groups.has(gKeep) ? gKeep : '';
+    const group = gSel.value;
+    const s = yearSummary(liveData, sel.value, todayStr(), cand.venuePrefs, group);
     summaryCache = s;
     const maxM = Math.max(1, ...s.months);
     const liveLabel = b => b ? `${esc(fmtDate(b.d.date))} ${esc(b.d.liveName || b.d.venue || '（名前なし）')}` : '—';
     // ベストセトリ・ベストライブ（年ごとに自分で選択。その年の行ったライブから選ぶ）
-    const best = yearBestOf(sel.value);
-    const yearLives = liveData.filter(d => (!d.kind || d.kind === 'live') && (d.date || '').startsWith(sel.value + '-') && d.date <= todayStr() && d.attended !== false)
+    const best = yearBestOf(sel.value, group);
+    const yearLives = liveData.filter(d => (!d.kind || d.kind === 'live') && (d.date || '').startsWith(sel.value + '-') && d.date <= todayStr() && d.attended !== false && (!group || (d.group || '').trim() === group))
       .sort((a, b) => (a.date || '').localeCompare(b.date || ''));
     const bestOf = id => yearLives.find(d => d.id === id) || liveData.find(d => d.id === id) || null;
     s.bestSetlistPick = bestOf(best.setlist); s.bestLivePick = bestOf(best.live);
@@ -3684,18 +3699,20 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       ${prefMapSVG(s.prefs)}
       <h4>都道府県（行ったライブ）</h4>
       ${s.prefs.length ? `<ol class="rank">${s.prefs.map(([p, n]) => `<li><span class="no"></span><span class="item">${esc(p)}</span><span class="n">${n}回</span></li>`).join('')}</ol>` : '<p class="empty">行ったライブがまだありません。</p>'}
-      <h4>グループ</h4>
-      ${s.groups.length ? `<ol class="rank">${s.groups.map(([g, n]) => `<li><span class="no"></span><span class="item">${esc(g)}</span><span class="n">${n}回</span></li>`).join('')}</ol>` : '<p class="empty">—</p>'}
+      ${group ? '' : `<h4>グループ</h4>
+      ${s.groups.length ? `<ol class="rank">${s.groups.map(([g, n]) => `<li><span class="no"></span><span class="item">${esc(g)}</span><span class="n">${n}回</span></li>`).join('')}</ol>` : '<p class="empty">—</p>'}`}
       <h4>いちばん多かった曲</h4>
       ${s.topSongs.length ? `<ol class="rank">${s.topSongs.map(([t, n]) => `<li><span class="no"></span><span class="item">${esc(t)}</span><span class="n">${n}回</span></li>`).join('')}</ol>` : '<p class="empty">—</p>'}
       <p class="hint">曲数がいちばん多かったライブ: ${liveLabel(s.bestSetlist)}${s.bestSetlist ? `（${s.bestSetlist.n}曲）` : ''}<br>
       チェキがいちばん多かったライブ: ${liveLabel(s.bestCheki)}${s.bestCheki ? `（${s.bestCheki.n}枚）` : ''}</p>`;
   }
-  $('sumYear').addEventListener('change', () => { $('sumImg').hidden = $('sumDl').hidden = $('sumImgHint').hidden = true; renderSummary(); });
+  const sumHideImg = () => { $('sumImg').hidden = $('sumDl').hidden = $('sumImgHint').hidden = true; renderSummary(); };
+  $('sumYear').addEventListener('change', sumHideImg);
+  $('sumGroup').addEventListener('change', sumHideImg);
   $('summaryBody').addEventListener('change', e => {
-    const year = $('sumYear').value;
-    if (e.target.id === 'sumBestSetlist') setYearBest(year, 'setlist', e.target.value);
-    else if (e.target.id === 'sumBestLive') setYearBest(year, 'live', e.target.value);
+    const year = $('sumYear').value, group = $('sumGroup').value;
+    if (e.target.id === 'sumBestSetlist') setYearBest(year, group, 'setlist', e.target.value);
+    else if (e.target.id === 'sumBestLive') setYearBest(year, group, 'live', e.target.value);
   });
   // まとめをCanvasに描いてPNGにする（外部ライブラリなし）
   function drawSummaryImage(s) {
@@ -3708,7 +3725,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     x.fillStyle = '#222222'; x.font = F('bold', 64);
     x.fillText(`${s.year}年のまとめ`, 64, 120);
     x.font = F('normal', 34); x.fillStyle = '#666666';
-    x.fillText('セトリ記録帳', 64, 172);
+    x.fillText(`${s.group || 'すべて'} ・ セトリ記録帳`, 64, 172);
     const stats = [[`${s.attended}`, 'ライブ（行った）'], [`${s.rate === null ? '—' : s.rate + '%'}`, '出席率'], [`${s.cheki}`, '枚（チェキ）'], [`${s.songTotal}`, '曲（のべ）'], [`${s.venueCount}`, '会場'], [`${s.total}`, 'ライブ（全体）']];
     stats.forEach(([v, label], i) => {
       const cx = 64 + (i % 3) * 330, cy = 250 + Math.floor(i / 3) * 150;
@@ -3761,7 +3778,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const cv = drawSummaryImage(summaryCache);
     const url = cv.toDataURL('image/png');
     const img = $('sumImg'); img.src = url; img.hidden = false;
-    const dl = $('sumDl'); dl.href = url; dl.download = `setori-${summaryCache.year}.png`; dl.hidden = false;
+    const dl = $('sumDl'); dl.href = url; dl.download = `setori-${summaryCache.year}${summaryCache.group ? '-' + summaryCache.group.replace(/[\\/:*?"<>|]/g, '') : ''}.png`; dl.hidden = false;
     $('sumImgHint').hidden = false;
   });
 
@@ -5761,7 +5778,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       'ランキング：「1年のまとめ」を追加。年を選ぶと、行ったライブ数・全体ライブ数・出席率・チェキ数・曲数（のべ）・会場数、月ごとのライブ数、都道府県ごとの回数、グループごとの回数、いちばん多かった曲、曲数／チェキ数がいちばん多かったライブを表示する',
       '集計は上の絞り込みとは別に、その年の「今日まで」の記録から行う（これからのライブは入れない）。都道府県は日本地図で色分け表示（行った県は青・行っていない県は灰色、沖縄は右下の枠内）',
       '会場に都道府県を登録できる（候補の管理 → 会場）。判定は登録した都道府県を優先し、なければ会場名の地名（都道府県名・主な都市名）から判定、判定できないものは「判定できず」に入る',
-      'ベストセトリ・ベストライブを年ごとに自分で選んで保存できる（自分だけの設定。未選択のときは「未選択」）',
+      '1年のまとめはグループ別にも対応（「すべて」か登録グループを選ぶと、集計・都道府県地図・ベストの選択肢がそのグループだけになる。保存画像にもグループ名が入る）',
+      'ベストセトリ・ベストライブを年×グループごとに自分で選んで保存できる（自分だけの設定。未選択のときは「未選択」）',
       '絞り込み：「ライブ一覧」「ランキング」「振り返り」の3画面で別々に覚えるようにした（ランキングで絞り込んでもライブ一覧に影響せず、逆も同じ。一曲目・締め曲を含む全条件）',
       '「画像を作る」でまとめ（都道府県地図・ベストセトリ／ベストライブ含む）を画像（PNG）にできる。「画像を保存（PNG）」から保存するか、スマホでは表示された画像を長押しして保存する（画像の中身は今後整理していく）',
     ] },
