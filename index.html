@@ -780,11 +780,13 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
       </select></div>
     </div>
     <details id="moreFilters">
-      <summary class="hint" style="cursor:pointer">日付・曲・会場・衣装・メンバーで絞り込む</summary>
+      <summary class="hint" style="cursor:pointer">日付・曲・一曲目・締め曲・会場・衣装・メンバーで絞り込む</summary>
       <div class="grid2" style="margin-top:10px">
         <div><label class="lbl" for="fromFilter">日付（から）</label><input type="date" id="fromFilter" class="field"></div>
         <div><label class="lbl" for="toFilter">日付（まで）</label><input type="date" id="toFilter" class="field"></div>
         <div><label class="lbl" for="songFilter">曲</label><input id="songFilter" class="field" placeholder="曲名の一部"></div>
+        <div><label class="lbl" for="firstSongFilter">一曲目</label><input id="firstSongFilter" class="field" placeholder="一曲目の曲名の一部"></div>
+        <div><label class="lbl" for="lastSongFilter">締め曲</label><input id="lastSongFilter" class="field" placeholder="締め曲の曲名の一部"></div>
         <div><label class="lbl" for="venueFilter">会場</label><input id="venueFilter" class="field" placeholder="会場名の一部"></div>
         <div><label class="lbl" for="costumeFilter">衣装</label><input id="costumeFilter" class="field" placeholder="衣装名の一部"></div>
         <div><label class="lbl" for="memberFilter">メンバー</label><input id="memberFilter" class="field" placeholder="出演したメンバー"></div>
@@ -1199,7 +1201,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // チェキ未書き込み：行った（これからの日は除く）のにチェキが0枚の記録。チェキ会のみ・オンラインチェキも含む
   const fillOk = d => fFill === 'all' || (fFill === 'nocheki' ? attended(d) && !d.noCheki && (d.date || '') <= todayStr() && !chekiSum(d)
     : isLive(d) && (fFill === 'setlist' ? hasSetlist(d) : fFill === 'nosetlist' ? !hasSetlist(d) : !hasCostume(d)));
-  let fKind = 'all', fType = 'all', fFrom = '', fTo = '', fSong = '', fVenue = '', fCostume = '', fMember = '';
+  let fKind = 'all', fType = 'all', fFrom = '', fTo = '', fSong = '', fFirst = '', fLast = '', fVenue = '', fCostume = '', fMember = '';
   let lineupMap = new Map();        // key → 体制（名前・期間付き）
   let liveLineup = new Map();       // ライブID → 体制key
 
@@ -2069,12 +2071,12 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // 絞り込みは「ライブ一覧・ランキング」と「振り返り」で別々に覚える（片方を変えても他方に影響しない）
   let filterCtx = 'list';
   const filterStates = { list: null, look: null };
-  const captureFilters = () => ({ fYear, fGroup, fLineup, fAtt, fKind, fType, fFill, fFrom, fTo, fSong, fVenue, fCostume, fMember });
+  const captureFilters = () => ({ fYear, fGroup, fLineup, fAtt, fKind, fType, fFill, fFrom, fTo, fSong, fFirst, fLast, fVenue, fCostume, fMember });
   function applyFilters(s) {
-    ({ fYear, fGroup, fLineup, fAtt, fKind, fType, fFill, fFrom, fTo, fSong, fVenue, fCostume, fMember } = s
-      || { fYear: 'all', fGroup: 'all', fLineup: 'all', fAtt: 'all', fKind: 'all', fType: 'all', fFill: 'all', fFrom: '', fTo: '', fSong: '', fVenue: '', fCostume: '', fMember: '' });
+    ({ fYear, fGroup, fLineup, fAtt, fKind, fType, fFill, fFrom, fTo, fSong, fFirst, fLast, fVenue, fCostume, fMember } = s
+      || { fYear: 'all', fGroup: 'all', fLineup: 'all', fAtt: 'all', fKind: 'all', fType: 'all', fFill: 'all', fFrom: '', fTo: '', fSong: '', fFirst: '', fLast: '', fVenue: '', fCostume: '', fMember: '' });
     $('fromFilter').value = fFrom; $('toFilter').value = fTo;
-    $('songFilter').value = fSong; $('venueFilter').value = fVenue;
+    $('songFilter').value = fSong; $('firstSongFilter').value = fFirst; $('lastSongFilter').value = fLast; $('venueFilter').value = fVenue;
     $('costumeFilter').value = fCostume; $('memberFilter').value = fMember;
   }
   function switchFilterCtx(name) {
@@ -2698,6 +2700,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       && (!hideFuture || fFrom === fTo && fFrom || (d.date || '') <= todayStr())
       && has(d.venue, fVenue) && (!fCostume || partsOf(d).some(p => has(p.costume, fCostume)))
       && (!fSong || partsOf(d).some(p => splitSongs(p.setlist).some(x => has(x, fSong))))
+      && (!fFirst || partsOf(d).some(p => { const ss = splitSongs(p.setlist); return ss.length && has(ss[0], fFirst); }))
+      && (!fLast || partsOf(d).some(p => { const ss = splitSongs(p.setlist); return ss.length && has(ss[ss.length - 1], fLast); }))
       && (!fMember || (d.members || []).some(x => has(x, fMember))));
   }
   // 1ステージ分の表示（衣装・写真・チェキ・チェキツイート・セトリ）
@@ -3135,7 +3139,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     $('kindFilter').value = fKind; $('attFilter').value = fAtt; $('fillFilter').value = fFill;
     const conds = [fAtt !== 'all' && (fAtt === 'yes' ? '行ったライブ' : '行っていないライブ'), fKind !== 'all' && KIND_LABEL[fKind], fYear !== 'all' && `${fYear}年`, fGroup !== 'all' && fGroup, fLineup !== 'all' && lineupMap.get(fLineup)?.short,
       fType !== 'all' && (fType === '__none' ? '種類未設定' : fType), (fFrom || fTo) && `${fmtDate(fFrom)}〜${fmtDate(fTo)}`,
-      fSong && `曲「${fSong}」`, fVenue && `会場「${fVenue}」`, fCostume && `衣装「${fCostume}」`, fMember && `メンバー「${fMember}」`,
+      fSong && `曲「${fSong}」`, fFirst && `一曲目「${fFirst}」`, fLast && `締め曲「${fLast}」`, fVenue && `会場「${fVenue}」`, fCostume && `衣装「${fCostume}」`, fMember && `メンバー「${fMember}」`,
       fFill !== 'all' && ({ setlist: 'セトリ書き込み済み', nosetlist: 'セトリ未書き込み', nocostume: '衣装 未書き込み', nocheki: 'チェキ未書き込み' })[fFill]].filter(Boolean);
     $('filterSummary').textContent = (scope === 'all' ? '【グループ全体】' : '【自分が行ったライブ】') + (conds.length ? `条件: ${conds.join(' ／ ')}（${filtered().length}件）` : `すべて（${filtered().length}件）`);
     $('clearFilters').hidden = !conds.length;
@@ -3158,6 +3162,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   const fGroupOrAll = () => fGroup === 'all' ? '' : fGroup;
   const textFilters = {
     songFilter: [v => { fSong = v; }, () => gItems('song', fGroupOrAll())],
+    firstSongFilter: [v => { fFirst = v; }, () => gItems('song', fGroupOrAll())],
+    lastSongFilter: [v => { fLast = v; }, () => gItems('song', fGroupOrAll())],
     venueFilter: [v => { fVenue = v; }, () => [...view.venues]],
     costumeFilter: [v => { fCostume = v; }, () => gItems('costume', fGroupOrAll())],
     memberFilter: [v => { fMember = v; }, () => gItems('member', fGroupOrAll())],
@@ -3170,7 +3176,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     $(id).addEventListener('change', apply);
   });
   $('clearFilters').addEventListener('click', () => {
-    fYear = fGroup = fLineup = fType = fKind = fAtt = fFill = 'all'; fFrom = fTo = fSong = fVenue = fCostume = fMember = '';
+    fYear = fGroup = fLineup = fType = fKind = fAtt = fFill = 'all'; fFrom = fTo = fSong = fFirst = fLast = fVenue = fCostume = fMember = '';
     ['fromFilter', 'toFilter', ...Object.keys(textFilters)].forEach(id => { $(id).value = ''; });
     renderAll();
   });
@@ -3196,7 +3202,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       const m = view[kind];
       (fGroup === 'all' ? [...m.values()] : (m.has(fGroup) ? [m.get(fGroup)] : [])).forEach(set => set.forEach(v => { if (!(v in o)) o[v] = 0; }));
     };
-    if (fType === 'all' && !fFrom && !fTo && !fSong && !fVenue && !fCostume && !fMember) { zeroFill(songs, 'song'); zeroFill(cheki, 'cheki'); zeroFill(member, 'member'); }
+    if (fType === 'all' && !fFrom && !fTo && !fSong && !fFirst && !fLast && !fVenue && !fCostume && !fMember) { zeroFill(songs, 'song'); zeroFill(cheki, 'cheki'); zeroFill(member, 'member'); }
     const draw = (id, o, unit, what, thumbOf, coverLast) => {
       const all = Object.entries(o).sort(([a, x], [b, y]) => y - x || a.localeCompare(b, 'ja'));
       if (!all.length) { $(id).innerHTML = `<p class="empty">${what}のデータがまだありません。</p>`; return; }
@@ -5242,6 +5248,10 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.10.3', date: '2026/12/24', items: [
+      '絞り込み：「一曲目」「締め曲」で絞り込めるようにした（くわしい絞り込みの中。曲名の一部でOK、候補も出る）。各ステージのセットリストの最初が一曲目、最後が締め曲（アンコールも含む。ステージが複数あるときは、どれかのステージで合えば表示。1曲だけのライブはその曲が一曲目でも締め曲でもある）',
+      '一曲目・締め曲の条件も、「振り返り」と「ライブ一覧・ランキング」で別々に覚える。条件の文と「条件をクリア」にも含まれる',
+    ] },
     { v: '5.10.2', date: '2026/12/24', items: [
       '絞り込み：「振り返り」と「ライブ一覧・ランキング」の絞り込みを別々に覚えるようにした。振り返りでグループを絞り込んでもライブ一覧に影響せず、一覧が空になることがなくなった（逆も同じ）',
     ] },
