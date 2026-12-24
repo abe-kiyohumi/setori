@@ -29,6 +29,17 @@ service cloud.firestore {
       }
       // 管理者と同等の編集権限（共有内容の変更・削除、招待コードの作成）
       function isAdmin() { return isOwner() || isCoAdmin(); }
+      // 本人が自分の uid を coAdmins から外すだけの更新か（共同管理者が自分で抜けるとき用）。
+      // 変更キーは coAdmins のみで、新しい値は元のリストから自分の uid だけを取り除いたものと一致するときだけ。
+      // 他人の追加・削除、自分の追加、name / owner 等の変更はできない
+      function removesOnlySelfFromCoAdmins() {
+        return signedIn()
+          && 'coAdmins' in resource.data && resource.data.coAdmins is list
+          && request.auth.uid in resource.data.coAdmins
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['coAdmins'])
+          && 'coAdmins' in request.resource.data
+          && request.resource.data.coAdmins == resource.data.coAdmins.removeAll([request.auth.uid]);
+      }
       function isMember() {
         return signedIn() && (isOwner() || exists(/databases/$(database)/documents/spaces/$(sid)/members/$(request.auth.uid)));
       }
@@ -36,13 +47,13 @@ service cloud.firestore {
       // 共有スペースそのもの：作るのは本人（管理者になる）。中身を見られるのは参加者だけ
       allow get: if isMember();
       allow create: if signedIn() && request.resource.data.owner == request.auth.uid;
-      allow update: if isOwner() && request.resource.data.owner == resource.data.owner;
+      allow update: if (isOwner() && request.resource.data.owner == resource.data.owner) || removesOnlySelfFromCoAdmins();
       allow delete: if false;
 
-      // 招待コード：作る・消すのは管理者と共同管理者だけ。コードを知っている人だけが確かめられる（一覧は管理者と共同管理者だけ）
+      // 招待コード：作る・消すのは参加中の管理者と共同管理者だけ（coAdmins に古い uid が残っていても、参加していない人は操作できない）。コードを知っている人だけが確かめられる（一覧は参加中の管理者と共同管理者だけ）
       match /invites/{code} {
         allow get: if signedIn();
-        allow list, create, delete: if isAdmin();
+        allow list, create, delete: if isMember() && isAdmin();
         allow update: if false;
       }
 
