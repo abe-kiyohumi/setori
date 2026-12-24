@@ -156,6 +156,13 @@ input.count { width: 76px; }
 .rank .no.top { color: var(--accent); font-weight: 700; }
 .rank .n { font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
 .rank .item { min-width: 0; overflow-wrap: anywhere; }
+/* 1年のまとめ */
+.sum-months { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 4px 18px; margin: 8px 0; }
+.sum-month { display: grid; grid-template-columns: 3em 1fr auto; gap: 8px; align-items: center; font-size: 0.9rem; }
+.sum-bar { height: 10px; background: var(--line); border-radius: 5px; overflow: hidden; }
+.sum-bar i { display: block; height: 100%; background: var(--accent); }
+.sum-img { max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; margin-top: 8px; }
+
 
 /* 体制 */
 .lineup-card { border: 1px solid var(--line); border-radius: var(--r); padding: 12px; display: flex; flex-direction: column; gap: 8px; background: var(--surface); }
@@ -1155,6 +1162,18 @@ body.look-mode:not(.look-filters-open) #filterPanel h2 { font-size: 1rem; }
   </section>
 
   <section class="tab" id="tab-ranking" hidden>
+    <div class="panel" id="summaryPanel">
+      <h3>1年のまとめ</h3>
+      <div class="row" style="align-items:center">
+        <div><label class="lbl" for="sumYear">年</label><select id="sumYear" class="field"></select></div>
+        <button type="button" id="sumImgBtn" class="btn">画像を作る</button>
+        <a id="sumDl" class="btn" download hidden>画像を保存（PNG）</a>
+      </div>
+      <p class="hint">上の絞り込みとは別に、その年の「今日まで」の記録から集計します（これからのライブは入れません）。都道府県は会場名（都道府県名・主な都市名）から判定し、判定できないものは「判定できず」に入ります。</p>
+      <div id="summaryBody"></div>
+      <img id="sumImg" class="sum-img" alt="1年のまとめの画像" hidden>
+      <p class="hint" id="sumImgHint" hidden>スマホでは、画像を長押しして保存もできます。</p>
+    </div>
     <div class="cards">
       <div class="panel"><h3>セットリスト</h3><ol id="setlistRanking" class="rank"></ol></div>
       <div class="panel"><h3>会場</h3><ol id="venueRanking" class="rank"></ol></div>
@@ -3481,6 +3500,134 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     draw('chekiRanking', cheki, '枚', 'チェキ');
   }
 
+
+  // ================= 1年のまとめ（月ごと・都道府県・画像保存） =================
+  // 都道府県は会場データに項目がないため、会場名に含まれる都道府県名・主な都市名から判定する（判定できなければ空）
+  const PREFS = ['北海道','青森県','岩手県','宮城県','秋田県','山形県','福島県','茨城県','栃木県','群馬県','埼玉県','千葉県','東京都','神奈川県','新潟県','富山県','石川県','福井県','山梨県','長野県','岐阜県','静岡県','愛知県','三重県','滋賀県','京都府','大阪府','兵庫県','奈良県','和歌山県','鳥取県','島根県','岡山県','広島県','山口県','徳島県','香川県','愛媛県','高知県','福岡県','佐賀県','長崎県','熊本県','大分県','宮崎県','鹿児島県','沖縄県'];
+  const CITY_PREF = { '札幌':'北海道','青森':'青森県','盛岡':'岩手県','仙台':'宮城県','秋田':'秋田県','山形':'山形県','福島':'福島県','郡山':'福島県','水戸':'茨城県','つくば':'茨城県','宇都宮':'栃木県','前橋':'群馬県','高崎':'群馬県','さいたま':'埼玉県','大宮':'埼玉県','千葉':'千葉県','船橋':'千葉県','柏':'千葉県','渋谷':'東京都','新宿':'東京都','池袋':'東京都','秋葉原':'東京都','品川':'東京都','豊洲':'東京都','お台場':'東京都','立川':'東京都','町田':'東京都','八王子':'東京都','吉祥寺':'東京都','下北沢':'東京都','恵比寿':'東京都','六本木':'東京都','銀座':'東京都','上野':'東京都','浅草':'東京都','中野':'東京都','高円寺':'東京都','横浜':'神奈川県','川崎':'神奈川県','新潟':'新潟県','富山':'富山県','金沢':'石川県','福井':'福井県','甲府':'山梨県','長野':'長野県','岐阜':'岐阜県','静岡':'静岡県','浜松':'静岡県','沼津':'静岡県','名古屋':'愛知県','岡崎':'愛知県','豊田':'愛知県','一宮':'愛知県','四日市':'三重県','大津':'滋賀県','堺':'大阪府','吹田':'大阪府','枚方':'大阪府','神戸':'兵庫県','姫路':'兵庫県','尼崎':'兵庫県','奈良':'奈良県','和歌山':'和歌山県','鳥取':'鳥取県','松江':'島根県','岡山':'岡山県','広島':'広島県','山口':'山口県','下関':'山口県','徳島':'徳島県','高松':'香川県','松山':'愛媛県','高知':'高知県','福岡':'福岡県','北九州':'福岡県','佐賀':'佐賀県','長崎':'長崎県','熊本':'熊本県','大分':'大分県','宮崎':'宮崎県','鹿児島':'鹿児島県','那覇':'沖縄県' };
+  function prefOf(venue) {
+    const v = String(venue || '').trim();
+    if (!v) return '';
+    for (const p of PREFS) if (v.includes(p) || v.includes(p.replace(/[都道府県]$/, ''))) return p;
+    const cities = Object.keys(CITY_PREF).sort((a, b) => b.length - a.length);
+    for (const c of cities) if (v.includes(c)) return CITY_PREF[c];
+    return '';
+  }
+  // その年の「今日まで」の記録から集計する（これからのライブは入れない）
+  function yearSummary(data, year, today) {
+    const inYear = d => (d.date || '').startsWith(year + '-') && d.date <= today;
+    const isL = d => !d.kind || d.kind === 'live';
+    const att = d => d.attended !== false;
+    const lives = data.filter(d => isL(d) && inYear(d));
+    const mine = lives.filter(att);
+    const months = Array(12).fill(0), monthsAll = Array(12).fill(0);
+    lives.forEach(d => { const m = parseInt(d.date.slice(5, 7), 10) - 1; if (m >= 0 && m < 12) { monthsAll[m]++; if (att(d)) months[m]++; } });
+    const prefs = {}, groups = {}, songs = {};
+    let cheki = 0, songTotal = 0, stages = 0;
+    const venues = new Set();
+    let bestSetlist = null, bestCheki = null;
+    data.filter(d => inYear(d) && att(d)).forEach(d => { cheki += chekiSum(d); });
+    mine.forEach(d => {
+      const p = prefOf(d.venue) || '判定できず';
+      prefs[p] = (prefs[p] || 0) + 1;
+      const g = (d.group || '').trim(); if (g) groups[g] = (groups[g] || 0) + 1;
+      if ((d.venue || '').trim()) venues.add(d.venue.trim());
+      let n = 0;
+      partsOf(d).forEach(pt => { stages++; splitSongs(pt.setlist).forEach(s => { n++; songs[s] = (songs[s] || 0) + 1; }); });
+      songTotal += n;
+      if (n && (!bestSetlist || n > bestSetlist.n)) bestSetlist = { d, n };
+      const c = chekiSum(d);
+      if (c && (!bestCheki || c > bestCheki.n)) bestCheki = { d, n: c };
+    });
+    const top = o => Object.entries(o).sort(([a, x], [b, y]) => y - x || a.localeCompare(b, 'ja'));
+    return { year, total: lives.length, attended: mine.length,
+      rate: lives.length ? Math.round(mine.length / lives.length * 100) : null,
+      months, monthsAll, cheki, songTotal, stages, venueCount: venues.size,
+      prefs: top(prefs), groups: top(groups), topSongs: top(songs).slice(0, 5),
+      bestSetlist, bestCheki };
+  }
+  let summaryCache = null;
+  function renderSummary() {
+    const years = [...new Set(liveData.map(d => (d.date || '').slice(0, 4)).filter(Boolean))].sort().reverse();
+    const sel = $('sumYear'), keep = sel.value;
+    sel.innerHTML = years.map(y => `<option value="${esc(y)}">${esc(y)}年</option>`).join('');
+    sel.value = years.includes(keep) ? keep : (years.includes(todayStr().slice(0, 4)) ? todayStr().slice(0, 4) : (years[0] || ''));
+    if (!sel.value) { $('summaryBody').innerHTML = '<p class="empty">記録がまだありません。</p>'; summaryCache = null; return; }
+    const s = yearSummary(liveData, sel.value, todayStr());
+    summaryCache = s;
+    const maxM = Math.max(1, ...s.months);
+    const liveLabel = b => b ? `${esc(fmtDate(b.d.date))} ${esc(b.d.liveName || b.d.venue || '（名前なし）')}` : '—';
+    $('summaryBody').innerHTML = `
+      <div class="stats">
+        <span class="stat"><b>${s.attended}</b>ライブ（行った）</span>
+        <span class="stat"><b>${s.total}</b>ライブ（全体）</span>
+        <span class="stat"><b>${s.rate === null ? '—' : s.rate + '%'}</b>出席率</span>
+        <span class="stat"><b>${s.cheki}</b>枚（チェキ）</span>
+        <span class="stat"><b>${s.songTotal}</b>曲（のべ）</span>
+        <span class="stat"><b>${s.venueCount}</b>会場</span>
+      </div>
+      <h4>月ごとのライブ数（行った）</h4>
+      <div class="sum-months">${s.months.map((n, i) => `<div class="sum-month"><span>${i + 1}月</span><span class="sum-bar"><i style="width:${Math.round(n / maxM * 100)}%"></i></span><span>${n}回${s.monthsAll[i] !== n ? `（全体${s.monthsAll[i]}）` : ''}</span></div>`).join('')}</div>
+      <h4>都道府県（行ったライブ）</h4>
+      ${s.prefs.length ? `<ol class="rank">${s.prefs.map(([p, n]) => `<li><span class="no"></span><span class="item">${esc(p)}</span><span class="n">${n}回</span></li>`).join('')}</ol>` : '<p class="empty">行ったライブがまだありません。</p>'}
+      <h4>グループ</h4>
+      ${s.groups.length ? `<ol class="rank">${s.groups.map(([g, n]) => `<li><span class="no"></span><span class="item">${esc(g)}</span><span class="n">${n}回</span></li>`).join('')}</ol>` : '<p class="empty">—</p>'}
+      <h4>いちばん多かった曲</h4>
+      ${s.topSongs.length ? `<ol class="rank">${s.topSongs.map(([t, n]) => `<li><span class="no"></span><span class="item">${esc(t)}</span><span class="n">${n}回</span></li>`).join('')}</ol>` : '<p class="empty">—</p>'}
+      <p class="hint">曲数がいちばん多かったライブ: ${liveLabel(s.bestSetlist)}${s.bestSetlist ? `（${s.bestSetlist.n}曲）` : ''}<br>
+      チェキがいちばん多かったライブ: ${liveLabel(s.bestCheki)}${s.bestCheki ? `（${s.bestCheki.n}枚）` : ''}</p>`;
+  }
+  $('sumYear').addEventListener('change', () => { $('sumImg').hidden = $('sumDl').hidden = $('sumImgHint').hidden = true; renderSummary(); });
+  // まとめをCanvasに描いてPNGにする（外部ライブラリなし）
+  function drawSummaryImage(s) {
+    const W = 1080, H = 1350, cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    const x = cv.getContext('2d');
+    const F = (w, px) => `${w} ${px}px "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif`;
+    x.fillStyle = '#ffffff'; x.fillRect(0, 0, W, H);
+    x.fillStyle = '#e75480'; x.fillRect(0, 0, W, 16);
+    x.fillStyle = '#222222'; x.font = F('bold', 64);
+    x.fillText(`${s.year}年のまとめ`, 64, 120);
+    x.font = F('normal', 34); x.fillStyle = '#666666';
+    x.fillText('セトリ記録帳', 64, 172);
+    const stats = [[`${s.attended}`, 'ライブ（行った）'], [`${s.rate === null ? '—' : s.rate + '%'}`, '出席率'], [`${s.cheki}`, '枚（チェキ）'], [`${s.songTotal}`, '曲（のべ）'], [`${s.venueCount}`, '会場'], [`${s.total}`, 'ライブ（全体）']];
+    stats.forEach(([v, label], i) => {
+      const cx = 64 + (i % 3) * 330, cy = 250 + Math.floor(i / 3) * 150;
+      x.fillStyle = '#e75480'; x.font = F('bold', 72); x.fillText(v, cx, cy + 60);
+      x.fillStyle = '#666666'; x.font = F('normal', 30); x.fillText(label, cx, cy + 108);
+    });
+    let y = 620;
+    x.fillStyle = '#222222'; x.font = F('bold', 40); x.fillText('月ごとのライブ数', 64, y); y += 30;
+    const maxM = Math.max(1, ...s.months);
+    s.months.forEach((n, i) => {
+      const cx = 64 + (i % 6) * 160, cy = y + Math.floor(i / 6) * 130;
+      const bh = Math.round(n / maxM * 70);
+      x.fillStyle = '#f3d7e0'; x.fillRect(cx, cy + 10, 90, 70);
+      x.fillStyle = '#e75480'; x.fillRect(cx, cy + 80 - bh, 90, bh);
+      x.fillStyle = '#222222'; x.font = F('bold', 32); x.fillText(`${n}`, cx + 28, cy + 8);
+      x.fillStyle = '#666666'; x.font = F('normal', 28); x.fillText(`${i + 1}月`, cx + 22, cy + 118);
+    });
+    y += 300;
+    x.fillStyle = '#222222'; x.font = F('bold', 40); x.fillText('都道府県', 64, y); y += 56;
+    x.font = F('normal', 36);
+    s.prefs.slice(0, 5).forEach(([p, n]) => { x.fillText(`${p}　${n}回`, 64, y); y += 52; });
+    if (s.topSongs.length) {
+      y += 16; x.font = F('bold', 40); x.fillText('いちばん多かった曲', 64, y); y += 56;
+      x.font = F('normal', 36);
+      const t = `${s.topSongs[0][0]}　${s.topSongs[0][1]}回`;
+      x.fillText(t.length > 26 ? t.slice(0, 26) + '…' : t, 64, y);
+    }
+    return cv;
+  }
+  $('sumImgBtn').addEventListener('click', () => {
+    if (!summaryCache) { toast('まとめにする記録がまだありません', 'error'); return; }
+    const cv = drawSummaryImage(summaryCache);
+    const url = cv.toDataURL('image/png');
+    const img = $('sumImg'); img.src = url; img.hidden = false;
+    const dl = $('sumDl'); dl.href = url; dl.download = `setori-${summaryCache.year}.png`; dl.hidden = false;
+    $('sumImgHint').hidden = false;
+  });
+
   // ================= チェキ一括入力（人ごと） =================
   const bkEdits = new Map(); // "ライブID:ステージ番号" → 枚数（まだ保存していない変更）
   const bkKey = (id, i) => `${id}:${i}`;
@@ -5460,6 +5607,11 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.10.4', date: '2026/12/24', items: [
+      'ランキング：「1年のまとめ」を追加。年を選ぶと、行ったライブ数・全体ライブ数・出席率・チェキ数・曲数（のべ）・会場数、月ごとのライブ数、都道府県ごとの回数、グループごとの回数、いちばん多かった曲、曲数／チェキ数がいちばん多かったライブを表示する',
+      '集計は上の絞り込みとは別に、その年の「今日まで」の記録から行う（これからのライブは入れない）。都道府県は会場名（都道府県名・主な都市名）から判定し、判定できないものは「判定できず」に入る',
+      '「画像を作る」でまとめを画像（PNG）にできる。「画像を保存（PNG）」から保存するか、スマホでは表示された画像を長押しして保存する',
+    ] },
     { v: '5.10.3', date: '2026/12/24', items: [
       '絞り込み：「一曲目」「締め曲」で絞り込めるようにした（くわしい絞り込みの中。曲名の一部でOK、候補も出る）。各ステージのセットリストの最初が一曲目、最後が締め曲（アンコールも含む。ステージが複数あるときは、どれかのステージで合えば表示。1曲だけのライブはその曲が一曲目でも締め曲でもある）',
       '一曲目・締め曲の条件も、「振り返り」と「ライブ一覧・ランキング」で別々に覚える。条件の文と「条件をクリア」にも含まれる',
@@ -7302,6 +7454,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     renderList();
     renderCalendar();
     renderRankings();
+    renderSummary();
     renderManage();
     renderGroupColors();
     renderChekiBulk();
