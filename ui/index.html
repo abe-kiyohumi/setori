@@ -4880,17 +4880,20 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   function parseSetlistText(text) {
     const r = parseSetlistBase(text);
     if (!isFestiveGroup(r.group)) return r;
+    // FES☆TIVEのセトリ投稿は当日のライブのセトリと次回のライブ予定が一緒に書かれるため、
+    // 本文中の日付（次回ライブ・宣伝）ではなくツイートの日付をライブの日付にする（ver 5.10.7〜）
+    const fixFestiveDate = x => { if (tweetPostDate && (x.songs || []).length >= 2) { x.date = tweetPostDate; x.dateSource = 'ツイートの投稿日'; } return x; };
     const fp = splitFestivePost(text);
-    if (!fp) return r;
+    if (!fp) return fixFestiveDate(r);
     // A（お礼の行）がない形は今までどおり読み、D だけ別に返す
-    if (!fp.hasA) { r.festive = { name: r.liveName || '', mainText: String(text || '').split(/\n[^\n]*(?:次のライブ|次回のライブ)/)[0], next: parseFestiveNext(fp.d, tweetPostDate) }; return r; }
+    if (!fp.hasA) { r.festive = { name: r.liveName || '', mainText: String(text || '').split(/\n[^\n]*(?:次のライブ|次回のライブ)/)[0], next: parseFestiveNext(fp.d, tweetPostDate) }; return fixFestiveDate(r); }
     const g = parseSetlistBase(`グループ: ${r.group}\n` + fp.mainText);
-    if ((g.songs || []).length < (r.songs || []).length) return r;
+    if ((g.songs || []).length < (r.songs || []).length) return fixFestiveDate(r);
     g.group = r.group; g.groupSource = r.groupSource;
     g.hashtags = r.hashtags;
     if (fp.aName) g.liveName = fp.aName;
     g.festive = { name: fp.aName || g.liveName || '', mainText: fp.mainText, next: parseFestiveNext(fp.d, tweetPostDate) };
-    return g;
+    return fixFestiveDate(g);
   }
   function parseSetlistBase(text) {
     text = cutAnnouncement(text);
@@ -5909,6 +5912,11 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.10.7', date: '2026/12/25', items: [
+      'FES☆TIVEのセトリ投稿は、ツイートの日付をライブの日付にするようにした（本文中の次回ライブ・宣伝の日付や、前の投稿の「次のライブはこちら」の日付でずれないように。深夜投稿の前日扱いもFES☆TIVEには使わない）',
+      '前の投稿の「次のライブはこちら」は、ライブ名・会場・開演時刻の補完にだけ使う（日付の決定には使わない）',
+      'すでに確認待ちに入っているものの日付は変わらない。ほかのグループの読み取りは今までどおり',
+    ] },
     { v: '5.10.6', date: '2026/12/25', items: [
       '確認待ち「みんなが記録したもの」の「見る」で、ライブ一覧がその日に絞られないことがある問題を修正（ランキングや振り返りを見たあとでも、その日のライブだけが表示され、ランキング・振り返り側の絞り込み条件も変わらない）',
     ] },
@@ -7067,14 +7075,16 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         if ((r.songs || []).length < 2) { report.push({ ...rep, date: r.date || '', status: 'セトリなし（画像のみ・告知など）' }); continue; }
         // 祭は A（お礼）と C（セトリ）だけで照らし合わせる（B の宣伝・D の次のライブの名前・会場は使わない）
         const fes = r.festive && isFestiveGroup(tw.group) ? r.festive : null;
-        // 前の投稿の D：A と同じ名前で、日付が投稿日の当日か前日なら、その日付をライブの日付にする
+        // 前の投稿の D：A と同じ名前で、日付が投稿日の当日か前日のものは、ライブ名・会場・開演時刻の補完にだけ使う（日付の決定には使わない。ver 5.10.7〜）
         let dInfo = fes && fes.name && tw.date ? nextInfos.find(x => x.url !== tw.url && N(x.name) === N(fes.name) && (x.date === tw.date || x.date === shift(tw.date, -1))) || null : null;
         const text = (fes ? fes.mainText : tw.text) + '\n' + (tw.quote ? tw.quote.text : '') + (dInfo ? `\n${dInfo.name}\n${dInfo.venue}` : '');
-        const explicit = r.dateSource !== 'ツイートの投稿日' || !!dInfo;
-        let date = dInfo ? dInfo.date : r.date;
-        if (!dInfo && !explicit && q && q.date && q.dateSource !== 'ツイートの投稿日') date = q.date;
+        // FES☆TIVEはツイートの日付をライブの日付にする（本文・引用・前の投稿の日付、深夜投稿の前日扱いでずらさない）
+        const fesDate = isFestiveGroup(tw.group) && tw.date ? tw.date : '';
+        const explicit = !!fesDate || r.dateSource !== 'ツイートの投稿日' || !!dInfo;
+        let date = fesDate || r.date;
+        if (!fesDate && !dInfo && !explicit && q && q.date && q.dateSource !== 'ツイートの投稿日') date = q.date;
         let liveDate = date, cs = cands(tw.group, date);
-        if (!cs.length && !dInfo) {
+        if (!cs.length && !dInfo && !fesDate) {
           // 夜中の投稿（日付なし）は前の日のライブ。日付があって前の日に始まる2日間の予定（TimeTree）にも合わせる
           const prev = cands(tw.group, shift(date, -1)).filter(c => !explicit || c.tt);
           if (prev.length) { cs = prev; if (!explicit) liveDate = shift(date, -1); }
