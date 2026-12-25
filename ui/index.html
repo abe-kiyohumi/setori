@@ -987,6 +987,10 @@ body.look-mode:not(.look-filters-open) #filterPanel h2 { font-size: 1rem; }
 .od-fold-mk::after { content: "開く ▼"; }
 .od-fold[open] > summary .od-fold-mk::after { content: "閉じる ▲"; }
 .od-fold-b { padding-top: 4px; }
+/* 記録フォームのチェキ・グッズ・チケット・お金の欄：最初は閉じた状態（ver 5.29.2〜。Issue #83） */
+.form-fold > summary h3 { flex: none; }
+.form-fold-sum { flex: 1; min-width: 0; text-align: right; font-size: .85rem; color: var(--muted); overflow-wrap: anywhere; }
+.form-fold-sum:empty { display: none; }
 /* 「推し」のラベルを1行に（推しの選択は残りの幅に収める） */
 .oshi-sw { max-width: 100%; min-width: 0; white-space: nowrap; }
 .oshi-sw select { flex: 0 1 auto; min-width: 0; max-width: 100%; text-overflow: ellipsis; }
@@ -1191,8 +1195,9 @@ body.look-mode:not(.look-filters-open) #filterPanel h2 { font-size: 1rem; }
         <p id="costumeHint" class="hint" style="margin:4px 0 0"></p>
         <div id="costumePreview" class="thumbs" style="margin-top:6px"></div></div>
 
-      <div class="panel inset" id="chekiPanel">
-        <h3 id="chekiHead">チェキ</h3>
+      <details class="panel inset od-fold form-fold" id="chekiPanel">
+        <summary><h3 id="chekiHead">チェキ</h3><span class="form-fold-sum" id="chekiFoldSum"></span><span class="od-fold-mk" aria-hidden="true"></span></summary>
+        <div class="od-fold-b">
         <label class="attend" id="noChekiRow"><input type="checkbox" id="noCheki"> チェキをとらなかった <span class="hint">（未書き込みの絞り込みに出さない）</span></label>
         <div id="chekiChips" class="ck-list"></div>
         <p class="hint" id="chekiOshiHint"></p>
@@ -1224,19 +1229,23 @@ body.look-mode:not(.look-filters-open) #filterPanel h2 { font-size: 1rem; }
           <button type="button" id="addChekiTweetBtn" class="btn">追加</button>
         </div>
         <div id="chekiTweetList" style="display:flex;flex-direction:column;gap:8px"></div>
-      </div>
+        </div>
+      </details>
 
-      <div class="panel inset" id="goodsPanel">
-        <h3 id="goodsHead">グッズ</h3>
+      <details class="panel inset od-fold form-fold" id="goodsPanel">
+        <summary><h3 id="goodsHead">グッズ</h3><span class="form-fold-sum" id="goodsFoldSum"></span><span class="od-fold-mk" aria-hidden="true"></span></summary>
+        <div class="od-fold-b">
         <p class="hint">このステージ・部で買ったグッズです（自分だけの記録。共有スペースのほかの人には見えません）。価格は1個の値段で、空欄でも保存できます。価格を登録すると、個数を掛けた金額がお金の計算に自動で入ります（空欄は未入力として除き、0円とは区別します）。メンバーは任意です。ライブに紐付かない購入（通販など）は「グッズ」タブから日付だけで記録できます。</p>
         <div id="goodsFormList" class="gd-list"></div>
         <p class="mn-auto" id="gdFormTotal"></p>
         <div class="actions"><button type="button" id="addGoodsBtn" class="btn">＋グッズを追加</button></div>
         <input type="file" id="goodsImgFile" accept="image/*" hidden>
-      </div>
+        </div>
+      </details>
 
-      <div class="panel inset live-only" id="ticketPanel">
-        <h3>チケット</h3>
+      <details class="panel inset live-only od-fold form-fold" id="ticketPanel">
+        <summary><h3>チケット</h3><span class="form-fold-sum" id="ticketFoldSum"></span><span class="od-fold-mk" aria-hidden="true"></span></summary>
+        <div class="od-fold-b">
         <p class="hint">自分が買ったチケットの種類です（自分だけの記録。共有スペースのほかの人には見えません）。TimeTreeの説明文に種類と価格が書かれていれば候補に出ます。販売サイトのURLがあるときは「販売サイトから読み込む」で候補を読み込めます（自動取得が確認できたサイトだけ。確認できない・規約で自動化手段が禁止されているサイトは自動取得せず、リンク＋貼り付け／手入力に倒します）。ドリンク代は基本600円・別途必須です。行った過去のライブでは未入力なら別途必須・600円が入り（説明文に記載があればそちらを優先）、金額の変更・0円・込み・なしも選べます。未来予定・行っていないライブには強制しません。</p>
         <div id="tkCandRow" hidden><label class="lbl" for="tkCand">候補から選ぶ（出典つき）</label>
           <select id="tkCand" class="field"><option value="">（候補から選ぶ）</option></select></div>
@@ -1276,10 +1285,12 @@ body.look-mode:not(.look-filters-open) #filterPanel h2 { font-size: 1rem; }
           <textarea id="tkPaste" class="field" rows="4" placeholder="例：前方 ¥5,000&#10;一般 ¥3,000"></textarea>
           <div class="actions" style="margin-top:6px"><button type="button" id="tkPasteBtn" class="btn">貼り付けから候補を作る</button></div>
         </div>
-      </div>
+        </div>
+      </details>
 
-      <div class="panel inset" id="moneyPanel">
-        <h3>お金</h3>
+      <details class="panel inset od-fold form-fold" id="moneyPanel">
+        <summary><h3>お金</h3><span class="form-fold-sum" id="moneyFoldSum"></span><span class="od-fold-mk" aria-hidden="true"></span></summary>
+        <div class="od-fold-b">
         <p class="hint">表示するかどうかは「候補の管理」の表示設定で選べます（消してもデータは残ります）。この記録で使ったお金です（自分だけの記録。共有スペースのほかの人には見えません）。空欄は「未入力」として集計から除きます。かかっていないものは0を入れてください。チケ代・手数料・ドリ代はチケット欄から、グッズ代はグッズ欄から自動で入ります（手修正もできます。手数料は「お金」タブでサイトごとに登録できます）。交通費はライブ単位で入れます。同じ日に複数ライブへ行った日は、交通費はどれか1件にだけ入れてください（全部に入れると二重に数えます）。</p>
         <div class="mn-grid">
           <div><label class="lbl" for="mnChekiUnit">チェキ単価（1枚・円）</label><input id="mnChekiUnit" class="field" type="number" min="0" step="1" placeholder="例: 1000">
@@ -1306,7 +1317,8 @@ body.look-mode:not(.look-filters-open) #filterPanel h2 { font-size: 1rem; }
         </div>
         <input type="file" id="mnFoodFile" accept="image/*" hidden>
         <p style="margin:8px 0 0"><b id="mnTotal"></b></p>
-      </div>
+        </div>
+      </details>
 
       <div class="live-only">
         <label class="lbl req" for="liveSetlist" id="setlistLabel">セットリスト（1行に1曲）</label>
@@ -5052,7 +5064,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     inp.closest('.ck-row').classList.toggle('zero', !c.count);
     if (c.count) chekiTook();
   });
-  $('noCheki').addEventListener('change', () => $('chekiChips').classList.toggle('off', $('noCheki').checked));
+  $('noCheki').addEventListener('change', () => { $('chekiChips').classList.toggle('off', $('noCheki').checked); if (typeof renderMoneyForm === 'function') renderMoneyForm(); });
   function addCheki() {
     const name = $('chekiPartnerInput').value.trim(), count = parseInt($('chekiCountInput').value, 10);
     if (!name) { toast('チェキ相手の名前を入力してください', 'error'); return; }
@@ -5220,6 +5232,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   }
   $('addSongButton').addEventListener('click', () => addSong($('addSongInput').value));
 
+  // 記録フォームのチェキ・グッズ・チケット・お金の欄は最初は閉じた状態（ver 5.29.2〜。Issue #83）。開閉状態は覚えない
+  function closeFormFolds() { ['chekiPanel', 'goodsPanel', 'ticketPanel', 'moneyPanel'].forEach(id => { const el = $(id); if (el) el.open = false; }); }
   // 衣装・チェキ・セットリストの見出しに、今どのステージを入力しているかを出す
   function updatePartHeads() {
     const live = getKind() === 'live', multi = live && formParts.length > 1;
@@ -5589,6 +5603,17 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     $('mnTotal').textContent = `合計 ${yen(r.total)}`
       + (unknownLabels.length ? `（未入力: ${unknownLabels.join('・')} を除く）` : '')
       + (getKind() === 'live' && !$('liveAttended').checked ? '　※行っていない記録は集計に入りません' : '');
+    // 閉じた欄の見出し要約（ver 5.29.2〜。Issue #83）。チェキ・グッズは今の部の分、チケット・お金は記録全体
+    const ckNow = (currentCheki || []).reduce((a, c) => a + Math.max(0, +c.count || 0), 0);
+    if ($('chekiFoldSum')) $('chekiFoldSum').textContent = ckNow > 0 ? `${ckNow}枚` : ($('noCheki').checked ? 'とらなかった' : '');
+    const gdNow = (currentGoods || []).filter(g => String(g.name || '').trim());
+    if ($('goodsFoldSum')) $('goodsFoldSum').textContent = gdNow.length
+      ? `${gdNow.length}件${gdNow.some(g => goodsAmount(g) != null) ? ` ${yen(goodsTotal(gdNow))}` : ''}` : '';
+    if ($('ticketFoldSum')) $('ticketFoldSum').textContent = t && (t.name || t.price != null)
+      ? `${t.name || 'チケット'}${t.price != null ? ` ${yen(t.price)}${t.qty > 1 ? `×${t.qty}` : ''}` : ''}` : '';
+    const mnExplicit = ['mnChekiAmount', 'mnTicketAmount', 'mnDrinkAmount', 'mnTransport', 'mnFood', 'mnOther'].some(id => $(id).value !== '')
+      || (t && t.price != null) || goodsRows.some(g => goodsAmount(g) != null) || (count > 0 && unit != null);
+    if ($('moneyFoldSum')) $('moneyFoldSum').textContent = mnExplicit ? yen(r.total) : '';
     const thumb = foodForm.thumb || (!foodForm.del && editingId ? gdSrc(foodThumbMap.get(editingId)) : '');
     $('mnFoodThumb').hidden = !thumb;
     if (thumb) $('mnFoodThumb').src = thumb;
@@ -5808,6 +5833,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   }
   const ttIdFromUrl = u => { const m = String(u || '').match(/timetr\.ee\/p\/[^/\s]+\/([^/?#\s]+)/); return m ? m[1] : ''; };
   function resetForm() {
+    closeFormFolds(); // チェキ・グッズ・チケット・お金の欄は閉から始める（Issue #83）
     formTT = null; showFormTT(); pendingEditId = ''; pendingEditData = null; formStartTime = ''; if (typeof showSourcePanel === 'function') showSourcePanel(null);
     $('liveEntryForm').reset();
     currentCheki = []; chekiRemoved = new Set(); currentMembers = []; currentLineup = ''; lineupManual = false; currentChekiTweets = []; renderChekiTweets();
@@ -5835,6 +5861,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   function editLive(id) {
     const d = liveData.find(x => x.id === id);
     if (!d) return;
+    closeFormFolds(); // 別のライブを編集し直すときも閉から始める（Issue #83）
     formStartTime = ''; // 前の確認待ちで入れた開演時刻を持ち越さない（確認待ち経由ではこの後に設定する）
     F.date.value = d.date || ''; F.type.value = d.liveType || ''; F.name.value = d.liveName || '';
     F.venue.value = d.venue || ''; F.group.value = d.group || '';
@@ -6548,7 +6575,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       else if (b.dataset.act === 'diary-list') diaryListOfLive(d);
       else if (b.dataset.act === 'cheki-part') {
         editLive(id); savePartFromForm(); loadPartToForm(+b.dataset.part || 0);
-        setTimeout(() => { $('chekiHead').scrollIntoView({ behavior: 'smooth', block: 'start' }); $('chekiPartnerInput').focus({ preventScroll: true }); }, 50);
+        setTimeout(() => { $('chekiPanel').open = true; $('chekiHead').scrollIntoView({ behavior: 'smooth', block: 'start' }); $('chekiPartnerInput').focus({ preventScroll: true }); }, 50);
       }
       else if (b.dataset.act === 'copy') copyText(JSON.stringify(stripMeta(d), null, 2), 'このライブをコピーしました');
       else if (b.dataset.act === 'delete') {
@@ -9721,6 +9748,11 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.29.2', date: '2026/12/25', items: [
+      '記録する画面のチェキ・グッズ・チケット・お金の欄は最初は閉じた状態にした（Issue #83）：見出しをタップすると開き、もう一度タップで閉じる。開閉状態は覚えず、記録フォームを開くたび・別のライブを編集し直すたびに4欄とも閉から始まる',
+      '閉じていても入力済みが分かるよう、見出しに要約を出す（チェキは枚数／とらなかった、グッズは件数と価格合計、チケットは種類と価格、お金はこの記録の合計）。チェキ・グッズの要約は今のステージ・部の分で、部を切り替えても勝手に開かず要約だけ更新する。閉じたまま保存しても入力済みデータと自動計算は従来どおり',
+      'お金の表示設定が「なし」のときは従来どおりお金欄自体（見出し・要約含む）を出さない。確認待ちの「フォームで確認・修正」など同じ記録フォームを使う画面でも同じ初期状態',
+    ] },
     { v: '5.29.1', date: '2026/12/25', items: [
       'チケット販売サイトのURLが https:// から始まっていなくても登録できるようにした（Issue #81）：TimeTreeの説明文に t-dv.com/nagoya_04 のような形で貼られていても販売サイト候補として拾い、チケット欄への手入力もその形で保存できる（保存時に https:// を補う）。販売サイトを開くリンク・手数料のサイト判定・販売サイト読み込みも同じ形で動く',
       '日付（2026.12.25）やバージョン表記（5.29.0）のような数字だけの並び、メールアドレス形式はURLとして拾わない。パスなしのドメインだけの場合は、既知の販売サイトらしい名前か、近くにチケット・販売・予約などの言葉がある場合だけ候補にする',
