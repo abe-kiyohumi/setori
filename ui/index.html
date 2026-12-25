@@ -1933,7 +1933,9 @@ import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager
 // ▼ Firebase の設定（Firebaseコンソール → プロジェクトの設定 → マイアプリ でコピーしたもの）
 const firebaseConfig = {
   apiKey: "AIzaSyADVB8rTigOQXXGPuYcH9hKWPyL3DacpOA",
-  authDomain: "idol-live.firebaseapp.com",
+  // Issue #88: 認証ヘルパーを自ドメイン（functions/__/auth のプロキシ）経由にして、
+  // Safari等のストレージ遮断でリダイレクト結果が読めなくなる問題を避ける
+  authDomain: "idol-live-64a.pages.dev",
   projectId: "idol-live",
   storageBucket: "idol-live.firebasestorage.app",
   messagingSenderId: "524444946582",
@@ -9798,6 +9800,10 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.29.6', date: '2026/12/25', items: [
+      'ホーム画面のアプリでGoogleログインしても、2段階認証のあと未ログインのまま戻ってしまう問題への対処（Issue #88）：認証の経路をこのサイトのドメインに寄せた（/__/auth/* をFirebaseへ中継するプロキシを追加し、authDomainをこのサイトのドメインに変更）。Safari等のストレージ遮断で認証結果が読めなくなるのを避けるため',
+      'この変更を有効にするには、Google Cloud側で承認済みリダイレクトURIに https://idol-live-64a.pages.dev/__/auth/handler を追加する設定が先に必要。メールログインの仕組みは変えていない',
+    ] },
     { v: '5.29.5', date: '2026/12/25', items: [
       'ホーム画面のアプリ（iPhone）でGoogleログインの入力欄が触れなかった問題への対処（Issue #88）：ホーム画面のアプリではポップアップではなく、画面全体が切り替わる方法（リダイレクト）でGoogleログインするようにし、戻ってきたときにログイン状態を拾うようにした。通常のブラウザでは従来どおりポップアップ',
       '戻ってきてもログインできていないときは、メールアドレスとパスワードでのログインや、Safariで開いてのGoogleログインを案内する（Googleとメールは別のアカウントになる注意書きは従来どおり）。メールログインの仕組み自体は変えていない',

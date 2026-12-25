@@ -6,7 +6,9 @@ self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {
   const req = e.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
+  const u = new URL(req.url);
+  // 認証ヘルパー（/__/auth/*、Issue #88のプロキシ）はキャッシュせず素通しする
+  if (req.method !== 'GET' || u.origin !== self.location.origin || u.pathname.startsWith('/__/')) return;
   e.respondWith(
     fetch(req).then(res => {
       if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
