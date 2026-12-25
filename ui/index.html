@@ -5903,8 +5903,10 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     if (srcNote) return srcNote;
     return String((d.autoInfo && d.autoInfo.values && d.autoInfo.values.ttNote) || '').trim();
   }
-  // TimeTreeの情報（開演時刻・説明文・「TimeTreeで開く」）。リスト・カレンダーで共通。自分のメモは出さない。open なら最初から開く
-  function ttInfoHTML(d, open) {
+  // TimeTreeの情報（開演時刻・説明文・「TimeTreeで開く」）。リスト・カレンダーで共通。自分のメモは出さない。
+  // 最初は常に閉じた状態で出し、タップで開閉する（ver 5.25.2〜。Issue #71）。開閉状態は覚えず、
+  // 再描画・再訪時は閉じた状態に戻る（details の既定動作のまま。localStorage 等には保存しない）
+  function ttInfoHTML(d) {
     const m = splitTTMemo(d.memo);
     const srcTT = (d.src && d.src.timetree) || {};
     const srcUrl = /^https?:\/\/(?:timetr\.ee|timetreeapp\.com)\S*$/.test(String(srcTT.url || '')) ? String(srcTT.url) : '';
@@ -5916,16 +5918,14 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const tk = ticketInfoFromText(desc); // チケット候補・販売サイト（説明文から抽出。保存はしない。ver 5.21.0〜）
     const tkLine = (tk.types.length || tk.drink.type)
       ? `<div class="sub">チケット候補: ${esc([ticketCandText(tk), drinkText({ drinkType: tk.drink.type, drinkPrice: tk.drink.price })].filter(Boolean).join(' ／ '))}</div>` : '';
-    return `<details class="ttinfo"${open ? ' open' : ''}><summary>TimeTreeの情報</summary>${time ? `<div class="sub">開演 ${esc(time)}</div>` : ''}`
+    return `<details class="ttinfo"><summary>TimeTreeの情報</summary>${time ? `<div class="sub">開演 ${esc(time)}</div>` : ''}`
       + (desc ? `<div class="memo">${linkify(desc)}</div>` : '<div class="memo tt-none">くわしい情報はまだありません</div>')
       + tkLine
       + (tk.saleUrl ? `<a href="${esc(tk.saleUrl)}" target="_blank" rel="noopener">チケット販売サイト</a>　` : '')
       + `<a href="${esc(url)}" target="_blank" rel="noopener">TimeTreeで開く</a></details>`;
   }
-  // 今日以降のライブは TimeTree の情報を最初から開いておく（過去のライブはたたむ）
-  const ttOpenFor = d => (d.date || '') >= todayStr();
   function memoHTML(d) {
-    const memo = String(d.memo || ''), m = splitTTMemo(memo), tt = ttInfoHTML(d, ttOpenFor(d)), rest = m ? m.rest : memo;
+    const memo = String(d.memo || ''), m = splitTTMemo(memo), tt = ttInfoHTML(d), rest = m ? m.rest : memo;
     const st = d.startTime && !tt ? `<span class="sub">開演 ${esc(d.startTime)}</span>` : '';
     return st + tt + (rest ? `<div class="memo">${linkify(rest)}</div>` : '');
   }
@@ -8814,7 +8814,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       const desc = String(x.ev.note || '').trim();
       // 説明文と変わる内容は label の外に置く（開いたり選んだりしても、取り込むチェックが切り替わらないように）
       const extra = (x.upd && x.upd.kind !== 'same' ? ttUpdHTML(x.upd, 'ttacc', i, x.accept) : '')
-        + `<details class="ttinfo"><summary>説明文を読む</summary>${desc ? `<div class="memo">${linkify(desc)}</div>` : '<div class="memo tt-none">くわしい情報はまだありません</div>'}<a href="${esc(ttUrlOf(x))}" target="_blank" rel="noopener">TimeTreeで開く</a></details>`;
+        + `<details class="ttinfo"><summary>TimeTreeの情報（説明文を読む）</summary>${desc ? `<div class="memo">${linkify(desc)}</div>` : '<div class="memo tt-none">くわしい情報はまだありません</div>'}<a href="${esc(ttUrlOf(x))}" target="_blank" rel="noopener">TimeTreeで開く</a></details>`;
       return `<div class="tt-row"><label class="tt-item"><input type="checkbox" data-tt="${i}" ${x.check ? 'checked' : ''} ${dis}>
         <span class="tt-main"><span class="tt-title">${esc(x.title || '（タイトルなし）')}</span>${tags.join('')}
         <span class="tt-sub" style="display:block">${esc(fmtDate(x.date))}${x.time ? ' ' + esc(x.time) : ''}・${esc(x.group)}${x.venue ? '・' + esc(x.venue) : ''}${x.liveType ? '・' + esc(x.liveType) : ''}</span></span></label>
@@ -9226,7 +9226,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       ${ps.length > 1 ? `<div class="oc-parts">${ps.map((p, i) => { const n = splitSongs(p.setlist).length; return `<div><b>${esc(partName(p, i))}</b>${k === 'live' ? (partAtt(d, p, i, ps) ? '<span class="tag att">行った</span>' : '<span class="tag noatt">行っていない</span>') : ''}${p.costume ? ` ・ 衣装: ${esc(p.costume)}` : ''}${n ? `<details><summary>セットリスト（${n}曲）</summary><ol>${splitSongs(p.setlist).map(x => `<li>${esc(x)}</li>`).join('')}</ol></details>` : ''}</div>`; }).join('')}</div>`
         : songs.length ? `<details><summary>セットリスト（${songs.length}曲）</summary><ol>${songs.map(x => `<li>${esc(x)}</li>`).join('')}</ol></details>` : ''}
       ${ck ? `<div class="ck-thumbs" data-ck-live="${esc(d.id)}"></div>` : ''}
-      ${ttInfoHTML(d, ds >= todayStr())}
+      ${ttInfoHTML(d)}
       ${detailBoxHTML(d, false, { ckThumbs: false })}
       <div class="oc-ops"><button type="button" class="btn sm primary" data-act="edit" data-id="${esc(d.id)}">${k === 'live' && !songs.length ? '記録する' : '編集・記録'}</button><button type="button" class="btn sm" data-act="cheki-part" data-id="${esc(d.id)}" data-part="0">＋チェキ</button>${diaryBtnsHTML(d)}${isLive(d) ? `<a class="btn sm" href="${esc(xSearchURL(d.group, d.date))}" target="_blank" rel="noopener">Xでセトリを探す</a>` : ''}</div>
     </article>`;
@@ -9342,6 +9342,10 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.25.2', date: '2026/12/25', items: [
+      'TimeTreeの情報は最初は閉じた状態で表示するようにした（Issue #71）：今までは今日以降のライブで最初から開いていたが、日付にかかわらず見出しだけを出し、タップで開閉する。ライブ一覧（リスト・カレンダーのその日）・記録フォームと確認待ちフォームの「元の情報」のTimeTreeの予定・取り込み画面の説明文で統一した',
+      '開閉状態は端末に覚えず、再描画・再訪時は閉じた状態に戻る。説明文がない場合の「くわしい情報はまだありません」は、閉じた見出しを開いた中に出る（従来どおりの文言）',
+    ] },
     { v: '5.25.1', date: '2026/12/25', items: [
       'TimeTree情報を読み込んでいるのに「くわしい情報はまだありません」と出ることがある問題を直した（Issue #66）：メモのTimeTreeブロックに説明文が入っていないライブでも、保存済みの説明文（確認待ちの確定で保存したもの・取り込み時に記録したもの）があれば「TimeTreeの情報」に表示し、チケット候補・販売サイトの抽出にも使う。どの保存場所にも説明文がないときだけ「くわしい情報はまだありません」と出す',
       '「TimeTreeで予定を更新」・取り込み画面の更新で、ブロックに説明文がないライブへ保存済み／TimeTree側の説明文を補えるようにした。手で直した項目は今までどおり上書きせず、既存データの一括書き換えはしない',
@@ -10043,7 +10047,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     if (!tt && !tm && !tweets.length && !infoTweets.length) { box.hidden = true; $('srcBody').innerHTML = ''; ocrShowInSrcPanel(d.id); return; } // セトリの元の画像だけあるときも出す（ver 5.20.0〜）
     const ttText = tt ? [tt.title ? '■ ' + tt.title : '', `日付: ${fmtDate(d.date)}${tt.time ? ' ' + tt.time : ''}`, tt.venue ? '会場: ' + tt.venue : '', tt.note ? '\n' + tt.note : ''].filter(Boolean).join('\n') : (tm ? tm.block : '');
     const ttUrl = (tt && tt.url) || (tm && tm.url) || '';
-    const ttHtml = ttText || ttUrl ? `<div class="src-item"><h4>TimeTreeの予定</h4><div class="src-text">${esc(ttText)}</div>${ttUrl ? `<a href="${esc(ttUrl)}" target="_blank" rel="noopener">TimeTreeで開く</a>` : ''}</div>` : '';
+    // TimeTreeの説明文は最初は閉じた状態で出す（ver 5.25.2〜。Issue #71。一覧・取り込み画面と統一。開閉状態は覚えない）
+    const ttHtml = ttText || ttUrl ? `<div class="src-item"><details class="ttinfo"><summary><b>TimeTreeの予定</b></summary><div class="src-text">${esc(ttText)}</div>${ttUrl ? `<a href="${esc(ttUrl)}" target="_blank" rel="noopener">TimeTreeで開く</a>` : ''}</details></div>` : '';
     const twItem = (t, i, label) => `<div class="src-item"><h4>${label}${t.account ? '：@' + esc(t.account) : ''}${t.date ? ' ' + esc(fmtDate(t.date)) : ''}</h4><div class="src-text" id="srcTw${i}">${t.text ? linkify(t.text) : '（本文は保存されていません）'}</div><a href="${esc(t.url)}" target="_blank" rel="noopener">Xで開く</a></div>`;
     const twHtml = tweets.map((t, i) => twItem(t, i, 'ツイート' + (tweets.length > 1 ? i + 1 : ''))).join('');
     const infoHtml = infoTweets.map((t, i) => twItem(t, 'i' + i, 'ライブ情報の元')).join('');
@@ -10065,10 +10070,11 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const box = $('srcPanel');
     if (!p) { box.hidden = true; $('srcBody').innerHTML = ''; return; }
     const tt = p.timetree || null, best = pendBest(p);
-    const ttHtml = tt ? `<div class="src-item"><h4>TimeTreeの予定</h4><div class="src-text">${esc([tt.title ? '■ ' + tt.title : '', `日付: ${fmtDate(p.date)}${tt.time ? ' ' + tt.time : ''}`, tt.venue ? '会場: ' + tt.venue : '', tt.note ? '\n' + tt.note : ''].filter(Boolean).join('\n'))}</div>
+    // TimeTreeの説明文は最初は閉じた状態で出す（ver 5.25.2〜。Issue #71。一覧・取り込み画面と統一。開閉状態は覚えない）
+    const ttHtml = tt ? `<div class="src-item"><details class="ttinfo"><summary><b>TimeTreeの予定</b></summary><div class="src-text">${esc([tt.title ? '■ ' + tt.title : '', `日付: ${fmtDate(p.date)}${tt.time ? ' ' + tt.time : ''}`, tt.venue ? '会場: ' + tt.venue : '', tt.note ? '\n' + tt.note : ''].filter(Boolean).join('\n'))}</div>
       ${tt.url ? `<a href="${esc(tt.url)}" target="_blank" rel="noopener">TimeTreeで開く</a>` : ''}
       ${srcChipsHTML(ttPickTexts(tt))}
-      ${tt.title ? `<button type="button" class="btn sm src-pick" data-srcname="${esc(tt.title)}">この名前をライブ名にする</button>` : ''}</div>` : '<div class="src-item"><h4>TimeTreeの予定</h4><p class="hint">一致する予定はありませんでした</p></div>';
+      ${tt.title ? `<button type="button" class="btn sm src-pick" data-srcname="${esc(tt.title)}">この名前をライブ名にする</button>` : ''}</details></div>` : '<div class="src-item"><h4>TimeTreeの予定</h4><p class="hint">一致する予定はありませんでした</p></div>';
     const twHtml = (p.tweets || []).map((t, i) => `<div class="src-item"><h4>ツイート${(p.tweets || []).length > 1 ? i + 1 : ''}：${t.account ? '@' + esc(t.account) : ''}${t.date ? ' ' + esc(fmtDate(t.date)) : ''}</h4><div class="src-text">${linkify(t.text || '（本文なし）')}</div>${srcChipsHTML(t.text)}<a href="${esc(t.url)}" target="_blank" rel="noopener">Xで開く</a></div>`).join('');
     const infoHtml = (Array.isArray(p.infoTweets) ? p.infoTweets : []).filter(t => t && t.url).map(t => `<div class="src-item"><h4>ライブ情報の元：${esc(t.date ? mdOf(t.date) + 'の投稿' : '投稿')}${t.account ? ' @' + esc(t.account) : ''}</h4><div class="src-text">${linkify(t.text || '（本文なし）')}</div>${srcChipsHTML(t.text)}<a href="${esc(t.url)}" target="_blank" rel="noopener">Xで開く</a></div>`).join('');
     const why = `<p class="hint" style="margin:6px 0 0">ライブ名は${esc(best.nameFrom)}から選びました。${best.venue ? `会場は${esc(best.venueFrom)}から選びました。` : best.venueMulti ? '会場は、複数の会場がまとめて書かれていたため空のままにしました。' : ''}${p.reason ? '見つけた理由：' + esc(p.reason) : ''}</p>`;
