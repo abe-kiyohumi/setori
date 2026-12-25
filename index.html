@@ -6176,6 +6176,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
     { v: '5.11.1', date: '2026/12/25', items: [
+      '確認待ちの「フォームで確認・修正」で、ツイートの文字に加えて TimeTree の予定の文字（予定名・会場・メモの行や区切り）も押してライブ名・会場・種類・グループに入れられるようにした',
       '推しメンの日記でひも付けるライブを、自分が行ったそのグループのライブから選ぶようにした。いちばん下の「全ライブから」で、行っていないライブ・ほかのグループのライブも選べる',
     ] },
     { v: '5.11.0', date: '2026/12/25', items: [
@@ -6792,15 +6793,16 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const tt = p.timetree || null, best = pendBest(p);
     const ttHtml = tt ? `<div class="src-item"><h4>TimeTreeの予定</h4><div class="src-text">${esc([tt.title ? '■ ' + tt.title : '', `日付: ${fmtDate(p.date)}${tt.time ? ' ' + tt.time : ''}`, tt.venue ? '会場: ' + tt.venue : '', tt.note ? '\n' + tt.note : ''].filter(Boolean).join('\n'))}</div>
       ${tt.url ? `<a href="${esc(tt.url)}" target="_blank" rel="noopener">TimeTreeで開く</a>` : ''}
+      ${srcChipsHTML(ttPickTexts(tt))}
       ${tt.title ? `<button type="button" class="btn sm src-pick" data-srcname="${esc(tt.title)}">この名前をライブ名にする</button>` : ''}</div>` : '<div class="src-item"><h4>TimeTreeの予定</h4><p class="hint">一致する予定はありませんでした</p></div>';
     const twHtml = (p.tweets || []).map((t, i) => `<div class="src-item"><h4>ツイート${(p.tweets || []).length > 1 ? i + 1 : ''}：${t.account ? '@' + esc(t.account) : ''}${t.date ? ' ' + esc(fmtDate(t.date)) : ''}</h4><div class="src-text">${linkify(t.text || '（本文なし）')}</div>${srcChipsHTML(t.text)}<a href="${esc(t.url)}" target="_blank" rel="noopener">Xで開く</a></div>`).join('');
     const infoHtml = (Array.isArray(p.infoTweets) ? p.infoTweets : []).filter(t => t && t.url).map(t => `<div class="src-item"><h4>ライブ情報の元：${esc(t.date ? mdOf(t.date) + 'の投稿' : '投稿')}${t.account ? ' @' + esc(t.account) : ''}</h4><div class="src-text">${linkify(t.text || '（本文なし）')}</div>${srcChipsHTML(t.text)}<a href="${esc(t.url)}" target="_blank" rel="noopener">Xで開く</a></div>`).join('');
     const why = `<p class="hint" style="margin:6px 0 0">ライブ名は${esc(best.nameFrom)}から選びました。${best.venue ? `会場は${esc(best.venueFrom)}から選びました。` : ''}${p.reason ? '見つけた理由：' + esc(p.reason) : ''}</p>`;
-    // 候補（pendBest の順。以前の確定内容はいちばん下）と、ツイートの文字列を入れる欄の選択
+    // 候補（pendBest の選ぶ順）と、ツイート・TimeTreeの文字列を入れる欄の選択
     const candChips = (list, f) => list.length ? `<div class="src-chips">${list.map(c => `<button type="button" data-srcset="${f}" data-v="${esc(c.v)}">${esc(c.v)}<small>${esc(c.from)}</small></button>`).join('')}</div>` : '';
-    const picker = `<div class="src-item src-picker"><h4>ツイートの文字を選んで入れる</h4>
+    const picker = `<div class="src-item src-picker"><h4>ツイート・TimeTreeの文字を選んで入れる</h4>
       <div class="kindbar" role="radiogroup" aria-label="入れる欄">${SRC_TARGETS.map(([k, l], i) => `<label><input type="radio" name="srcTarget" value="${k}"${i === 0 ? ' checked' : ''}> ${l}</label>`).join('')}</div>
-      <p class="hint" style="margin:0">下のツイートの中の文字（行・区切りごと）を押すと、選んだ欄に入ります。</p>
+      <p class="hint" style="margin:0">下の TimeTree の予定・ツイートの中の文字（予定名・会場・行・区切りごと）を押すと、選んだ欄に入ります。</p>
       ${best.nameCands.length ? `<p class="hint" style="margin:6px 0 0">ライブ名の候補（左から順に選んでいます）</p>${candChips(best.nameCands, 'name')}` : ''}
       ${best.venueCands.length ? `<p class="hint" style="margin:6px 0 0">会場の候補</p>${candChips(best.venueCands, 'venue')}` : ''}</div>`;
     $('srcBody').innerHTML = why + picker + ttHtml + twHtml + infoHtml;
@@ -6829,7 +6831,13 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     });
     return out.slice(0, 80);
   }
-  const srcChipsHTML = text => { const ss = srcSegments(text); return ss.length ? `<div class="src-chips">${ss.map(v => `<button type="button" data-srcpick="${esc(v)}">${esc(v)}</button>`).join('')}</div>` : ''; };
+  // TimeTreeの予定から選べる文字（ver 5.11.1〜）：予定名・会場はそのまま（長くても）先に出し、予定名とメモは区切りごとにも分ける
+  const ttPickTexts = tt => {
+    const head = [tt.title, tt.venue].map(v => String(v || '').trim()).filter(v => v.length >= 2);
+    return [...new Set([...head, ...srcSegments([tt.title, tt.note].filter(Boolean).join('\n'))])].slice(0, 80);
+  };
+  // text は文字列（区切って候補にする）か、候補の配列
+  const srcChipsHTML = text => { const ss = Array.isArray(text) ? text : srcSegments(text); return ss.length ? `<div class="src-chips">${ss.map(v => `<button type="button" data-srcpick="${esc(v)}">${esc(v)}</button>`).join('')}</div>` : ''; };
   function srcPut(f, v) {
     const el = { name: F.name, venue: F.venue, type: F.type, group: F.group }[f];
     if (!el) return;
