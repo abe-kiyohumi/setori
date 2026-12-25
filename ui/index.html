@@ -874,6 +874,51 @@ body.look-mode:not(.look-filters-open) #filterPanel h2 { font-size: 1rem; }
   .brand-st { grid-column: 1; }
   .brand .ui-back { grid-column: 2; grid-row: 2; padding: 2px 8px; font-size: .74rem; }
 }
+/* ===== ライブ記録（スマホ幅・カレンダー表示）：今日の予定（コンパクト）→ カレンダー → 絞り込み の順。広い画面は今までどおり ===== */
+.oc-todaybar { display: none; }
+.cal-filter-slot { display: flex; flex-direction: column; gap: 8px; }
+.cal-filter-slot:empty { display: none; }
+@media (max-width: 700px) {
+  body.in-list main.wrap { padding-top: 8px; gap: 10px; }
+  body.sp-cal #tab-list { gap: 8px; }
+  body.sp-cal #ocNext1 { display: none !important; } /* 次のライブは「今日の予定」の行に出す */
+  /* 今日の予定：1〜2行。予定がない日は1行 */
+  body.sp-cal .oc-todaybar { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 38px; text-align: left; border: 0; border-radius: 14px; padding: 5px 10px; background: var(--oc-grad); color: var(--oc-ink); font: inherit; font-size: .82rem; line-height: 1.4; cursor: pointer; box-shadow: 0 2px 10px rgba(120, 40, 90, .08); }
+  .oc-todaybar:disabled { cursor: default; }
+  .oc-todaybar .tb-h { flex: 0 0 auto; display: flex; flex-direction: column; align-items: center; padding-right: 8px; border-right: 1px solid color-mix(in srgb, var(--oc-ink) 22%, transparent); font-family: var(--f-display); font-weight: 700; font-size: .88rem; line-height: 1.15; }
+  .oc-todaybar .tb-h small { font-family: var(--f-body); font-size: .64rem; font-weight: 600; opacity: .8; white-space: nowrap; }
+  .oc-todaybar .tb-l { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+  .oc-todaybar .tb-i { display: flex; align-items: center; gap: 5px; min-width: 0; white-space: nowrap; }
+  .oc-todaybar .tb-i i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--gc); }
+  .oc-todaybar .tb-i b { flex: 0 1 auto; min-width: 3em; max-width: 60%; overflow: hidden; text-overflow: ellipsis; }
+  .oc-todaybar .tb-i span { flex: 1 1 0; min-width: 4em; overflow: hidden; text-overflow: ellipsis; }
+  .oc-todaybar .tb-none { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .oc-todaybar .tb-none small { font-size: .74rem; opacity: .85; }
+  .oc-todaybar .tb-more { flex: none; font-size: .7rem; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: rgba(255, 255, 255, .6); }
+  .oc-todaybar .tb-go { flex: none; font-size: 1.2rem; line-height: 1; opacity: .6; }
+  /* カレンダー／リストの切り替えと「＋」を小さく */
+  body.sp-cal .oc-top { gap: 6px; }
+  body.sp-cal .oc-seg { padding: 3px; }
+  body.sp-cal .oc-seg button { padding: 4px 20px; font-size: .88rem; }
+  body.sp-cal .oc-plus { width: 34px; height: 34px; font-size: 1.35rem; }
+  /* カレンダー：日付のマスは押しやすい高さ（46px）を残して詰める */
+  body.sp-cal .oc-view { gap: 10px; }
+  body.sp-cal .oc-card { border-radius: 16px; }
+  body.sp-cal .oc-head { padding: 4px 8px; }
+  body.sp-cal .oc-arrow { width: 34px; height: 34px; font-size: 1.25rem; }
+  body.sp-cal .oc-title b { font-size: 1.05rem; }
+  body.sp-cal .oc-title span { font-size: .7rem; }
+  body.sp-cal .oc-tools { padding: 4px 8px 0; }
+  body.sp-cal .oc-tools .oc-pill { padding: 2px 12px; font-size: .78rem; }
+  body.sp-cal .oc-tools input { padding: 2px 6px; font-size: .78rem; }
+  body.sp-cal .oc-grid { gap: 2px; padding: 4px 4px 2px; }
+  body.sp-cal .oc-grid .dow { font-size: .66rem; padding: 0 0 2px; }
+  body.sp-cal .oc-cell { min-height: 46px; padding: 2px 1px 3px; gap: 1px; border-radius: 8px; }
+  body.sp-cal .oc-cell .oc-n { width: 20px; height: 20px; line-height: 20px; font-size: .74rem; }
+  body.sp-cal .oc-legend { gap: 10px; padding: 2px 8px 6px; font-size: .66rem; }
+  /* 日付を押したときに、その日のライブの先頭が上のヘッダーに隠れないように */
+  #ocDay { scroll-margin-top: 124px; }
+}
 </style>
 </head>
 <body class="signed-out">
@@ -1253,6 +1298,7 @@ body.look-mode:not(.look-filters-open) #filterPanel h2 { font-size: 1rem; }
 
   <!-- ========== 一覧 ========== -->
   <section class="tab" id="tab-list" hidden>
+    <button type="button" id="ocTodayBar" class="oc-todaybar" aria-label="今日の予定"></button>
     <div class="oc-top">
       <div class="oc-segrow">
         <div class="oc-seg" role="group" aria-label="ライブの見かた">
@@ -1282,6 +1328,7 @@ body.look-mode:not(.look-filters-open) #filterPanel h2 { font-size: 1rem; }
         <div class="oc-grid" id="ocGrid"></div>
         <div class="oc-legend"><span><i class="oc-ev s"></i>行った</span><span><i class="oc-ev s fut"></i>これから</span><span id="ocLegendNo"><i class="oc-ev s noatt"></i>行っていない</span></div>
       </div>
+      <div id="calFilterSlot" class="cal-filter-slot"></div>
       <div id="ocDay" class="oc-day"></div>
     </div>
     <div id="listView">
@@ -2833,6 +2880,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     $('menuBack').hidden = !MENU_CHILD[name]; $('menuBackTitle').textContent = MENU_CHILD[name] || '';
     document.querySelectorAll('section.tab').forEach(s => { s.hidden = s.id !== 'tab-' + name; });
     $('filterPanel').hidden = !(name === 'list' || name === 'ranking' || name === 'look');
+    placeListParts(); // スマホ幅のライブ記録だけ、絞り込みをカレンダーの下へ
     const ctxChanged = switchFilterCtx(name);
     document.body.classList.toggle('in-list', name === 'list');
     document.body.classList.toggle('look-mode', name === 'look');
@@ -6836,6 +6884,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     document.querySelectorAll('[data-lview]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.lview === lview)));
     $('calView').hidden = lview !== 'cal'; $('listView').hidden = lview !== 'list';
     document.body.classList.toggle('lview-cal', lview === 'cal');
+    placeListParts();
     if (lview === 'list') renderList(); else renderCalendar();
   }
   document.querySelectorAll('[data-lview]').forEach(b => b.addEventListener('click', () => setLView(b.dataset.lview)));
@@ -6854,8 +6903,37 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     saveSelGroups(); renderCalendar(); if (lview === 'list') renderList();
   });
 
+  // ----- スマホ幅（700px以下）のライブ記録・カレンダー表示（ver 5.15.0〜） -----
+  // 今日の予定（コンパクト）→ カレンダー → グループのボタン・絞り込み の順にする。広い画面・リスト表示・ほかのタブでは元の場所にもどす
+  const mqSp = window.matchMedia('(max-width: 700px)');
+  function placeListParts() {
+    const slot = $('calFilterSlot'); if (!slot) return;
+    // 元の場所に目印を置いておき、もどすときはその直後に入れる
+    if (!placeListParts.homes) placeListParts.homes = ['ocGroups', 'filterPanel', 'ttSyncBox'].map(id => { const el = $(id), mk = document.createComment(' ' + id + ' の元の場所 '); el.before(mk); return [el, mk]; });
+    const on = mqSp.matches && currentTab === 'list' && lview === 'cal';
+    document.body.classList.toggle('sp-cal', on);
+    placeListParts.homes.forEach(([el, mk]) => { if (on) { if (el.parentNode !== slot) slot.appendChild(el); } else if (mk.nextSibling !== el) mk.after(el); });
+  }
+  mqSp.addEventListener('change', () => { placeListParts(); if (currentTab === 'list' && lview === 'cal') renderCalendar(); });
+  // 今日の予定：1件1行で2件まで（3件目からは「ほか○件」）。予定がない日は「今日の予定はありません」と次のライブを1行で
+  function renderTodayBar(all) {
+    const bar = $('ocTodayBar'); if (!bar) return;
+    const today = todayStr(), md = ds => `${+ds.slice(5, 7)}/${+ds.slice(8, 10)}（${wdOf(ds)}）`;
+    const tl = sortDay(all.filter(d => d.date === today));
+    const next = tl.length ? null : all.filter(d => d.date && d.date > today).sort((a, b) => a.date.localeCompare(b.date) || (a.createdAt || 0) - (b.createdAt || 0))[0];
+    const line = d => `<span class="tb-i" style="${gStyle(d.group)}"><i></i><b>${esc(d.group || '—')}</b><span>${esc(d.liveName || d.liveType || KIND_LABEL[kindOf(d)])}${d.venue ? ` ・ ${esc(d.venue)}` : ''}</span></span>`;
+    bar.dataset.go = tl.length ? today : next ? next.date : '';
+    bar.disabled = !bar.dataset.go;
+    bar.innerHTML = `<span class="tb-h">今日<small>${md(today)}</small></span>`
+      + (tl.length ? `<span class="tb-l">${tl.slice(0, 2).map(line).join('')}</span>${tl.length > 2 ? `<span class="tb-more">ほか${tl.length - 2}件</span>` : ''}`
+        : `<span class="tb-l"><span class="tb-none">今日の予定はありません${next ? `<small> ・ 次：${md(next.date)} ${esc(next.group || next.liveName || '')}（あと${daysUntil(next.date)}日）</small>` : ''}</span></span>`)
+      + (bar.dataset.go ? '<span class="tb-go" aria-hidden="true">›</span>' : '');
+  }
+  $('ocTodayBar').addEventListener('click', e => { const ds = e.currentTarget.dataset.go; if (!ds) return; ocSel = ds; calMonth = ds.slice(0, 7); renderCalendar(); $('ocDay').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+
   function renderCalendar() {
     document.body.classList.toggle('lview-cal', lview === 'cal');
+    placeListParts();
     renderGroupChips();
     document.querySelectorAll('[data-lview]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.lview === lview)));
     $('calView').hidden = lview !== 'cal'; $('listView').hidden = lview !== 'list';
@@ -6876,14 +6954,15 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     let html = [...WDAY].map((w, i) => `<div class="dow${i === 0 ? ' sun' : i === 6 ? ' sat' : ''}">${w}</div>`).join('');
     for (let i = 0; i < lead; i++) html += '<div class="oc-cell empty" aria-hidden="true"></div>';
     let nLive = 0, nCheki = 0;
+    const maxEv = mqSp.matches ? 2 : 3; // スマホ幅はマスを低くするので、1日に出すライブは2件まで（ほかは「+○」）
     for (let d = 1; d <= days; d++) {
       const ds = `${calMonth}-${String(d).padStart(2, '0')}`, w = (lead + d - 1) % 7, list = sortDay(byDay.get(ds) || []);
       list.forEach(x => { if (isLive(x)) nLive++; nCheki += chekiSum(x); });
-      const evs = list.slice(0, 3).map(x => {
+      const evs = list.slice(0, maxEv).map(x => {
         const cls = ds > today ? ' fut' : (scope === 'all' && !attended(x) ? ' noatt' : '');
         const np = isMulti(x) ? partsOf(x).length : 0;
         return `<span class="oc-ev${cls}${isLive(x) ? '' : ' ck'}" style="${gStyle(x.group)}">${esc(x.group || x.liveName || 'ライブ')}${np ? `<span class="oc-pn">×${np}</span>` : ''}</span>`;
-      }).join('') + (list.length > 3 ? `<span class="oc-more">+${list.length - 3}</span>` : '');
+      }).join('') + (list.length > maxEv ? `<span class="oc-more">+${list.length - maxEv}</span>` : '');
       html += `<button type="button" class="oc-cell${w === 0 ? ' sun' : w === 6 ? ' sat' : ''}${ds === today ? ' today' : ''}${ds === ocSel ? ' sel' : ''}${ds < today ? ' past' : ''}${list.length ? ' has' : ''}" data-oc="${ds}" aria-label="${m}月${d}日 ${list.length}件"><span class="oc-n">${d}</span>${evs}</button>`;
     }
     const tail = (7 - (lead + days) % 7) % 7;
@@ -6901,6 +6980,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       nb.dataset.go = next.date;
       nb.innerHTML = `<span class="cd">${n === 0 ? '今日' : n === 1 ? '明日' : `あと${n}<small>日</small>`}</span><span class="nl"><span>${n === 0 ? '今日はライブの日' : '次のライブ'} ・ ${fmtDate(next.date)}（${wdOf(next.date)}）</span><b>${esc(next.liveName || next.liveType || KIND_LABEL[kindOf(next)])}</b><span>${esc(next.group || '')}${next.venue ? ` ・ ${esc(next.venue)}` : ''}</span></span>`;
     }
+    renderTodayBar(all);
     renderOcDay(byDay);
   }
   // 選んだ日のライブ
