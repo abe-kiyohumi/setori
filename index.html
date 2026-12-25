@@ -1829,7 +1829,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   let pendingEditData = null; // その確認待ち（保存したときに学習に使う）
   let formStartTime = ''; // 確認待ちからフォームへ入れた開演時刻（フォームに欄がないので保存時に付ける。ver 5.17.1〜）
   let costumeAuto = '', typeAuto = ''; // 自動で入れた衣装・種類（手で変えたら上書きしない）
-  let formTT = null;      // 編集中のライブの TimeTree 情報 { block, id, cal }
+  let formTT = null;      // 編集中のライブの TimeTree 情報 { block, id, cal, note }（note はブロックに説明文がないときの候補抽出用。保存はしない。ver 5.25.1〜）
   let tweetAccount = '';  // URLから読み込んだツイートのアカウント（小文字・@なし）
   let lineupWhy = '';     // 体制を自動で選んだ理由
   let costumeImgs = [];   // { id, group, costume, thumb, createdAt }
@@ -2169,10 +2169,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     });
     return { types: types.slice(0, 12), drink, urls, saleUrl };
   }
-  const ticketInfoOfLive = d => {
-    const m = splitTTMemo(d && d.memo);
-    return ticketInfoFromText(m ? ttBlockParts(m).desc : '');
-  };
+  // チケット候補も表示と同じ説明文（ttNoteOfLive：ブロック→src.timetree.note→autoInfo.values.ttNote）から抽出する（ver 5.25.1〜。Issue #66）
+  const ticketInfoOfLive = d => ticketInfoFromText(ttNoteOfLive(d));
   const ticketCandText = info => info.types.map(t => `${t.name} ${ticketYen(t.price)}`).join('／');
   // ================= 販売サイトからの読み込み（ver 5.23.0〜。Issue #63） =================
   // 自動取得は、規約で自動取得可否とログイン要否を確認できたサイトだけを許可リストに載せる。
@@ -4945,7 +4943,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       $('tkFeeRegName').value = host;
   }
   function renderTicketForm() {
-    const desc = formTT && formTT.block ? ttBlockParts(splitTTMemo(formTT.block) || { info: formTT.block }).desc : '';
+    const desc = (formTT && formTT.block ? ttBlockParts(splitTTMemo(formTT.block) || { info: formTT.block }).desc : '') || (formTT && formTT.note) || ''; // ブロックに説明文がなければ src.timetree.note 等から補った説明文を使う（ver 5.25.1〜。Issue #66）
     formTicketInfo = ticketInfoFromText(desc);
     const info = formTicketInfo;
     const cand = [
@@ -5353,8 +5351,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     formStartTime = ''; // 前の確認待ちで入れた開演時刻を持ち越さない（確認待ち経由ではこの後に設定する）
     F.date.value = d.date || ''; F.type.value = d.liveType || ''; F.name.value = d.liveName || '';
     F.venue.value = d.venue || ''; F.group.value = d.group || '';
-    const tm = splitTTMemo(d.memo);
-    formTT = tm ? { block: tm.block, id: d.timetreeId || ttIdFromUrl(tm.url), cal: d.timetreeCal || '' } : (d.timetreeId ? { block: '', id: d.timetreeId, cal: d.timetreeCal || '' } : null);
+    const tm = splitTTMemo(d.memo), ttNote = ttNoteOfLive(d);
+    formTT = tm ? { block: tm.block, id: d.timetreeId || ttIdFromUrl(tm.url), cal: d.timetreeCal || '', note: ttNote }
+      : ((d.timetreeId || ttNote) ? { block: '', id: d.timetreeId || '', cal: d.timetreeCal || '', note: ttNote } : null);
     F.memo.value = tm ? tm.rest : (d.memo || '');
     showFormTT();
     fillTicketForm(d.ticket); // チケット欄（候補はTimeTreeの説明文から。ver 5.21.0〜）
@@ -5624,17 +5623,32 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const t = (lines[0] || '').trim().match(/^開演\s*(\d{1,2}):(\d{2})$/);
     return { time: t ? `${pad(t[1])}:${t[2]}` : '', desc: (t ? lines.slice(1) : lines).join('\n').trim() };
   }
+  // TimeTreeの説明文を探す（ver 5.25.1〜。Issue #66）：メモのTimeTreeブロック → src.timetree.note（確認待ちの確定で保存）→
+  // autoInfo.values.ttNote（取り込み時に自動で入れた説明文）の順。ブロックに説明文が入っていないライブでも、
+  // 保存済みの説明文があれば表示・チケット候補抽出に使う。既存データは書き換えない
+  function ttNoteOfLive(d) {
+    if (!d) return '';
+    const m = splitTTMemo(d.memo), desc = m ? ttBlockParts(m).desc : '';
+    if (desc) return desc;
+    const srcNote = d.src && d.src.timetree ? String(d.src.timetree.note || '').trim() : '';
+    if (srcNote) return srcNote;
+    return String((d.autoInfo && d.autoInfo.values && d.autoInfo.values.ttNote) || '').trim();
+  }
   // TimeTreeの情報（開演時刻・説明文・「TimeTreeで開く」）。リスト・カレンダーで共通。自分のメモは出さない。open なら最初から開く
   function ttInfoHTML(d, open) {
     const m = splitTTMemo(d.memo);
-    const url = m ? m.url : (d.timetreeId && d.timetreeCal ? `https://timetr.ee/p/${d.timetreeCal}/${d.timetreeId}` : '');
+    const srcTT = (d.src && d.src.timetree) || {};
+    const srcUrl = /^https?:\/\/(?:timetr\.ee|timetreeapp\.com)\S*$/.test(String(srcTT.url || '')) ? String(srcTT.url) : '';
+    const url = m ? m.url : (d.timetreeId && d.timetreeCal ? `https://timetr.ee/p/${d.timetreeCal}/${d.timetreeId}` : srcUrl);
     if (!url) return '';
-    const p = ttBlockParts(m), time = d.startTime || p.time;
-    const tk = ticketInfoFromText(p.desc); // チケット候補・販売サイト（説明文から抽出。保存はしない。ver 5.21.0〜）
+    const p = ttBlockParts(m), desc = ttNoteOfLive(d);
+    const srcTime = /^(\d{1,2}):(\d{2})$/.test(String(srcTT.time || '').trim()) ? String(srcTT.time).trim().replace(/^(\d):/, '0$1:') : '';
+    const time = d.startTime || p.time || srcTime;
+    const tk = ticketInfoFromText(desc); // チケット候補・販売サイト（説明文から抽出。保存はしない。ver 5.21.0〜）
     const tkLine = (tk.types.length || tk.drink.type)
       ? `<div class="sub">チケット候補: ${esc([ticketCandText(tk), drinkText({ drinkType: tk.drink.type, drinkPrice: tk.drink.price })].filter(Boolean).join(' ／ '))}</div>` : '';
     return `<details class="ttinfo"${open ? ' open' : ''}><summary>TimeTreeの情報</summary>${time ? `<div class="sub">開演 ${esc(time)}</div>` : ''}`
-      + (p.desc ? `<div class="memo">${linkify(p.desc)}</div>` : '<div class="memo tt-none">くわしい情報はまだありません</div>')
+      + (desc ? `<div class="memo">${linkify(desc)}</div>` : '<div class="memo tt-none">くわしい情報はまだありません</div>')
       + tkLine
       + (tk.saleUrl ? `<a href="${esc(tk.saleUrl)}" target="_blank" rel="noopener">チケット販売サイト</a>　` : '')
       + `<a href="${esc(url)}" target="_blank" rel="noopener">TimeTreeで開く</a></details>`;
@@ -9103,6 +9117,10 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.25.1', date: '2026/12/25', items: [
+      'TimeTree情報を読み込んでいるのに「くわしい情報はまだありません」と出ることがある問題を直した（Issue #66）：メモのTimeTreeブロックに説明文が入っていないライブでも、保存済みの説明文（確認待ちの確定で保存したもの・取り込み時に記録したもの）があれば「TimeTreeの情報」に表示し、チケット候補・販売サイトの抽出にも使う。どの保存場所にも説明文がないときだけ「くわしい情報はまだありません」と出す',
+      '「TimeTreeで予定を更新」・取り込み画面の更新で、ブロックに説明文がないライブへ保存済み／TimeTree側の説明文を補えるようにした。手で直した項目は今までどおり上書きせず、既存データの一括書き換えはしない',
+    ] },
     { v: '5.25.0', date: '2026/12/25', items: [
       'ライブ一覧（リスト・カレンダーのその日）でカードをタップすると、「記録する」画面へ移らなくてもその場で詳細が開くようにした（Issue #65）。詳細は会場→チケット→衣装→チェキ→お金の順に縦に表示し、そのあとにグッズ・セットリスト・メモを置く。もう一度タップするか「詳細を閉じる」で閉じる',
       '詳細のチケット・チェキ・お金は自分の分だけを表示し、お金の表示なしのときはお金の欄を出さない。編集は詳細内の「記録する画面で編集」から今までどおり行える。詳細は開いたカードの分だけ描画するので、一覧の表示の重さは変わらない',
@@ -9982,6 +10000,10 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         refreshLineupSelect(false);
       }
       if (p.startTime && (excel || !t.live.startTime) && !(p.timetree && p.timetree.time)) formStartTime = p.startTime;
+      // ブロック・保存済み説明文がない既存ライブでも、確認待ちのTimeTree説明文からチケット候補を出す（ver 5.25.1〜。Issue #66。候補抽出だけに使い、保存内容は変えない）
+      const pendNote = String((p.timetree && p.timetree.note) || '').trim();
+      if (pendNote && !(formTT && formTT.note))
+        formTT = { block: (formTT && formTT.block) || '', id: (formTT && formTT.id) || '', cal: (formTT && formTT.cal) || '', note: pendNote };
     } else {
       resetForm();
       setKind('live');
@@ -9993,7 +10015,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       $('liveAttended').checked = false; applyAttend();
       lineupManual = false; refreshLineupSelect(true);
       if ((p.members || []).length) { currentMembers = [...p.members]; renderMembers(); }
-      formTT = tt ? { block: pendTTMemo(tt), id: String(tt.id || ''), cal: tt.alias || '' } : null;
+      formTT = tt ? { block: pendTTMemo(tt), id: String(tt.id || ''), cal: tt.alias || '', note: String(tt.note || '').trim() } : null;
       showFormTT();
       formParts = parts; loadPartToForm(0);
     }
@@ -10375,9 +10397,12 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     // メモ：TimeTreeの情報（先頭のかたまり）と「元ツイート: 」の行。どちらも共有される部分
     if (x.ttId && !ttIdOf(d)) { d.timetreeId = x.ttId; if (x.alias) d.timetreeCal = x.alias; changes.timetreeId = { from: '', to: x.ttId }; }
     const tm = splitTTMemo(d.memo);
-    if (x.url && (!tm || x.note !== undefined || 'ttBlock' in values)) {
-      // TimeTree の説明文が空になっても、今ある説明文は消さない
-      const note = String(x.note ?? '').trim() || (tm ? ttBlockParts(tm).desc : String(values.ttNote ?? '').trim());
+    // ブロックに説明文がなくても、src.timetree.note／autoInfo.values.ttNote に保存済みの説明文があれば、
+    // TimeTree更新でブロックへ補う（ver 5.25.1〜。Issue #66）。補うかどうかは put の手編集保護（manual・値の不一致）に従う
+    const knownNote = ttNoteOfLive(d), blockDesc = tm ? ttBlockParts(tm).desc : '';
+    if (x.url && (!tm || x.note !== undefined || 'ttBlock' in values || (knownNote && !blockDesc))) {
+      // TimeTree の説明文が空になっても、今ある説明文は消さない（保存済みの説明文も含む）
+      const note = String(x.note ?? '').trim() || knownNote;
       if (put('ttBlock', pendTTMemo({ time: AUTO_VAL.startTime(d), note, url: x.url }), v => { d.memo = [v, tm ? tm.rest : d.memo].filter(Boolean).join('\n'); })) values.ttNote = note;
     }
     const usedUrls = new Set(values.sourceUrls || []), memoIds = new Set((String(d.memo || '').match(/https?:\/\/\S+/g) || []).map(tweetId).filter(Boolean));
