@@ -1502,8 +1502,17 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     });
   }
   // カバー曲は「曲名(カバー)」にそろえる（「カバー(曲名)」「曲名（カバー）」なども同じ扱い）
+  // 曲名の表記ゆれ対応表（ver 5.16.0〜・Issue #22）。左の書き方は右の名前にそろえる。足すときはここに書き足す
+  const SONG_ALIAS = {
+    'おいでませ〜極楽〜': 'OIDEMASE〜極楽〜', 'おいでませ～極楽～': 'OIDEMASE〜極楽〜',
+    'OIDEMASE～極楽～': 'OIDEMASE〜極楽〜', 'OIDEMASE‼︎〜極楽〜': 'OIDEMASE〜極楽〜', 'OIDEMASE!!〜極楽〜': 'OIDEMASE〜極楽〜',
+    'カンフーミラクル-愛-': 'カンフーミラクル〜愛〜', 'カンフーミラクル－愛－': 'カンフーミラクル〜愛〜',
+  };
   function normSong(x) {
     x = String(x || '').trim();
+    // 末尾の注記（新曲の印など）は曲名ではないので外す。ソロ／コラボ等の出演者注記は外さない（個別判断）
+    x = x.replace(/🆕\s*$/, '').replace(/[※＊]\s*新曲\s*$/, '').replace(/【新曲】\s*$/, '').replace(/\[新曲\]\s*$/, '').trim();
+    if (SONG_ALIAS[x]) return SONG_ALIAS[x];
     let m = x.match(/^[【\[［]?カバー[】\]］]?\s*[(（:：]\s*(.+?)\s*[)）]?$/);
     if (m && m[1]) return `${m[1].trim()}(カバー)`;
     m = x.match(/^[【\[［]カバー[】\]］]\s*(.+)$/);
@@ -1520,6 +1529,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   const isCover = x => /\(カバー\)$/.test(normSong(x));
   const rawSongs = s => String(s || '').split(/[\n,]/).map(x => x.trim()).filter(Boolean);
   const splitSongs = s => rawSongs(s).map(normSong);
+  // 曲の同一判定用キー（ver 5.16.0〜）：波ダッシュ・感嘆符・ハイフン類のゆれを区別しない
+  const songKey = s => norm(normSong(s)).replace(/[~〜～]/g, '~').replace(/[!！‼]/g, '').replace(/[\-‐‑–—―－]/g, '-');
   const sortJa = arr => [...arr].sort((a, b) => a.localeCompare(b, 'ja'));
   const pad = n => String(n).padStart(2, '0');
   const genId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -5383,7 +5394,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     /^[\-－・･●○◆◇■□▶▷►♪♫♬※*＊]\s*(.+)$/,
     /^(?:🎵|🎶|🎤|💿)\s*(.+)$/,
   ];
-  const NOT_SONG = /^(?:MC|ＭＣ|SE|ＳＥ|トーク|自己紹介|アンコール|encore|EN|ＥＮ|特典会.*|物販.*)$/i;
+  const NOT_SONG = /^(?:MC|ＭＣ|SE|ＳＥ|トーク|自己紹介|アンコール|encore|EN|ＥＮ|特典会.*|物販.*|[0-9０-９]+部|[0-9０-９]{1,2}[:：][0-9０-９]{2}\s*[~〜～\-－]\s*[0-9０-９]{1,2}[:：][0-9０-９]{2}|.*チェキ会.*|.*参加ユニット|ボトムライン|THE BOTTOM LINE|ReNY limited|NAGOYA ReNY limited|ZephyrHall|Zephyr Hall|Lives FARM|Wonderland)$/i;
   const HEADER_RE = /(セトリ|セットリスト|set\s*list)/i;
   const WEEKDAY_RE = /[(（][月火水木金土日祝・]+[)）]/g;
   const LABELS = {
@@ -6921,6 +6932,10 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.16.0', date: '2026/12/25', items: [
+      '曲名の正規化を追加（Issue #22）：末尾の「🆕」「※新曲」「【新曲】」を外し、波ダッシュ（～／〜）・感嘆符・ハイフン類の表記ゆれを同じ曲として判定する。「おいでませ〜極楽〜」→「OIDEMASE〜極楽〜」などの対応表も入れた。ソロ／コラボの出演者注記は外さない',
+      'セトリに混ざった曲名でない行（時刻・1部／2部・会場名・チェキ会・参加ユニットなど）を、確認待ちの判定と確定するセトリから除くようにした。既存の確定済みセトリの表示は変えない',
+    ] },
     { v: '5.15.0', date: '2026/12/25', items: [
       'スマホ幅のヘッダーを低くした（1行目に「セトリ記録帳＋ver」と「ログアウト」、2行目に同期状態・名前・共有名。長い共有名は「…」で切る）。「自分が行ったライブ／グループ全体」の切り替えは横いっぱいの2つ並びにして、ヘッダーの下の線にかからないようにした',
       'スマホ幅のライブ記録（カレンダー）を「今日の予定 → カレンダー → グループのボタン・絞り込み」の順にした。今日の予定は1〜2行（3件目からは「ほか○件」）、予定がない日は「今日の予定はありません」と次のライブを1行で出し、押すとその日のライブを開く。カレンダーのマスや余白を少し詰め、開いたときにカレンダー全体が見えるようにした（1日のマスに出すライブは2件まで、ほかは「+○」）。広い画面・リスト表示は今までどおり',
@@ -7646,7 +7661,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   }
   // 確認待ち → 保存するライブ（手動の「確定」と自動承認で共通）。entry：保存する内容、final：学習に使う内容
   function buildConfirmed(p, t) {
-    const parts = pendParts(p), best = pendBest(p);
+    // 曲名でない行（時刻・部・会場名など）は確定するセトリに入れない（ver 5.16.0〜）
+    const parts = pendParts(p).map(x => ({ ...x, setlist: splitSongs(x.setlist).filter(y => !NOT_SONG.test(y)).join('\n') })), best = pendBest(p);
     if (t.live) {
       const d = t.live;
       const memo = [d.memo || '', ...pendTweetMemo(p, d.memo)].filter(Boolean).join('\n');
@@ -7775,7 +7791,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   const countBy = (rows, f) => { const o = {}; rows.forEach(r => [].concat(f(r)).filter(Boolean).forEach(k => { o[k] = (o[k] || 0) + 1; })); return o; };
   // グループの既知の曲（候補の管理 ＋ 記録済みのセトリ）。ほかのグループの曲は混ぜない
   const knownSongsOf = g => [...(view.song.get(g) || [])].map(normSong);
-  const pendSongs = p => pendParts(p).flatMap(x => splitSongs(x.setlist));
+  const pendSongs = p => pendParts(p).flatMap(x => splitSongs(x.setlist)).filter(x => !NOT_SONG.test(x)); // 時刻・部・会場名など曲名でない行は判定から除く（ver 5.16.0〜）
   const pendTTId = p => (p.timetree && p.timetree.id ? String(p.timetree.id) : '');
   const tweetAcc = t => { const u = normAcc((String(t.url || '').match(/(?:x|twitter)\.com\/([^/]+)\/status/i) || [])[1]); return normAcc(t.account) || (u !== 'i' ? u : ''); };
 
@@ -7905,8 +7921,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       else if (isMulti(live) && partsOf(live).length !== parts.length) R.add('stage-mismatch');
       if (!Store.canEdit(live)) R.add('no-permission');
     }
-    if (!ix.known.has(p.group)) ix.known.set(p.group, new Set(knownSongsOf(p.group).map(norm)));
-    const known = ix.known.get(p.group), unknownSongs = [...new Set(songs.filter(s => !known.has(norm(s))))];
+    if (!ix.known.has(p.group)) ix.known.set(p.group, new Set(knownSongsOf(p.group).map(songKey)));
+    const known = ix.known.get(p.group), unknownSongs = [...new Set(songs.filter(s => !known.has(songKey(s))))];
     if (unknownSongs.length && !opts.allowUnknownSongs) R.add('unknown-songs');
     // ほかの確認待ちとの重なり。1つのツイートを同じ日の2ライブに分けたもの（書き込み先も曲も違う）は競合にしない
     const others = list => (list || []).filter(x => x.id !== p.id);
@@ -7922,7 +7938,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       target: { type: t.type === 'existing' && liveSongs.length ? 'existing-setlist' : t.type, by: t.by, liveId: live ? live.id : '', sameDayCount: t.same.length, sameDay: t.same.map(d => ({ liveId: d.id, liveName: d.liveName || '', venue: d.venue || '' })),
         hasSetlist: !!liveSongs.length, songs: liveSongs, canEdit: live ? Store.canEdit(live) : true },
       songCount: songs.length, songs, parts: parts.map(x => ({ label: x.label, costume: x.costume, songs: splitSongs(x.setlist) })),
-      knownSongs: [...new Set(songs.filter(s => known.has(norm(s))))], unknownSongs,
+      knownSongs: [...new Set(songs.filter(s => known.has(songKey(s))))], unknownSongs,
       duplicates: { sameTweet: ids(sameTweet), sameTimeTree: ids(sameTT), sameTarget: ids(sameTarget) },
     };
   }
