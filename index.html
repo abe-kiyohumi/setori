@@ -1563,6 +1563,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   let pendingData = [];   // 確認待ち（自動で見つけたセトリ）
   let pendingEditId = ''; // フォームで確認中の確認待ちID
   let pendingEditData = null; // その確認待ち（保存したときに学習に使う）
+  let formStartTime = ''; // 確認待ちからフォームへ入れた開演時刻（フォームに欄がないので保存時に付ける。ver 5.17.1〜）
   let costumeAuto = '', typeAuto = ''; // 自動で入れた衣装・種類（手で変えたら上書きしない）
   let formTT = null;      // 編集中のライブの TimeTree 情報 { block, id, cal }
   let tweetAccount = '';  // URLから読み込んだツイートのアカウント（小文字・@なし）
@@ -3633,6 +3634,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       const add = tags.filter(t => !cur.includes(t));
       if (add.length) { cand.setoriTags[entry.group] = [...cur, ...add]; Store.saveCandidates(); learned += `。#${add.join('、#')} をセトリ用ハッシュタグとして覚えました`; }
     }
+    if (formStartTime) entry.startTime = formStartTime; // 確認待ちの開演時刻（収集優先で入れた分）
     if (old && old.src && !entry.src) entry.src = old.src;
     if (donePendingData) { const ms = mergeSrc(entry.src, donePendingData); if (ms) entry.src = ms; }
     resetForm();
@@ -3665,7 +3667,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   }
   const ttIdFromUrl = u => { const m = String(u || '').match(/timetr\.ee\/p\/[^/\s]+\/([^/?#\s]+)/); return m ? m[1] : ''; };
   function resetForm() {
-    formTT = null; showFormTT(); pendingEditId = ''; pendingEditData = null; if (typeof showSourcePanel === 'function') showSourcePanel(null);
+    formTT = null; showFormTT(); pendingEditId = ''; pendingEditData = null; formStartTime = ''; if (typeof showSourcePanel === 'function') showSourcePanel(null);
     $('liveEntryForm').reset();
     currentCheki = []; chekiRemoved = new Set(); currentMembers = []; currentLineup = ''; lineupManual = false; currentChekiTweets = []; renderChekiTweets();
     tweetAccount = ''; lastFetched = ''; currentHints = []; renderHints([]); $('parseResult').hidden = true; $('tweetUrl').value = ''; $('tweetText').value = '';
@@ -3689,6 +3691,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   function editLive(id) {
     const d = liveData.find(x => x.id === id);
     if (!d) return;
+    formStartTime = ''; // 前の確認待ちで入れた開演時刻を持ち越さない（確認待ち経由ではこの後に設定する）
     F.date.value = d.date || ''; F.type.value = d.liveType || ''; F.name.value = d.liveName || '';
     F.venue.value = d.venue || ''; F.group.value = d.group || '';
     const tm = splitTTMemo(d.memo);
@@ -6945,6 +6948,10 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.17.1', date: '2026/12/25', items: [
+      '2023・2024年の記録へ新しい収集を重ねるとき、収集側の部（ステージ）数が既存より少ないと余った既存の部が消えていた問題を直した。余った部はセトリ・衣装・チェキ等の個人記録ごとそのまま残る（手動確定・フォーム経由でも消えない）',
+      '確認待ちの「フォームで確認・修正」で既存ライブを開いたとき、メンバー・開演時刻も「確定」と同じ条件で収集した情報を優先するようにした（2023・2024年は上書き、それ以外は空欄だけ補完）',
+    ] },
     { v: '5.17.0', date: '2026/12/25', items: [
       '2023年・2024年の記録は、サイト作成前にExcelでセトリだけを記録していたものとして、新しく収集した情報を優先するようにした。対応先のライブが2023・2024年なら、既にセトリがあっても自動承認・手動確定を止めず、収集したセトリ・ライブ名・会場・種類・メンバー・開演時刻で更新する（収集側にない項目は今の記録のまま。衣装・チェキ・参戦・メモなどの個人記録は消さない）。2025年以降は今までどおり、既存セトリがあると止まる',
     ] },
@@ -7392,12 +7399,14 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // 2023・2024年の記録はサイト作成前にExcelでセトリだけを記録していたもの（kiyo決定 2026-12-25）。
   // 新しく収集した情報で更新できる場合はそちらを優先し、既存セトリがあっても確定を止めない。2025年以降は従来どおり止める
   const isExcelEraLive = d => !!d && /^(2023|2024)-/.test(String(d.date || ''));
-  // Excel時代の記録へ新しい収集を重ねる：部（ステージ）は新しい収集の構成を優先し、チェキ等の個人記録は部ごとに残す
+  // Excel時代の記録へ新しい収集を重ねる：部（ステージ）は新しい収集の構成を優先し、チェキ等の個人記録は部ごとに残す。
+  // 収集側の部数が既存より少ないときは、余った既存の部もそのまま残す（セトリ・衣装・チェキ等の個人記録を消さないため。ver 5.17.1〜）
   function mergePartsExcel(oldParts, newParts) {
-    return newParts.map((np, i) => {
+    const out = newParts.map((np, i) => {
       const op = oldParts[i] || emptyPart();
       return { ...op, label: np.label || op.label || '', costume: np.costume || op.costume || '', setlist: np.setlist || op.setlist || '' };
     });
+    return out.concat(oldParts.slice(newParts.length));
   }
   const pendTTMemo = t => t ? [t.time ? `開演 ${t.time}` : '', String(t.note || '').trim(), `TimeTree: ${t.url || `https://timetr.ee/p/${t.alias}/${t.id}`}`].filter(Boolean).join('\n') : '';
   const pendTweetMemo = (p, memo) => (p.tweets || []).map(t => t.url).filter(u => u && !String(memo || '').includes(u)).map(u => '元ツイート: ' + u);
@@ -7758,6 +7767,14 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       if (best.liveName && (excel || !F.name.value)) F.name.value = best.liveName;
       if (best.venue && (excel || !F.venue.value)) F.venue.value = best.venue;
       if (best.liveType && (excel || !F.type.value)) F.type.value = best.liveType;
+      // メンバー・開演時刻も「確定」と同じ条件で収集優先にする（ver 5.17.1〜。Excel時代は上書き、それ以外は空欄だけ補完）
+      if ((p.members || []).length && (excel || !currentMembers.length)) {
+        const key = lineupKey(t.live.group, p.members);
+        currentLineup = lineupMap.has(key) ? key : ''; lineupManual = true;
+        currentMembers = [...p.members];
+        refreshLineupSelect(false);
+      }
+      if (p.startTime && (excel || !t.live.startTime) && !(p.timetree && p.timetree.time)) formStartTime = p.startTime;
     } else {
       resetForm();
       setKind('live');
