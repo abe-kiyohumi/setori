@@ -1666,8 +1666,14 @@ import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager
 const firebaseConfig = {
   apiKey: "AIzaSyADVB8rTigOQXXGPuYcH9hKWPyL3DacpOA",
   // Issue #88: 認証ヘルパーを自ドメイン（functions/__/auth のプロキシ）経由にして、
-  // Safari等のストレージ遮断でリダイレクト結果が読めなくなる問題を避ける
-  authDomain: "idol-live-64a.pages.dev",
+  // Safari等のストレージ遮断でリダイレクト結果が読めなくなる問題を避ける。
+  // 本体（idol-live-64a.pages.dev）とUI試作版（idol-live-design.pages.dev）は
+  // 別プロジェクトだが同じリポジトリの functions が両方に効くため、
+  // アクセス元ドメインに合わせて authDomain を切り替える（プレビューURLも本番ドメインへ寄せる）。
+  // それ以外（GitHub Pages等）は本体ドメインを使う
+  authDomain: (location.hostname === 'idol-live-design.pages.dev' || location.hostname.endsWith('.idol-live-design.pages.dev'))
+    ? 'idol-live-design.pages.dev'
+    : 'idol-live-64a.pages.dev',
   projectId: "idol-live",
   storageBucket: "idol-live.firebasestorage.app",
   messagingSenderId: "524444946582",
@@ -9575,6 +9581,10 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.29.7', date: '2026/12/26', items: [
+      'UI試作版（idol-live-design.pages.dev）でもホーム画面のアプリからGoogleログインできるようにした（Issue #88）：アクセス元ドメインに合わせて認証の経路（authDomain）を切り替える。本体とUI試作版は別プロジェクトだが、同じリポジトリの /__/auth/* プロキシが両方に効く',
+      'この変更を有効にするには、Google Cloud側で承認済みリダイレクトURIに https://idol-live-design.pages.dev/__/auth/handler を追加する設定が先に必要（本体分は追加済み）。メールログインの仕組みは変えていない',
+    ] },
     { v: '5.29.6', date: '2026/12/25', items: [
       'ホーム画面のアプリでGoogleログインしても、2段階認証のあと未ログインのまま戻ってしまう問題への対処（Issue #88）：認証の経路をこのサイトのドメインに寄せた（/__/auth/* をFirebaseへ中継するプロキシを追加し、authDomainをこのサイトのドメインに変更）。Safari等のストレージ遮断で認証結果が読めなくなるのを避けるため',
       'この変更を有効にするには、Google Cloud側で承認済みリダイレクトURIに https://idol-live-64a.pages.dev/__/auth/handler を追加する設定が先に必要。メールログインの仕組みは変えていない',
