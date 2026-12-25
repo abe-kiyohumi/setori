@@ -975,7 +975,7 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
 
       <div class="panel inset live-only" id="ticketPanel">
         <h3>チケット</h3>
-        <p class="hint">自分が買ったチケットの種類です（自分だけの記録。共有スペースのほかの人には見えません）。TimeTreeの説明文に種類と価格が書かれていれば候補に出ます。販売サイトのURLがあるときは「販売サイトから読み込む」で候補を読み込めます（自動取得が確認できたサイトだけ。確認できない・規約で自動化手段が禁止されているサイトは自動取得せず、リンク＋貼り付け／手入力に倒します）。</p>
+        <p class="hint">自分が買ったチケットの種類です（自分だけの記録。共有スペースのほかの人には見えません）。TimeTreeの説明文に種類と価格が書かれていれば候補に出ます。販売サイトのURLがあるときは「販売サイトから読み込む」で候補を読み込めます（自動取得が確認できたサイトだけ。確認できない・規約で自動化手段が禁止されているサイトは自動取得せず、リンク＋貼り付け／手入力に倒します）。ドリンク代は基本600円・別途必須です。行った過去のライブでは未入力なら別途必須・600円が入り（説明文に記載があればそちらを優先）、金額の変更・0円・込み・なしも選べます。未来予定・行っていないライブには強制しません。</p>
         <div id="tkCandRow" hidden><label class="lbl" for="tkCand">候補から選ぶ（出典つき）</label>
           <select id="tkCand" class="field"><option value="">（候補から選ぶ）</option></select></div>
         <div class="row" style="flex-wrap:wrap;gap:6px">
@@ -2171,6 +2171,35 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   }
   // チケット候補も表示と同じ説明文（ttNoteOfLive：ブロック→src.timetree.note→autoInfo.values.ttNote）から抽出する（ver 5.25.1〜。Issue #66）
   const ticketInfoOfLive = d => ticketInfoFromText(ttNoteOfLive(d));
+  // ================= ドリンク代の既定値（ver 5.26.0〜。Issue #72） =================
+  // ドリンク代は基本600円・別途必須。行った過去のライブでは、未入力のまま集計から外れる状態を作らない：
+  // フォームでは既定値（別途必須・600円）を入れて見せ、保存時にも未入力なら自動で入れる（確認で止めない。
+  // 理由：既存の自動補完〈説明文からの候補・チェキ単価の既定値〉と同じく保存を止めない形にそろえ、
+  // 値はフォームで見えて変更・0円・込み・なしも選べるため。自動で入れたことは保存時のお知らせに出す）。
+  // 優先順位：手入力（チケット欄／お金欄の手修正）＞ TimeTree説明文・販売サイトの記載 ＞ 600円。
+  // 未来予定・行っていないライブには強制しない。既存記録の一括書き換えはせず、集計（moneyOfLive）側でも
+  // 既定値を足さない（未入力の既存分は未入力のまま。次にその記録を編集して保存したときに既定値が入る）。
+  // 会場ごとの既定値は覚えない（Issueの案どおり一律600円＋手修正。会場名の表記ゆれで誤って当てるより単純なため）。
+  const DRINK_DEFAULT_PRICE = 600;
+  // ドリンク代が決まっているか（込み・なし・別途で金額あり・お金欄の手修正あり〈0円含む〉）
+  function drinkResolved(ticket, money) {
+    const t = ticketNorm(ticket);
+    if (money && money.drinkAmount != null && money.drinkAmount !== '' && isFinite(+money.drinkAmount)) return true;
+    return !!(t && (t.drinkType === 'included' || t.drinkType === 'none'
+      || (t.drinkType === 'separate' && t.drinkPrice != null)));
+  }
+  // 行った過去のライブの記録に、未入力ならドリンク代の既定値を入れる。入れたら { drinkType, drinkPrice }、入れなければ null
+  function withDrinkDefault(entry, today) {
+    if (!entry || kindOf(entry) !== 'live' || !attended(entry)) return null;
+    if (!entry.date || entry.date > (today || todayStr())) return null; // 未来予定には強制しない
+    if (drinkResolved(entry.ticket, entry.money)) return null;
+    const info = ticketInfoOfLive(entry).drink; // 説明文の記載を優先（込み・なし・別途の金額）
+    const drinkType = info.type || 'separate';
+    const drinkPrice = drinkType === 'separate'
+      ? (info.price != null ? info.price : DRINK_DEFAULT_PRICE) : null;
+    entry.ticket = ticketNorm({ ...(ticketNorm(entry.ticket) || {}), drinkType, drinkPrice });
+    return { drinkType, drinkPrice };
+  }
   const ticketCandText = info => info.types.map(t => `${t.name} ${ticketYen(t.price)}`).join('／');
   // ================= 販売サイトからの読み込み（ver 5.23.0〜。Issue #63） =================
   // 自動取得は、規約で自動取得可否とログイン要否を確認できたサイトだけを許可リストに載せる。
@@ -4821,6 +4850,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     // ステージが2つ以上のときは、全部のステージの「行った」をそろえる
     if (formParts.length > 1) { const v = $('liveAttended').checked; formParts.forEach(p => { p.att = v; }); renderPartTabs(); }
     applyAttend();
+    if (typeof renderTicketForm === 'function') renderTicketForm(); // ドリンク代の既定値（ver 5.26.0〜）
+    if (typeof renderMoneyForm === 'function') renderMoneyForm();
   });
   // ステージごとの「行った」（ステージが2つ以上のときだけ出す）
   function renderPartAtt() {
@@ -4925,6 +4956,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   let formTicketSource = '';
   let formTicketCand = []; // 候補から選んだ出典（'timetree'|'site'|'')
   let formTicketFeeSite = ''; // 手数料のサイト選択（''＝販売URLから自動判定。ver 5.24.0〜）
+  let formDrinkAuto = false; // ドリンク代の既定値（別途必須・600円）を自動で入れたか（ver 5.26.0〜。行っていない・未来に戻したら外す）
   // 手数料のサイト選択と、その場登録の欄を今の登録・販売URLに合わせる（ver 5.24.0〜）
   function renderTicketFeeForm() {
     const sel = $('tkFeeSite'); if (!sel) return;
@@ -4960,6 +4992,22 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       $('tkDrinkType').value = info.drink.type;
       if (info.drink.price != null && !$('tkDrinkPrice').value) $('tkDrinkPrice').value = info.drink.price;
     }
+    // 説明文が「別途必須」で金額が読めなければ既定の600円を入れる（ver 5.26.0〜。Issue #72）
+    if ($('tkDrinkType').value === 'separate' && !$('tkDrinkPrice').value && info.drink.type === 'separate')
+      $('tkDrinkPrice').value = DRINK_DEFAULT_PRICE;
+    // 行った過去のライブでドリンク代が未入力なら、既定値（別途必須・600円）を入れて見せる（ver 5.26.0〜）。
+    // お金欄の手修正が入っているときはそちらが決まっているので入れない。自動で入れた分は、
+    // 行っていない・未来の日付に戻したら外す（手で直した値は外さない）
+    const drinkWanted = getKind() === 'live' && $('liveAttended').checked
+      && F.date.value && F.date.value <= todayStr();
+    if (drinkWanted && !$('tkDrinkType').value && !$('tkDrinkPrice').value
+      && !($('mnDrinkAmount') && $('mnDrinkAmount').value !== '')) {
+      $('tkDrinkType').value = 'separate'; $('tkDrinkPrice').value = DRINK_DEFAULT_PRICE;
+      formDrinkAuto = true;
+    } else if (!drinkWanted && formDrinkAuto
+      && $('tkDrinkType').value === 'separate' && $('tkDrinkPrice').value === String(DRINK_DEFAULT_PRICE)) {
+      $('tkDrinkType').value = ''; $('tkDrinkPrice').value = ''; formDrinkAuto = false;
+    }
     if (info.saleUrl && !$('tkSaleUrl').value) $('tkSaleUrl').value = info.saleUrl;
     const hints = [];
     if (info.types.length) hints.push('説明文の候補：' + ticketCandText(info));
@@ -4978,7 +5026,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     $('tkDrinkType').value = t ? t.drinkType : '';
     $('tkDrinkPrice').value = t && t.drinkPrice != null ? t.drinkPrice : '';
     $('tkSaleUrl').value = t ? t.saleUrl : '';
-    formTicketSiteTypes = []; formTicketSource = t ? t.source : ''; formTicketFeeSite = t ? t.site : '';
+    formTicketSiteTypes = []; formTicketSource = t ? t.source : ''; formTicketFeeSite = t ? t.site : ''; formDrinkAuto = false;
     $('tkFeeRegName').value = ''; $('tkFeeRegPerTicket').value = ''; $('tkFeeRegPerOrder').value = '';
     $('tkSiteMsg').textContent = ''; $('tkPasteRow').hidden = true; $('tkPaste').value = '';
     renderTicketForm();
@@ -4990,6 +5038,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   });
   ['tkName', 'tkPrice'].forEach(id => $(id).addEventListener('input', () => { formTicketSource = ''; }));
   $('tkSaleUrl').addEventListener('input', renderTicketForm);
+  ['tkDrinkType', 'tkDrinkPrice'].forEach(id => $(id).addEventListener('input', () => { formDrinkAuto = false; }));
+  ['tkDrinkType', 'tkDrinkPrice'].forEach(id => $(id).addEventListener('change', () => { formDrinkAuto = false; }));
   $('tkFeeSite').addEventListener('change', () => { formTicketFeeSite = $('tkFeeSite').value; renderMoneyForm(); });
   $('tkFeeRegBtn').addEventListener('click', () => {
     const host = ticketFeeHost($('tkSaleUrl').value);
@@ -5016,6 +5066,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       if (r.drink && r.drink.type && !$('tkDrinkType').value) {
         $('tkDrinkType').value = r.drink.type;
         if (r.drink.price != null && !$('tkDrinkPrice').value) $('tkDrinkPrice').value = r.drink.price;
+        if (r.drink.type === 'separate' && !$('tkDrinkPrice').value) $('tkDrinkPrice').value = DRINK_DEFAULT_PRICE;
       }
       $('tkSiteMsg').textContent = `販売サイトから候補を${r.types.length}件読み込みました。候補から選んでください。`;
       renderTicketForm();
@@ -5033,6 +5084,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     if (info.drink.type && !$('tkDrinkType').value) {
       $('tkDrinkType').value = info.drink.type;
       if (info.drink.price != null && !$('tkDrinkPrice').value) $('tkDrinkPrice').value = info.drink.price;
+      if (info.drink.type === 'separate' && !$('tkDrinkPrice').value) $('tkDrinkPrice').value = DRINK_DEFAULT_PRICE;
     }
     $('tkSiteMsg').textContent = `貼り付けから候補を${info.types.length}件作りました。候補から選んでください。`;
     renderTicketForm();
@@ -5126,8 +5178,10 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         : '手数料: 未登録のサイトなので0円として計算します（下の欄か「お金」タブで登録できます）';
     }
     $('mnDrinkAuto').textContent = getKind() !== 'live' ? 'ライブのときだけ（チケット欄と連携）'
-      : t && t.drinkType ? `チケット欄から: ${drinkText(t) || 'ドリンク代未入力'}`
-      : 'チケット欄のドリンク代が未入力です';
+      : t && t.drinkType ? `チケット欄から: ${drinkText(t) || 'ドリンク代未入力'}（お金の集計ではドリ代の別行）`
+      : $('liveAttended').checked && F.date.value && F.date.value <= todayStr()
+        ? `ドリンク代が未入力です（保存すると別途必須・${yen(DRINK_DEFAULT_PRICE)}を入れます。0円・込み・なしはチケット欄で選べます）`
+        : 'チケット欄のドリンク代が未入力です（未来予定・行っていないライブには強制しません）';
     const gdUnknown = goodsRows.filter(g => goodsAmount(g) == null).length;
     $('mnGoodsAuto').textContent = goodsRows.length
       ? `グッズ代（自動）: ${goodsRows.length}件 合計 ${yen(goodsTotal(goodsRows))}${gdUnknown ? `（価格未入力${gdUnknown}件を除く）` : ''}（直すときはグッズ欄で）`
@@ -5185,7 +5239,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   };
   F.group.addEventListener('change', mnGroupChanged);
   F.group.addEventListener('blur', () => setTimeout(mnGroupChanged, 250));
-  F.date.addEventListener('change', renderMoneyForm);
+  F.date.addEventListener('change', () => { renderTicketForm(); renderMoneyForm(); }); // 日付でドリンク代の既定値の要否が変わる（ver 5.26.0〜）
   $('mnFoodBtn').addEventListener('click', () => $('mnFoodFile').click());
   $('mnFoodDel').addEventListener('click', () => {
     foodForm = { thumb: '', full: '', del: true, saved: foodForm.saved };
@@ -5258,6 +5312,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const mn = moneyShown() ? readMoneyForm() : moneyNorm(old && old.money); // お金（個人記録。ver 5.22.0〜）。表示なしのときは既存の金額をそのまま残す（消さない）
     if (mn && mn.error) { toast(mn.error, 'error'); return; }
     if (mn) entry.money = mn; else delete entry.money;
+    // ドリンク代の既定値（ver 5.26.0〜。Issue #72）：行った過去のライブで未入力なら自動で入れる
+    const drinkAuto = live ? withDrinkDefault(entry) : null;
     if (moneyShown() && (foodForm.thumb || foodForm.del) && !Store.uid) { toast('ご飯の写真はログインしているときだけ保存できます', 'error'); return; }
     const foodToSave = moneyShown() ? { ...foodForm } : { thumb: '', full: '', del: false, saved: false }, mnUnit = moneyShown() && mn ? mn.chekiUnit : null;
     if (gdRows.length && !Store.uid) { toast('グッズはログインしているときだけ保存できます', 'error'); return; }
@@ -5271,7 +5327,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       img: g._thumb ? { thumb: g._thumb, full: g._full } : null, imgDel: !!g._imgDel,
     }));
     const gdToDelete = [...formGoodsDeleted].filter(id => !gdToSave.some(x => x.item.id === id));
-    let learned = '';
+    let learned = drinkAuto ? `。ドリンク代（${drinkText(drinkAuto)}）を入れました` : '';
     if (tweetAccount && entry.group && !groupOfAccount(tweetAccount)) {
       cand.accounts[tweetAccount] = entry.group; Store.saveCandidates();
       learned = `。@${tweetAccount} を「${entry.group}」のアカウントとして覚えました`;
@@ -5363,6 +5419,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     currentMembers = [...(d.members || [])]; chekiRemoved = new Set();
     $('noCheki').checked = !!d.noCheki;
     $('liveAttended').checked = attended(d);
+    renderTicketForm(); // 「行った」が決まってからドリンク代の既定値を入れる（ver 5.26.0〜）
     formGoodsDeleted = new Set();
     const gdOfLive = goodsOfLive(id);
     formParts = clone(partsOf(d)).map((p, i, a) => ({ ...p, att: partAtt(d, p, i, a),
@@ -5804,9 +5861,10 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const partsDiff = d => d.partsAttended && isMulti(d) && partsOf(d).some((p, i, a) => partAtt(d, p, i, a) !== yes);
     const targets = liveData.filter(d => bulkSel.has(d.id) && isLive(d) && (attended(d) !== yes || partsDiff(d)));
     if (!targets.length) return toast('変更が必要なライブはありませんでした');
-    if (!await confirmBox(`${targets.length}件のライブを「${yes ? '行った' : '行っていない'}」にしますか？${yes ? '' : '\n「自分が行ったライブ」には表示されなくなります（チェキの記録は残ります）。'}`)) return;
+    if (!await confirmBox(`${targets.length}件のライブを「${yes ? '行った' : '行っていない'}」にしますか？${yes ? '\n行った過去のライブでドリンク代が未入力の分には、別途必須・600円（説明文に記載があればそちら）を入れます。' : '\n「自分が行ったライブ」には表示されなくなります（チェキの記録は残ります）。'}`)) return;
     targets.forEach(d => {
       const e = { ...d, attended: yes, updatedAt: Date.now() };
+      if (yes) withDrinkDefault(e); // ドリンク代の既定値（ver 5.26.0〜。Issue #72）
       if (d.partsAttended && isMulti(d)) { const ps = partsOf(d), pa = {}; ps.forEach((p, i) => { pa[partKey(p, i, ps)] = yes; }); e.partsAttended = pa; }
       Store.putLive(e);
     });
@@ -8695,6 +8753,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         };
         // 自動で入れた値を残す（あとで TimeTree の情報が増えたとき、手で直していない項目だけを更新するため）
         entry.autoInfo = { values: { date: entry.date, liveName: entry.liveName, liveType: entry.liveType, venue: entry.venue, startTime: AUTO_VAL.startTime(entry), members: [...entry.members], ttBlock: AUTO_VAL.ttBlock(entry), ttNote: note }, manual: [] };
+        withDrinkDefault(entry); // 「行った」として取り込む過去の予定だけドリンク代の既定値を入れる（ver 5.26.0〜。Issue #72）
         Store.putLive(withParts(entry, [{ label: '', costume: '', setlist: '', chekiDetails: [], chekiTweets: [] }]));
         x.status = 'done'; x.check = false; n++;
       }
@@ -9117,6 +9176,11 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.26.0', date: '2026/12/25', items: [
+      'ドリンク代は基本600円・別途必須として登録するようにした（Issue #72）：行った過去のライブでは、チケット欄にドリンク代の既定値（別途必須・600円）が入った状態で表示し、未入力のまま保存しても自動で入れる（入れたことは保存時のお知らせに出す）。金額の変更・0円・込み・なしも選べ、お金の集計では従来どおりドリ代の別行で出す',
+      'TimeTree説明文や販売サイトにドリンク代の記載があればその値を優先し、なければ600円にする。未来予定・行っていないライブには強制しない。まとめて「行った」にする場合と、TimeTreeから「行った」として取り込む場合も同じ既定値を入れる',
+      '既存記録の一括書き換えはしない（未入力のままの既存分は未入力として表示・集計し、次に編集して保存したときに既定値が入る）。会場ごとの既定値は覚えず一律600円＋手修正にした',
+    ] },
     { v: '5.25.2', date: '2026/12/25', items: [
       'TimeTreeの情報は最初は閉じた状態で表示するようにした（Issue #71）：今までは今日以降のライブで最初から開いていたが、日付にかかわらず見出しだけを出し、タップで開閉する。ライブ一覧（リスト・カレンダーのその日）・記録フォームと確認待ちフォームの「元の情報」のTimeTreeの予定・取り込み画面の説明文で統一した',
       '開閉状態は端末に覚えず、再描画・再訪時は閉じた状態に戻る。説明文がない場合の「くわしい情報はまだありません」は、閉じた見出しを開いた中に出る（従来どおりの文言）',
