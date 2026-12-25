@@ -1044,7 +1044,7 @@ body.look-mode:not(.look-filters-open) #filterPanel h2 { font-size: 1rem; }
     <div class="ui-hero-art" aria-hidden="true"><svg viewBox="0 0 580 180" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="uiBm" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient></defs><polygon class="beam" points="120,0 150,0 230,180 40,180" fill="url(#uiBm)" opacity=".35"/><polygon class="beam b2" points="280,0 300,0 380,180 200,180" fill="url(#uiBm)" opacity=".28"/><polygon class="beam b3" points="440,0 470,0 560,180 360,180" fill="url(#uiBm)" opacity=".32"/><rect x="0" y="0" width="580" height="10" fill="#120a1c"/><text x="290" y="78" text-anchor="middle" font-family="Zen Maru Gothic, sans-serif" font-weight="900" font-size="34" fill="#fff" letter-spacing="4">セトリ記録帳</text><text x="290" y="102" text-anchor="middle" font-family="Noto Sans JP, sans-serif" font-size="12" fill="#e9d8ff" letter-spacing="3">LIVE ・ SETLIST ・ CHEKI</text><g class="pl"><rect x="40" y="118" width="6" height="34" rx="3" fill="#ff4f9a"/><rect x="41" y="150" width="4" height="16" rx="1.5" fill="#1a1024"/></g><g class="pl"><rect x="78" y="124" width="6" height="34" rx="3" fill="#34c6ff"/><rect x="79" y="156" width="4" height="16" rx="1.5" fill="#1a1024"/></g><g class="pl"><rect x="116" y="114" width="6" height="34" rx="3" fill="#ffd84f"/><rect x="117" y="146" width="4" height="16" rx="1.5" fill="#1a1024"/></g><g class="pl"><rect x="154" y="122" width="6" height="34" rx="3" fill="#9b5cff"/><rect x="155" y="154" width="4" height="16" rx="1.5" fill="#1a1024"/></g><g class="pl"><rect x="192" y="116" width="6" height="34" rx="3" fill="#ff4f9a"/><rect x="193" y="148" width="4" height="16" rx="1.5" fill="#1a1024"/></g><g class="pl"><rect x="230" y="124" width="6" height="34" rx="3" fill="#7cf0b4"/><rect x="231" y="156" width="4" height="16" rx="1.5" fill="#1a1024"/></g><g class="pl"><rect x="268" y="114" width="6" height="34" rx="3" fill="#34c6ff"/><rect x="269" y="146" width="4" height="16" rx="1.5" fill="#1a1024"/></g><g class="pl"><rect x="306" y="120" width="6" height="34" rx="3" fill="#ff4f9a"/><rect x="307" y="152" width="4" height="16" rx="1.5" fill="#1a1024"/></g><g class="pl"><rect x="344" y="116" width="6" height="34" rx="3" fill="#ffd84f"/><rect x="345" y="148" width="4" height="16" rx="1.5" fill="#1a1024"/></g><g class="pl"><rect x="382" y="124" width="6" height="34" rx="3" fill="#9b5cff"/><rect x="383" y="156" width="4" height="16" rx="1.5" fill="#1a1024"/></g><g class="pl"><rect x="420" y="118" width="6" height="34" rx="3" fill="#34c6ff"/><rect x="421" y="150" width="4" height="16" rx="1.5" fill="#1a1024"/></g><g class="pl"><rect x="458" y="122" width="6" height="34" rx="3" fill="#ff4f9a"/><rect x="459" y="154" width="4" height="16" rx="1.5" fill="#1a1024"/></g><g class="pl"><rect x="496" y="116" width="6" height="34" rx="3" fill="#7cf0b4"/><rect x="497" y="148" width="4" height="16" rx="1.5" fill="#1a1024"/></g><g class="pl"><rect x="534" y="124" width="6" height="34" rx="3" fill="#ffd84f"/><rect x="535" y="156" width="4" height="16" rx="1.5" fill="#1a1024"/></g></svg></div>
     <h2>ログインしてください</h2>
     <p class="hint">ログインすると、PC・スマホのどれからでも同じライブデータを見たり記録したりできます。データはそのアカウントだけが読み書きできます。</p>
-    <p id="pwaHint" class="hint" hidden style="color:var(--warn)">ホーム画面のアプリでは、Googleでのログインがうまくいかないことがあります。その場合は下のメールアドレスとパスワードでログインしてください。</p>
+    <p id="pwaHint" class="hint" hidden style="color:var(--warn)">ホーム画面のアプリでは、Googleでのログインは画面全体が切り替わる方法で行います。戻ってきてもログインできないときは、下のメールアドレスとパスワードでログインするか、Safariでこのサイトを開いてGoogleでログインしてください（Googleとメールは別のアカウントになります）。</p>
     <button type="button" id="loginBtn" class="btn primary">Googleでログイン</button>
     <div class="panel inset">
       <h3>メールアドレスとパスワードでログイン</h3>
@@ -1927,7 +1927,7 @@ body.look-mode:not(.look-filters-open) #filterPanel h2 { font-size: 1rem; }
 
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.0.0/firebase-app.js";
-import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, onAuthStateChanged, signOut, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js";
+import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, setDoc, getDoc, deleteDoc, onSnapshot, writeBatch, runTransaction, getDocs, updateDoc, query, where, documentId, getAggregateFromServer, count as fsCount, sum as fsSum } from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
 
 // ▼ Firebase の設定（Firebaseコンソール → プロジェクトの設定 → マイアプリ でコピーしたもの）
@@ -3619,23 +3619,69 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   $('nameCancel').addEventListener('click', () => { if (nameModalMode === 'change' && !nameSaving) closeNameModal(); });
   $('nameLogout').addEventListener('click', () => { closeNameModal(); signOut(auth); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && nameModalMode === 'change' && !nameSaving) closeNameModal(); });
+  // ホーム画面のアプリとして開いているか（ver 5.29.5〜 Issue #88）
+  const isStandalone = matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+  // standalone ではポップアップ内のGoogle画面で入力欄が触れなくなることがあるため、
+  // 最初から画面全体が切り替わるリダイレクト方式にする。通常ブラウザは従来のポップアップ。
+  function googleLoginMode(standalone) { return standalone ? 'redirect' : 'popup'; }
+  // リダイレクトから戻ったときの結果の見分け方（pending=送り出した印が残っているか）
+  function redirectReturnOutcome(pending, hasUser, errorCode) {
+    if (hasUser) return 'signed-in';
+    if (errorCode) return 'error';
+    return pending ? 'not-signed-in' : 'none';
+  }
+  const REDIRECT_PENDING_KEY = 'setori:googleRedirectPending';
   async function login() {
     const provider = new GoogleAuthProvider();
+    if (googleLoginMode(isStandalone) === 'redirect') {
+      try {
+        try { sessionStorage.setItem(REDIRECT_PENDING_KEY, String(Date.now())); } catch (_) {}
+        await signInWithRedirect(auth, provider);
+      } catch (e) {
+        try { sessionStorage.removeItem(REDIRECT_PENDING_KEY); } catch (_) {}
+        const c = (e && e.code) || '';
+        if (c === 'auth/unauthorized-domain') return toast('このサイトのドメインがFirebaseに登録されていません。Authentication → 設定 → 承認済みドメインに追加してください。', 'error');
+        toast('Googleログインを始められませんでした。下のメールアドレスとパスワードでログインするか、Safariでこのサイトを開いてお試しください。', 'error');
+      }
+      return;
+    }
     try { await signInWithPopup(auth, provider); }
     catch (e) {
       const c = e.code || '';
-      if (c === 'auth/popup-blocked' || c === 'auth/operation-not-supported-in-environment') return signInWithRedirect(auth, provider);
+      if (c === 'auth/popup-blocked' || c === 'auth/operation-not-supported-in-environment') {
+        try { sessionStorage.setItem(REDIRECT_PENDING_KEY, String(Date.now())); } catch (_) {}
+        return signInWithRedirect(auth, provider);
+      }
       if (c === 'auth/unauthorized-domain') return toast('このサイトのドメインがFirebaseに登録されていません。Authentication → 設定 → 承認済みドメインに追加してください。', 'error');
       if (c !== 'auth/popup-closed-by-user' && c !== 'auth/cancelled-popup-request') toast('ログインできませんでした: ' + c, 'error');
     }
   }
+  // リダイレクト方式から戻ってきたとき、ログイン状態を拾う（成功時は onAuthStateChanged が画面を切り替える）
+  (async () => {
+    let pending = false;
+    try { pending = !!sessionStorage.getItem(REDIRECT_PENDING_KEY); } catch (_) {}
+    try {
+      const result = await getRedirectResult(auth);
+      const outcome = redirectReturnOutcome(pending, !!(result && result.user), '');
+      if (outcome !== 'none') { try { sessionStorage.removeItem(REDIRECT_PENDING_KEY); } catch (_) {} }
+      if (outcome === 'not-signed-in') {
+        if (isStandalone) $('pwaHint').hidden = false;
+        toast('Googleログインから戻りましたが、ログインできていません。下のメールアドレスとパスワードでログインするか、Safariでこのサイトを開いてGoogleでログインしてください。', 'error');
+      }
+    } catch (e) {
+      const c = (e && e.code) || '';
+      if (redirectReturnOutcome(pending, false, c) === 'error' && pending) {
+        try { sessionStorage.removeItem(REDIRECT_PENDING_KEY); } catch (_) {}
+        if (isStandalone) $('pwaHint').hidden = false;
+        toast('Googleログインできませんでした（' + (c || '不明なエラー') + '）。下のメールアドレスとパスワードでログインするか、Safariでこのサイトを開いてお試しください。', 'error');
+      }
+    }
+  })();
   $('authBtn').addEventListener('click', async () => {
     if (Store.uid) { if (await confirmBox('ログアウトしますか？')) signOut(auth); }
     else login();
   });
   $('loginBtn').addEventListener('click', login);
-  // ホーム画面のアプリとして開いているか
-  const isStandalone = matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
   if (isStandalone) $('pwaHint').hidden = false;
 
   // ----- メールアドレス＋パスワード -----
@@ -9752,6 +9798,10 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.29.5', date: '2026/12/25', items: [
+      'ホーム画面のアプリ（iPhone）でGoogleログインの入力欄が触れなかった問題への対処（Issue #88）：ホーム画面のアプリではポップアップではなく、画面全体が切り替わる方法（リダイレクト）でGoogleログインするようにし、戻ってきたときにログイン状態を拾うようにした。通常のブラウザでは従来どおりポップアップ',
+      '戻ってきてもログインできていないときは、メールアドレスとパスワードでのログインや、Safariで開いてのGoogleログインを案内する（Googleとメールは別のアカウントになる注意書きは従来どおり）。メールログインの仕組み自体は変えていない',
+    ] },
     { v: '5.29.4', date: '2026/12/25', items: [
       'ライブ記録のその日のカードの要約文（会場・衣装・チェキ枚数・グッズ・チケット・お金）は、詳細を開く前は表示し、詳細を開いたら消えるようにした（Issue #85。閉じたら戻る）。複数ステージの行の衣装の文字も同じ扱い',
       '詳細を開く前に見えるのは要約文・チェキ画像・閉じた状態のセットリスト・閉じた状態のTimeTreeの情報で、開くと要約文だけが消えて詳細（会場→チケット→衣装→チェキ→お金）が並ぶ。データの持ち方は変えていない（表示だけの変更）',
