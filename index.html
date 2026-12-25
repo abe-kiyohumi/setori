@@ -611,6 +611,20 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
   .gd-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 6px; }
   .gd-total { font-family: var(--f-display); font-size: 1.15rem; }
 
+  /* ===== お金（ver 5.22.0〜） ===== */
+  .mn-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px; }
+  .mn-auto { color: var(--muted); font-size: .85rem; margin: 2px 0 0; }
+  .mn-total { font-family: var(--f-display); font-size: 1.3rem; }
+  .mn-table-wrap { overflow-x: auto; }
+  .mn-table { border-collapse: collapse; width: 100%; font-size: .9rem; }
+  .mn-table th, .mn-table td { padding: 4px 8px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+  .mn-table th:first-child, .mn-table td:first-child { text-align: left; }
+  .mn-table td.mn-sum { font-weight: 700; color: var(--accent); }
+  .mn-unknown { color: var(--warn); font-size: .82rem; }
+  .mn-food-grid { display: flex; flex-wrap: wrap; gap: 10px; }
+  .mn-food-grid figure { margin: 0; max-width: 96px; font-size: .75rem; color: var(--muted); }
+  .mn-food-grid img { width: 96px; height: 96px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); cursor: zoom-in; }
+
   /* ===== 画像からセトリを読み込む（OCR。ver 5.20.0〜） ===== */
   .ocr-panel { margin-top: 8px; padding: 10px; border: 1px dashed var(--line); border-radius: var(--r); display: flex; flex-direction: column; gap: 8px; }
   .ocr-panel[hidden] { display: none; }
@@ -739,6 +753,7 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
       <button role="tab" data-tab="ranking" aria-selected="false">ランキング</button>
       <button role="tab" data-tab="cheki" aria-selected="false">チェキ一括</button>
       <button role="tab" data-tab="goods" aria-selected="false">グッズ</button>
+      <button role="tab" data-tab="money" aria-selected="false">お金</button>
       <button role="tab" data-tab="manage" aria-selected="false">候補の管理</button>
     </nav>
   </div>
@@ -909,6 +924,12 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
           <input id="chekiCountInput" class="field count" type="number" min="1" value="1" aria-label="枚数">
           <button type="button" id="addChekiBtn" class="btn">追加</button>
         </div>
+        <div class="row" id="ckMoneyRow" style="flex-wrap:wrap;align-items:center;gap:8px;margin-top:6px">
+          <label class="lbl" for="ckUnit" style="margin:0">チェキ単価（1枚・円）</label>
+          <input id="ckUnit" class="field count" type="number" min="0" step="1" placeholder="例: 1000">
+          <span class="mn-auto" id="ckMoneyAuto" style="margin:0"></span>
+          <span class="hint" style="margin:0">単価を登録すると、チェキ代は枚数×単価で自動計算します（グループごとの既定値として覚えます）</span>
+        </div>
         <div id="ckImgBox" class="ck-img-box">
           <div class="row" style="flex-wrap:wrap;align-items:center;gap:6px">
             <span class="lbl" style="margin:0">チェキの画像</span>
@@ -930,8 +951,9 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
 
       <div class="panel inset" id="goodsPanel">
         <h3 id="goodsHead">グッズ</h3>
-        <p class="hint">このステージ・部で買ったグッズです（自分だけの記録。共有スペースのほかの人には見えません）。価格は1個の値段で、空欄でも保存できます。メンバーは任意です。ライブに紐付かない購入（通販など）は「グッズ」タブから日付だけで記録できます。</p>
+        <p class="hint">このステージ・部で買ったグッズです（自分だけの記録。共有スペースのほかの人には見えません）。価格は1個の値段で、空欄でも保存できます。価格を登録すると、個数を掛けた金額がお金の計算に自動で入ります（空欄は未入力として除き、0円とは区別します）。メンバーは任意です。ライブに紐付かない購入（通販など）は「グッズ」タブから日付だけで記録できます。</p>
         <div id="goodsFormList" class="gd-list"></div>
+        <p class="mn-auto" id="gdFormTotal"></p>
         <div class="actions"><button type="button" id="addGoodsBtn" class="btn">＋グッズを追加</button></div>
         <input type="file" id="goodsImgFile" accept="image/*" hidden>
       </div>
@@ -954,6 +976,36 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
         </div>
         <p class="hint" id="tkHint" style="margin:4px 0 0"></p>
         <p id="tkSaleLink" style="margin:4px 0 0"></p>
+      </div>
+
+      <div class="panel inset" id="moneyPanel">
+        <h3>お金</h3>
+        <p class="hint">表示するかどうかは「候補の管理」の表示設定で選べます（消してもデータは残ります）。この記録で使ったお金です（自分だけの記録。共有スペースのほかの人には見えません）。空欄は「未入力」として集計から除きます。かかっていないものは0を入れてください。チケ代・ドリ代はチケット欄から、グッズ代はグッズ欄から自動で入ります（手修正もできます）。交通費はライブ単位で入れます。同じ日に複数ライブへ行った日は、交通費はどれか1件にだけ入れてください（全部に入れると二重に数えます）。</p>
+        <div class="mn-grid">
+          <div><label class="lbl" for="mnChekiUnit">チェキ単価（1枚・円）</label><input id="mnChekiUnit" class="field" type="number" min="0" step="1" placeholder="例: 1000">
+            <p class="mn-auto" id="mnChekiAuto"></p></div>
+          <div><label class="lbl" for="mnChekiAmount">チェキ代の手修正（合計・円）</label><input id="mnChekiAmount" class="field" type="number" min="0" step="1" placeholder="空欄なら枚数×単価"></div>
+          <div><label class="lbl" for="mnTicketAmount">チケ代の手修正（円）</label><input id="mnTicketAmount" class="field" type="number" min="0" step="1" placeholder="空欄ならチケット欄から">
+            <p class="mn-auto" id="mnTicketAuto"></p></div>
+          <div><label class="lbl" for="mnDrinkAmount">ドリ代の手修正（円）</label><input id="mnDrinkAmount" class="field" type="number" min="0" step="1" placeholder="空欄ならチケット欄から">
+            <p class="mn-auto" id="mnDrinkAuto"></p></div>
+          <div><label class="lbl" for="mnTransport">交通費（円）</label><input id="mnTransport" class="field" type="number" min="0" step="1" placeholder="例: 1200">
+            <p class="mn-auto" id="mnTransportHint"></p></div>
+          <div><label class="lbl" for="mnFood">飯代（円）</label><input id="mnFood" class="field" type="number" min="0" step="1" placeholder="例: 1500"></div>
+          <div><label class="lbl" for="mnFoodMemo">ご飯のメモ</label><input id="mnFoodMemo" class="field" placeholder="例: 駅前のラーメン"></div>
+          <div><label class="lbl" for="mnOther">その他（円）</label><input id="mnOther" class="field" type="number" min="0" step="1" placeholder="例: 500"></div>
+          <div><label class="lbl" for="mnOtherMemo">その他のメモ</label><input id="mnOtherMemo" class="field" placeholder="例: ロッカー代"></div>
+        </div>
+        <p class="mn-auto" id="mnGoodsAuto"></p>
+        <div class="row" style="flex-wrap:wrap;align-items:center;gap:8px;margin-top:6px">
+          <img id="mnFoodThumb" class="gd-thumb" alt="ご飯の写真" hidden>
+          <button type="button" class="btn sm" id="mnFoodBtn">ご飯の写真を追加</button>
+          <button type="button" class="btn sm danger" id="mnFoodDel" hidden>写真を消す</button>
+          <textarea id="mnFoodPaste" class="field ck-paste" rows="1" placeholder="ここにご飯の写真を貼り付け" aria-label="ご飯の写真を貼り付ける"></textarea>
+          <span class="hint">写真は圧縮して保存します（自分だけ。1件に1枚）</span>
+        </div>
+        <input type="file" id="mnFoodFile" accept="image/*" hidden>
+        <p style="margin:8px 0 0"><b id="mnTotal"></b></p>
       </div>
 
       <div class="live-only">
@@ -1017,6 +1069,7 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
       <div class="menu-list">
         <button type="button" class="menu-item" data-menu="pending"><span class="mi-t">確認待ち<small>自動チェックで見つけたセトリを確認・確定</small></span><span id="menuPendingBadge" class="badge" hidden></span><span class="mi-go" aria-hidden="true">›</span></button>
         <button type="button" class="menu-item" data-menu="goods"><span class="mi-t">グッズ<small>買ったグッズ・購入合計（自分だけ）</small></span><span class="mi-go" aria-hidden="true">›</span></button>
+        <button type="button" class="menu-item" data-menu="money"><span class="mi-t">お金<small>チェキ・チケ・交通費などの合計と内訳（自分だけ）</small></span><span class="mi-go" aria-hidden="true">›</span></button>
         <button type="button" class="menu-item" data-menu="cheki"><span class="mi-t">チェキ一括<small>人ごとにチェキ枚数をまとめて入力</small></span><span class="mi-go" aria-hidden="true">›</span></button>
         <button type="button" class="menu-item" data-menu="manage"><span class="mi-t">候補の管理<small>推しメン・グループ・体制・会場・曲などの候補</small></span><span class="mi-go" aria-hidden="true">›</span></button>
       </div>
@@ -1287,6 +1340,38 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
     <input type="file" id="gdTabImgFile" accept="image/*" hidden>
   </section>
 
+  <!-- ========== お金（ver 5.22.0〜。自分だけの記録） ========== -->
+  <section class="tab" id="tab-money" hidden>
+    <div class="panel">
+      <h2>お金</h2>
+      <label class="hint" style="display:block;margin:4px 0"><input type="checkbox" class="mn-show-toggle" checked> お金を表示する（外すと「お金」タブと記録フォームのお金欄を隠します。データは消えず、「候補の管理」の表示設定から戻せます）</label>
+      <p class="hint">行ったライブ・チェキ会・オンラインチェキとグッズ購入で使ったお金の合計と内訳です（自分だけ。共有スペースのほかの人には見えません）。空欄（未入力）の項目は0円とは区別して集計から除き、除いた件数を出します。チェキ代は枚数×単価（単価はグループごとの既定値。記録ごとに手修正も可）、チケ代・ドリ代はチケット欄、グッズ代はグッズ記録から自動で入ります。交通費はライブ単位なので、同じ日に複数ライブへ行った日はどれか1件にだけ入れてください。</p>
+      <div class="row" style="flex-wrap:wrap;gap:6px;align-items:center">
+        <button type="button" class="btn sm" data-mn-preset="year">今年</button>
+        <button type="button" class="btn sm" data-mn-preset="month">今月</button>
+        <button type="button" class="btn sm" data-mn-preset="all">全期間</button>
+      </div>
+      <div class="grid2">
+        <div><label class="lbl" for="mnFrom">日付（から）</label><input type="date" id="mnFrom" class="field"></div>
+        <div><label class="lbl" for="mnTo">日付（まで）</label><input type="date" id="mnTo" class="field"></div>
+        <div><label class="lbl" for="mnGroup">グループ</label><select id="mnGroup" class="field"><option value="all">すべて</option></select></div>
+        <div><label class="hint"><input type="checkbox" id="mnFuture"> これからのライブ・購入も入れる</label></div>
+      </div>
+      <div id="mnSummary"></div>
+    </div>
+    <div class="panel"><div id="mnBody"></div></div>
+    <div class="panel">
+      <h3>チェキ単価の既定値（グループごと）</h3>
+      <p class="hint">ここで決めた単価が、そのグループの記録のチェキ代（枚数×単価）に使われます。記録ごとに単価が入っている記録は、そちらが優先されます。記録フォームで単価を入れて保存すると、そのグループの既定値としても覚えます。空欄にして保存すると既定値を消します。</p>
+      <div id="mnUnitBox"></div>
+      <div class="actions"><button type="button" id="mnUnitSave" class="btn primary">単価の既定値を保存</button></div>
+    </div>
+    <div class="panel">
+      <h3>ご飯の写真</h3>
+      <div id="mnFoodBox"></div>
+    </div>
+  </section>
+
   <!-- ========== チェキ一括入力 ========== -->
   <section class="tab" id="tab-cheki" hidden>
     <div class="panel">
@@ -1335,6 +1420,11 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
       <div id="shareBody"></div>
     </details>
     <p class="hint">ここに登録した候補は、入力欄で文字の一部を打つと表示されます。ライブで使った項目は自動で候補に入ります。</p>
+    <div class="panel" id="displayManage">
+      <h2>表示設定</h2>
+      <label class="hint" style="display:block"><input type="checkbox" class="mn-show-toggle" checked> お金を表示する</label>
+      <p class="hint">外すと「お金」タブ、記録フォームのお金欄・チェキ単価欄、ライブ一覧・1年のまとめの金額を隠します。入力済みの金額データは消えず、ここで戻せばそのまま表示されます。設定は自分だけのもので、ほかの端末にも引き継がれます。</p>
+    </div>
     <div class="panel" id="colorManage">
       <h2>グループの色</h2>
       <p class="hint">ライブ一覧のカレンダー・グループのボタンで使う色です。色の四角を押して選びます。決めていないグループは、ほかと重ならない色を自動で選びます。共有中はみんなの画面の色も変わります。</p>
@@ -2046,7 +2136,265 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const bits = [t.name || 'チケット', t.price != null ? ticketYen(t.price) + (t.qty > 1 ? `×${t.qty} = ${ticketYen(amt)}` : '') : '価格未入力', drinkText(t)].filter(Boolean);
     return `<span class="sub">チケット: ${esc(bits.join(' ／ '))}${t.saleUrl ? ` <a href="${esc(t.saleUrl)}" target="_blank" rel="noopener">販売サイト</a>` : ''}</span>`;
   }
-  const PERSONAL_TOP = ['attended', 'partsAttended', 'memo', 'chekiDetails', 'chekiTweets', 'shareMemo', 'shareCheki', 'personalOnly', 'info', 'noCheki', 'goods', 'ticket']; // ticket は自分が買ったチケットの種類（個人記録。ver 5.21.0〜） // goods は個人の別コレクション（users/自分のID/goods）。共有の記録には入れない（ver 5.19.0〜）
+  // ================= お金（ver 5.22.0〜。Issue #58） =================
+  // 金額はすべて個人記録 money（共有スペースのほかの人には見えない。ticket と同じ分離）:
+  //   { chekiUnit（この記録のチェキ単価・円。未入力は null＝グループ既定値を使う）,
+  //     chekiAmount（チェキ代の手修正合計。null＝枚数×単価で自動計算）,
+  //     ticketAmount（チケ代の手修正。null＝ticket の price×qty）, drinkAmount（ドリ代の手修正。null＝ticket の drinkType/drinkPrice）,
+  //     transport（交通費）, food（飯代）, foodMemo, other（その他）, otherMemo, hasFoodImage（ご飯の写真があるか） }
+  // 金額欄はすべて「未入力は null、0は0円」で、null は集計から除いて件数を出す（0円と区別する）。
+  // グッズ代は money に持たず、グッズ記録（users/自分のID/goods）の price×qty から集計する（編集はグッズ側）。
+  // チェキ単価のグループ別既定値は users/自分のID/meta/moneyPrefs の { chekiUnitByGroup: { グループ名: 単価 }, at }
+  // （推しメン・ベストと同じく端末 localStorage とアカウントの両方に保存し、新しいほうを使う）。
+  // ご飯の写真はチェキ・グッズ画像と同じ方式で users/自分のID/foodThumbs/{ライブID}・foodFull/{ライブID} に分ける（1件に1枚）。
+  // users/{uid}/** の既存ルールで読めるので firestore.rules の変更・再公開は不要。
+  // 交通費はライブ単位（1日単位にすると日付だけの別記録が要り、ライブ記録と二重管理になるため）。
+  // 同じ日に複数ライブへ行った日は、どれか1件にだけ入れる運用とし、フォームで同じ日の入力済み交通費を警告する。
+  const MONEY_CATS = [['cheki', 'チェキ代'], ['ticket', 'チケ代'], ['drink', 'ドリ代'], ['transport', '交通費'], ['food', '飯代'], ['goods', 'グッズ代'], ['other', 'その他']];
+  const moneyNum = v => (v == null || v === '' || !isFinite(+v)) ? null : Math.max(0, Math.round(+v));
+  function moneyNorm(x) {
+    if (!x || typeof x !== 'object') return null;
+    const m = {
+      chekiUnit: moneyNum(x.chekiUnit), chekiAmount: moneyNum(x.chekiAmount),
+      ticketAmount: moneyNum(x.ticketAmount), drinkAmount: moneyNum(x.drinkAmount),
+      transport: moneyNum(x.transport), food: moneyNum(x.food), other: moneyNum(x.other),
+      foodMemo: String(x.foodMemo || '').trim().slice(0, 200),
+      otherMemo: String(x.otherMemo || '').trim().slice(0, 200),
+      hasFoodImage: !!x.hasFoodImage,
+    };
+    const empty = ['chekiUnit', 'chekiAmount', 'ticketAmount', 'drinkAmount', 'transport', 'food', 'other'].every(k => m[k] == null)
+      && !m.foodMemo && !m.otherMemo && !m.hasFoodImage;
+    return empty ? null : m;
+  }
+  var moneyPrefsData = { chekiUnitByGroup: {}, showMoney: true, at: 0 }, moneyPrefsKey = 'setori-money-prefs:guest';
+  const moneyShown = () => moneyPrefsData.showMoney !== false; // お金の表示あり／なし（ver 5.22.1〜。既定は表示）
+  const moneyUnitDefault = (group, prefs) => moneyNum(((prefs || moneyPrefsData).chekiUnitByGroup || {})[String(group || '').trim()]);
+  const moneyChekiCount = d => partsOf(d || {}).reduce((n, p) => n + (p.chekiDetails || []).reduce((a, c) => a + (parseInt(c.count, 10) || 0), 0), 0);
+  // ライブ1件のお金。カテゴリごとに { amount（分かる金額。未入力は null）, unknown（集計から除いた件数）, na（対象外） }
+  // opts: { prefs（単価既定値）, today, goodsList（このライブのグッズ。省略時は goodsOfLive） }
+  function moneyOfLive(d, opts = {}) {
+    d = d || {};
+    const m = moneyNorm(d.money) || {};
+    const kind = kindOf(d), today = opts.today || todayStr();
+    const unit = m.chekiUnit != null ? m.chekiUnit : moneyUnitDefault(d.group, opts.prefs);
+    const count = moneyChekiCount(d);
+    const cat = (amount, unknown = 0, na = false) => ({ amount, unknown, na });
+    let cheki;
+    if (m.chekiAmount != null) cheki = cat(m.chekiAmount);
+    else if (count > 0) cheki = unit != null ? cat(count * unit) : cat(null, 1);
+    else if (d.noCheki || (d.date && d.date > today)) cheki = cat(0); // とらなかった・これからのライブは0円
+    else cheki = cat(null, 1); // チェキ未書き込みは未入力として除く
+    const t = ticketNorm(d.ticket);
+    let ticket, drink;
+    if (m.ticketAmount != null) ticket = cat(m.ticketAmount);
+    else if (kind !== 'live') ticket = cat(0, 0, true);
+    else { const a = ticketAmount(t); ticket = a != null ? cat(a) : cat(null, 1); }
+    if (m.drinkAmount != null) drink = cat(m.drinkAmount);
+    else if (kind !== 'live') drink = cat(0, 0, true);
+    else if (t && (t.drinkType === 'included' || t.drinkType === 'none')) drink = cat(0);
+    else if (t && t.drinkType === 'separate' && t.drinkPrice != null) drink = cat(t.drinkPrice);
+    else drink = cat(null, 1);
+    const manual = (v, na) => v != null ? cat(v) : na ? cat(0, 0, true) : cat(null, 1);
+    const transport = manual(m.transport, kind === 'online');
+    const food = manual(m.food, kind === 'online');
+    const other = manual(m.other, false);
+    const glist = opts.goodsList || (d.id ? goodsOfLive(d.id) : []);
+    const goods = { amount: goodsTotal(glist), unknown: glist.filter(x => goodsAmount(x) == null).length, na: false };
+    const cats = { cheki, ticket, drink, transport, food, goods, other };
+    const total = MONEY_CATS.reduce((a, [k]) => a + (cats[k].amount || 0), 0);
+    const unknownCats = MONEY_CATS.filter(([k]) => cats[k].unknown > 0).map(([k]) => k);
+    return { cats, total, unknownCats, chekiCount: count, unit, money: m };
+  }
+  // メンバー別のチェキ代（この記録の分）。手修正合計があるときは枚数で按分する（端数は大きい余り順）
+  function moneyMemberCheki(d, opts = {}) {
+    const by = new Map();
+    partsOf(d || {}).forEach(p => (p.chekiDetails || []).forEach(c => {
+      const name = String(c.name || '').trim(), n = parseInt(c.count, 10) || 0;
+      if (!name || n <= 0) return;
+      const k = norm(name), e = by.get(k) || { name, count: 0 };
+      e.count += n; by.set(k, e);
+    }));
+    const list = [...by.values()], totalCount = list.reduce((a, x) => a + x.count, 0);
+    const m = moneyNorm(d && d.money) || {};
+    const unit = m.chekiUnit != null ? m.chekiUnit : moneyUnitDefault(d && d.group, opts.prefs);
+    if (m.chekiAmount != null && totalCount > 0) {
+      const rows = list.map(x => { const exact = m.chekiAmount * x.count / totalCount; return { ...x, amount: Math.floor(exact), frac: exact - Math.floor(exact) }; });
+      let rest = m.chekiAmount - rows.reduce((a, x) => a + x.amount, 0);
+      rows.slice().sort((a, b) => b.frac - a.frac || b.count - a.count).forEach(x => { if (rest > 0) { x.amount++; rest--; } });
+      return rows.map(x => ({ name: x.name, count: x.count, amount: x.amount, unknown: 0 }));
+    }
+    return list.map(x => unit != null
+      ? { name: x.name, count: x.count, amount: x.count * unit, unknown: 0 }
+      : { name: x.name, count: x.count, amount: null, unknown: 1 });
+  }
+  // 集計（月別・年別・グループ別・メンバー別チェキ代）。行った記録だけが対象（行っていない記録のお金は入れない）。
+  // グッズは購入日・グッズのグループで数える（ライブに紐付くグッズも、ライブ側では数えずグッズ記録側で1回だけ数える）。
+  // opts: { from, to, group, prefs, today, includeFuture（これからの日付も入れる） }
+  function moneyAggregate(lives, goods, opts = {}) {
+    const from = opts.from || '', to = opts.to || '', group = String(opts.group || '').trim(), today = opts.today || todayStr();
+    const inRange = date => !date ? (!from && !to) : (!from || date >= from) && (!to || date <= to);
+    const emptyCats = () => Object.fromEntries(MONEY_CATS.map(([k]) => [k, { amount: 0, unknown: 0, known: 0 }]));
+    const agg = { total: 0, cats: emptyCats(), liveCount: 0, goodsCount: 0, byMonth: new Map(), byYear: new Map(), byGroup: new Map(), byMember: new Map() };
+    const bucket = (map, key, label) => {
+      if (!map.has(key)) map.set(key, { key, label: label || key, total: 0, cats: emptyCats(), liveCount: 0, goodsCount: 0 });
+      return map.get(key);
+    };
+    const monthOf = date => date ? bucket(agg.byMonth, date.slice(0, 7), `${date.slice(0, 4)}年${+date.slice(5, 7)}月`) : bucket(agg.byMonth, 'none', '日付なし');
+    const yearOf = date => date ? bucket(agg.byYear, date.slice(0, 4), `${date.slice(0, 4)}年`) : bucket(agg.byYear, 'none', '日付なし');
+    const addCat = (target, k, c) => {
+      if (c.amount != null) { target.cats[k].amount += c.amount; target.total += c.amount; target.cats[k].known++; }
+      target.cats[k].unknown += c.unknown || 0;
+    };
+    const liveById = new Map((lives || []).map(d => [d.id, d]));
+    (lives || []).forEach(d => {
+      if (!attended(d)) return;
+      if (group && String(d.group || '').trim() !== group) return;
+      if (!inRange(d.date || '')) return;
+      if (!opts.includeFuture && d.date && d.date > today) return;
+      const r = moneyOfLive(d, { prefs: opts.prefs, today, goodsList: [] });
+      const targets = [agg, monthOf(d.date || ''), yearOf(d.date || ''), bucket(agg.byGroup, String(d.group || '').trim() || '（グループなし）')];
+      agg.liveCount++; targets.slice(1).forEach(b => b.liveCount++);
+      MONEY_CATS.forEach(([k]) => { if (k !== 'goods') targets.forEach(t => addCat(t, k, r.cats[k])); });
+      moneyMemberCheki(d, { prefs: opts.prefs }).forEach(x => {
+        const key = norm(x.name);
+        const e = agg.byMember.get(key) || { name: x.name, count: 0, amount: 0, unknown: 0, groups: new Set() };
+        e.count += x.count; if (x.amount != null) e.amount += x.amount; e.unknown += x.unknown;
+        if (String(d.group || '').trim()) e.groups.add(String(d.group).trim());
+        agg.byMember.set(key, e);
+      });
+    });
+    (goods || []).forEach(x => {
+      const live = x.liveId ? liveById.get(x.liveId) : null;
+      if (live && !attended(live)) return; // 行っていないライブに紐付くグッズは入れない（単独記録・紐付け先が消えた分は購入記録として入れる）
+      const g = String(x.group || '').trim() || (live ? String(live.group || '').trim() : '');
+      if (group && g !== group) return;
+      if (!inRange(x.date || '')) return;
+      if (!opts.includeFuture && x.date && x.date > today) return;
+      const amt = goodsAmount(x);
+      const targets = [agg, monthOf(x.date || ''), yearOf(x.date || ''), bucket(agg.byGroup, g || '（グループなし）')];
+      agg.goodsCount++; targets.slice(1).forEach(b => b.goodsCount++);
+      targets.forEach(t => addCat(t, 'goods', { amount: amt, unknown: amt == null ? 1 : 0 }));
+    });
+    const byKeyDesc = map => [...map.values()].sort((a, b) => b.key.localeCompare(a.key));
+    agg.byMonth = byKeyDesc(agg.byMonth);
+    agg.byYear = byKeyDesc(agg.byYear);
+    agg.byGroup = [...agg.byGroup.values()].sort((a, b) => b.total - a.total || a.key.localeCompare(b.key, 'ja'));
+    agg.byMember = [...agg.byMember.values()].map(e => ({ ...e, groups: [...e.groups] }))
+      .sort((a, b) => b.amount - a.amount || b.count - a.count || a.name.localeCompare(b.name, 'ja'));
+    return agg;
+  }
+  // 同じ日のライブをまとめるときのお金・チケット（金額が消えたり二重になったりしないようにする）
+  function moneyMergeLives(list, opts = {}) {
+    const ms = list.map(d => moneyNorm(d.money)).filter(Boolean);
+    const tickets = list.map(d => ticketNorm(d.ticket)).filter(Boolean);
+    if (!ms.length && tickets.length <= 1) return { money: null, ticket: tickets[0] || null };
+    const sumField = f => { const vs = ms.map(m => m[f]).filter(v => v != null); return vs.length ? vs.reduce((a, b) => a + b, 0) : null; };
+    const resolved = f => {
+      let any = false, sum = 0;
+      list.forEach(d => { const a = moneyOfLive(d, { prefs: opts.prefs, goodsList: [] }).cats[f].amount; if (a != null) { any = true; sum += a; } });
+      return any ? sum : null;
+    };
+    const units = [...new Set(list.map(d => {
+      const m = moneyNorm(d.money) || {};
+      return m.chekiUnit != null ? m.chekiUnit : moneyUnitDefault(d.group, opts.prefs);
+    }).filter(v => v != null))];
+    const money = moneyNorm({
+      chekiUnit: units.length === 1 ? units[0] : null,
+      chekiAmount: (ms.some(m => m.chekiAmount != null) || units.length > 1) ? resolved('cheki') : null,
+      ticketAmount: (ms.some(m => m.ticketAmount != null) || tickets.length > 1) ? resolved('ticket') : null,
+      drinkAmount: (ms.some(m => m.drinkAmount != null) || tickets.length > 1) ? resolved('drink') : null,
+      transport: sumField('transport'), food: sumField('food'), other: sumField('other'),
+      foodMemo: [...new Set(ms.map(m => m.foodMemo).filter(Boolean))].join('／'),
+      otherMemo: [...new Set(ms.map(m => m.otherMemo).filter(Boolean))].join('／'),
+      hasFoodImage: !!(list[0] && moneyNorm(list[0].money) && moneyNorm(list[0].money).hasFoodImage),
+    });
+    return { money, ticket: tickets[0] || null };
+  }
+  // ステージごとに分けるときのお金（部ごとの分）。チケ代・交通費・飯代などライブ単位のものは最初の部に残し、
+  // チェキ代の手修正合計だけ枚数で按分する（全部に付けると二重に数えるため）
+  function moneySplitParts(d, parts) {
+    const m = moneyNorm(d && d.money);
+    if (!m) return parts.map(() => null);
+    const counts = parts.map(p => (p.chekiDetails || []).reduce((a, c) => a + (parseInt(c.count, 10) || 0), 0));
+    const total = counts.reduce((a, b) => a + b, 0);
+    let shares = null;
+    if (m.chekiAmount != null && total > 0) {
+      shares = counts.map(n => Math.floor(m.chekiAmount * n / total));
+      let rest = m.chekiAmount - shares.reduce((a, b) => a + b, 0);
+      counts.map((n, i) => [m.chekiAmount * n / total - shares[i], i]).sort((a, b) => b[0] - a[0])
+        .forEach(([, i]) => { if (rest > 0) { shares[i]++; rest--; } });
+    }
+    return parts.map((p, i) => moneyNorm({
+      chekiUnit: m.chekiUnit,
+      chekiAmount: shares ? shares[i] : (i === 0 ? m.chekiAmount : null),
+      ticketAmount: i === 0 ? m.ticketAmount : null,
+      drinkAmount: i === 0 ? m.drinkAmount : null,
+      transport: i === 0 ? m.transport : null,
+      food: i === 0 ? m.food : null,
+      other: i === 0 ? m.other : null,
+      foodMemo: i === 0 ? m.foodMemo : '',
+      otherMemo: i === 0 ? m.otherMemo : '',
+      hasFoodImage: i === 0 && m.hasFoodImage,
+    }));
+  }
+  // ライブ一覧に出すお金の行（個人記録なので自分の画面にだけ出る）
+  function moneyLineHTML(d) {
+    if (!moneyShown()) return ''; // 表示なしのときは金額を出さない（データは残る）
+    if (!d || d.deleted) return '';
+    const m = moneyNorm(d.money);
+    if (!m && !ticketNorm(d.ticket) && !goodsOfLive(d.id).length) return '';
+    const r = moneyOfLive(d);
+    const bits = MONEY_CATS.filter(([k]) => r.cats[k].amount)
+      .map(([k, label]) => `${label.replace(/代$/, '')} ${yen(r.cats[k].amount)}`);
+    const thumb = m && m.hasFoodImage ? gdSrc(foodThumbMap.get(d.id)) : '';
+    return `<span class="sub">お金: 合計 ${yen(r.total)}${bits.length ? `（${esc(bits.join('／'))}）` : ''}`
+      + `${r.unknownCats.length ? ` <span class="hint">未入力${r.unknownCats.length}項目を除く</span>` : ''}`
+      + `${m && m.foodMemo ? ` ／ 飯: ${esc(m.foodMemo)}` : ''}${m && m.otherMemo ? ` ／ その他: ${esc(m.otherMemo)}` : ''}</span>`
+      + (thumb ? `<div class="ck-thumbs"><img class="gd-thumb" src="${esc(thumb)}" alt="ご飯の写真" data-foodview="${esc(d.id)}" loading="lazy"></div>` : '');
+  }
+  // チェキ単価の既定値（自分だけの設定。users/自分のID/meta/moneyPrefs）
+  function moneyPrefsLocal() { try { const o = JSON.parse(localStorage.getItem(moneyPrefsKey) || 'null'); return o && (o.chekiUnitByGroup || o.showMoney !== undefined) ? o : null; } catch (e) { return null; } }
+  function moneyPrefsApply(o) {
+    const clean = {};
+    Object.entries((o && o.chekiUnitByGroup) || {}).forEach(([g, v]) => {
+      const n = moneyNum(v);
+      if (String(g).trim() && n != null) clean[String(g).trim()] = n;
+    });
+    moneyPrefsData = { chekiUnitByGroup: clean, showMoney: !o || o.showMoney !== false, at: (o && o.at) || 0 };
+    try { localStorage.setItem(moneyPrefsKey, JSON.stringify(moneyPrefsData)); } catch (e) { }
+    applyMoneyVisibility();
+    drawPart('money', renderMoney); drawPart('ranking', renderSummary); tabDirty.add('list');
+    if (typeof renderMoneyForm === 'function') renderMoneyForm();
+  }
+  function moneyPrefsUser(uid) { moneyPrefsKey = 'setori-money-prefs:' + (uid || 'guest'); moneyPrefsApply(moneyPrefsLocal() || { chekiUnitByGroup: {}, showMoney: true, at: 0 }); }
+  function moneyPrefsRemote(r) {
+    const local = moneyPrefsLocal();
+    if (r && (r.at || 0) >= (local ? local.at : 0)) {
+      if (JSON.stringify(r.chekiUnitByGroup || {}) !== JSON.stringify(moneyPrefsData.chekiUnitByGroup) || (r.showMoney !== false) !== moneyShown()) moneyPrefsApply(r);
+    } else if (local && local.at) Store.saveMoneyPrefs(local);
+  }
+  function setChekiUnitDefault(group, unit) {
+    group = String(group || '').trim(); if (!group) return;
+    const map = { ...moneyPrefsData.chekiUnitByGroup }, n = moneyNum(unit);
+    if (n == null) delete map[group]; else map[group] = n;
+    const o = { chekiUnitByGroup: map, showMoney: moneyShown(), at: Date.now() };
+    moneyPrefsApply(o); Store.saveMoneyPrefs(o);
+  }
+  // お金の表示あり／なし（ver 5.22.1〜）。隠しても金額データは消さない。戻す場所は「候補の管理」の表示設定
+  function applyMoneyVisibility() {
+    const on = moneyShown();
+    document.querySelectorAll('[data-tab="money"], [data-menu="money"]').forEach(el => { el.hidden = !on; });
+    ['moneyPanel', 'ckMoneyRow', 'gdFormTotal'].forEach(id => { const el = document.getElementById(id); if (el) el.hidden = !on; });
+    document.querySelectorAll('.mn-show-toggle').forEach(el => { el.checked = on; });
+    if (!on && typeof currentTab !== 'undefined' && currentTab === 'money' && typeof showTab === 'function') showTab('menu');
+    if (typeof tabDirty !== 'undefined') { tabDirty.add('list'); tabDirty.add('ranking'); }
+  }
+  function setMoneyShow(on) {
+    const o = { chekiUnitByGroup: { ...moneyPrefsData.chekiUnitByGroup }, showMoney: !!on, at: Date.now() };
+    moneyPrefsApply(o); Store.saveMoneyPrefs(o);
+    toast(on ? 'お金を表示します' : 'お金を隠しました（データは残っています。「候補の管理」の表示設定から戻せます）');
+  }
+  const PERSONAL_TOP = ['attended', 'partsAttended', 'memo', 'chekiDetails', 'chekiTweets', 'shareMemo', 'shareCheki', 'personalOnly', 'info', 'noCheki', 'goods', 'ticket', 'money']; // ticket は自分が買ったチケットの種類（個人記録。ver 5.21.0〜） money は金額（個人記録。ver 5.22.0〜） // goods は個人の別コレクション（users/自分のID/goods）。共有の記録には入れない（ver 5.19.0〜）
   // メモのうち、TimeTreeの情報と「元ツイート」の行はみんなで共有、それ以外は自分のメモ
   function splitSharedMemo(memo) {
     const tt = splitTTMemo(memo);
@@ -2064,11 +2412,12 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     PERSONAL_TOP.forEach(k => delete shared[k]);
     const m = splitSharedMemo(e.memo);
     shared.info = m.info;
-    if (Array.isArray(e.parts)) shared.parts = e.parts.map(({ chekiDetails, chekiTweets, goods, ...q }) => q);
+    if (Array.isArray(e.parts)) shared.parts = e.parts.map(({ chekiDetails, chekiTweets, goods, money, ticket, ...q }) => q);
     const personal = {
       attended: e.attended !== false, ...(e.partsAttended && Array.isArray(e.parts) && e.parts.length > 1 ? { partsAttended: e.partsAttended } : {}), memo: m.mine, shareMemo: !!e.shareMemo, shareCheki: !!e.shareCheki, noCheki: !!e.noCheki, updatedAt: Date.now(),
       cheki: partsOf(e).map(x => ({ chekiDetails: x.chekiDetails || [], chekiTweets: x.chekiTweets || [] })),
       ...(ticketNorm(e.ticket) ? { ticket: ticketNorm(e.ticket) } : {}),
+      ...(moneyNorm(e.money) ? { money: moneyNorm(e.money) } : {}),
     };
     return { shared: JSON.parse(JSON.stringify(shared)), personal: JSON.parse(JSON.stringify(personal)) };
   }
@@ -2078,7 +2427,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       return { ...x, chekiDetails: c.chekiDetails || [], chekiTweets: c.chekiTweets || [] };
     });
     const memo = [sh.info || '', (pe && pe.memo) || ''].filter(Boolean).join('\n');
-    return withParts({ ...sh, ...(pe && ticketNorm(pe.ticket) ? { ticket: ticketNorm(pe.ticket) } : {}), attended: pe ? pe.attended !== false : false, ...(pe && pe.partsAttended ? { partsAttended: pe.partsAttended } : {}), memo, shareMemo: !!(pe && pe.shareMemo), shareCheki: !!(pe && pe.shareCheki), noCheki: !!(pe && pe.noCheki) }, parts);
+    return withParts({ ...sh, ...(pe && ticketNorm(pe.ticket) ? { ticket: ticketNorm(pe.ticket) } : {}), ...(pe && moneyNorm(pe.money) ? { money: moneyNorm(pe.money) } : {}), attended: pe ? pe.attended !== false : false, ...(pe && pe.partsAttended ? { partsAttended: pe.partsAttended } : {}), memo, shareMemo: !!(pe && pe.shareMemo), shareCheki: !!(pe && pe.shareCheki), noCheki: !!(pe && pe.noCheki) }, parts);
   }
   const sharedSig = x => { const { updatedAt, updatedBy, updatedByName, ...r } = x || {}; return JSON.stringify(r, Object.keys(r).sort()); };
 
@@ -2185,10 +2534,11 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         showAuth(user); ChekiImg.reset(user && user.uid); ckStage = []; ckSaved = []; ckSavedFor = ''; // チェキの画像：前の人の分を残さない
         OcrImg.reset(user && user.uid); ocrStage = []; ocrSaved = []; ocrSavedFor = ''; ocrCands = []; ocrCurTmp = ''; ocrRawText = ''; ocrShowPanel = false; // セトリの元の画像：前の人の分を残さない（ver 5.20.0〜）
         goodsUser(user && user.uid); // グッズ：前の人の分を残さない
-        if (!user) { this.uid = null; this.mode = 'signedout'; setSync(); devMemoUser(null); oshiUser(null); diaryUser(null); yearBestUser(null); goodsUser(null); renderAll(); Object.keys(TAB_DRAW).forEach(drawTab); return; } // ログアウトしたら、開いていないタブにも前の人の内容を残さない
+        foodUser(user && user.uid); // ご飯の写真：前の人の分を残さない（ver 5.22.0〜）
+        if (!user) { this.uid = null; this.mode = 'signedout'; setSync(); devMemoUser(null); oshiUser(null); diaryUser(null); yearBestUser(null); goodsUser(null); moneyPrefsUser(null); renderAll(); Object.keys(TAB_DRAW).forEach(drawTab); return; } // ログアウトしたら、開いていないタブにも前の人の内容を残さない
         this.uid = user.uid; this.mode = 'cloud'; setSync();
         // 改善メモ（自分だけ。users/自分のID/meta/devMemo）
-        devMemoUser(user.uid); oshiUser(user.uid); diaryUser(user.uid); yearBestUser(user.uid);
+        devMemoUser(user.uid); oshiUser(user.uid); diaryUser(user.uid); yearBestUser(user.uid); moneyPrefsUser(user.uid);
         this.unsubs.push(onSnapshot(doc(fs, 'users', user.uid, 'meta', 'oshi'), snap => oshiRemote(snap.exists() ? snap.data() : null), () => { }));
         // 推しメンの日記・遍歴（自分だけ）
         this.unsubs.push(onSnapshot(collection(fs, 'users', user.uid, 'oshiDiary'), snap => diaryRemote(snap.docs.map(d => ({ ...d.data(), id: d.id }))), () => { }));
@@ -2196,6 +2546,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         this.unsubs.push(onSnapshot(collection(fs, 'users', user.uid, 'goods'), snap => goodsRemote(snap.docs.map(d => ({ ...d.data(), id: d.id }))), () => { }));
         this.unsubs.push(onSnapshot(doc(fs, 'users', user.uid, 'meta', 'oshiHistory'), snap => oshiHistRemote(snap.exists() ? snap.data() : null), () => { }));
         this.unsubs.push(onSnapshot(doc(fs, 'users', user.uid, 'meta', 'yearBest'), snap => yearBestRemote(snap.exists() ? snap.data() : null), () => { }));
+        // チェキ単価の既定値（自分だけ。users/自分のID/meta/moneyPrefs。ver 5.22.0〜）
+        this.unsubs.push(onSnapshot(doc(fs, 'users', user.uid, 'meta', 'moneyPrefs'), snap => moneyPrefsRemote(snap.exists() ? snap.data() : null), () => { }));
         this.unsubs.push(onSnapshot(doc(fs, 'users', user.uid, 'meta', 'devMemo'), snap => devMemoRemote(snap.exists() ? snap.data() : null), () => { }));
         // 自分のプロフィール（ユーザー名と、参加している共有スペース）
         // オフライン用の保存があるので、キャッシュだけを見て「ユーザー名が未設定」とは決めない（サーバーから届いたときだけ判断する）
@@ -2231,6 +2583,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     },
     delDiaryShared(sid, id) { return this.uid && sid ? deleteDoc(doc(fs, 'spaces', sid, 'diaryShared', id)) : Promise.resolve(); },
     saveYearBest(o) { if (this.uid) setDoc(doc(fs, 'users', this.uid, 'meta', 'yearBest'), JSON.parse(JSON.stringify(o))).catch(writeError); },
+    saveMoneyPrefs(o) { if (this.uid) setDoc(doc(fs, 'users', this.uid, 'meta', 'moneyPrefs'), JSON.parse(JSON.stringify(o))).catch(writeError); },
     saveDevMemo(m) { if (this.uid) setDoc(doc(fs, 'users', this.uid, 'meta', 'devMemo'), m).catch(writeError); },
     async startData(sid) {
       this.stopData();
@@ -2923,7 +3276,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     return true;
   }
   // ver 5.12.0〜：メニューの中に入れた画面（広い画面では今までどおり上のタブにもある）
-  const MENU_CHILD = { pending: '確認待ち', cheki: 'チェキ一括', goods: 'グッズ', manage: '候補の管理', look: '振り返り' };
+  const MENU_CHILD = { pending: '確認待ち', cheki: 'チェキ一括', goods: 'グッズ', money: 'お金', manage: '候補の管理', look: '振り返り' };
   // 記録フォームを「ライブ記録」などから開いたときの戻り先（{ tab }）。ほかの画面へ移ったら消す
   var entryBack = null;
   const ENTRY_BACK_LABEL = { list: 'ライブ記録', oshi: '推しメン', look: '振り返り' };
@@ -3550,6 +3903,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   };
   function drawGoods() {
     drawPart('goods', renderGoods);
+    drawPart('money', renderMoney); // グッズ代はお金の集計にも入る（ver 5.22.0〜）
     if (currentTab === 'list') scheduleRender(); else tabDirty.add('list'); // ライブ一覧のグッズ表示
   }
   function goodsUser(uid) {
@@ -3759,6 +4113,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         </div></div>`;
     }).join('') : '<p class="hint" style="margin:0">まだありません。「＋グッズを追加」で入れられます（保存はライブの「保存する」「更新する」と一緒です）。</p>';
     box.querySelectorAll('[data-gd-f="member"]').forEach(inp => attachAutocomplete(inp, () => [...new Set([...gItems('member', curGroup()), ...goodsItems.map(x => x.member).filter(Boolean)])]));
+    if (typeof renderMoneyForm === 'function') renderMoneyForm();
   }
   $('addGoodsBtn').addEventListener('click', () => {
     currentGoods.push({ id: genId(), name: '', price: '', qty: 1, member: '', memo: '', hasImage: false });
@@ -3791,6 +4146,161 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     try { const img = await gdReadImage(file); g._thumb = img.thumb; g._full = img.full; g._imgDel = false; renderGoodsFormList(); }
     catch (err) { toast('画像を読み込めませんでした（JPEG・PNG の画像を選んでください）', 'error'); }
   });
+  // ================= ご飯の写真（ver 5.22.0〜。自分だけの記録） =================
+  // チェキ・グッズ画像と同じ方式：foodThumbs/{ライブID}（サムネ長辺240px）と foodFull/{ライブID}（原寸長辺1200px）。1件に1枚
+  var foodThumbMap = new Map(), foodThumbsLoaded = false, foodThumbsLoading = null;
+  const FoodImg = {
+    uid: null,
+    reset(uid) { this.uid = uid || null; foodThumbMap = new Map(); foodThumbsLoaded = false; foodThumbsLoading = null; },
+    // お金タブを開いたときだけ、サムネを全部読む（起動時には読まない）
+    async loadThumbs() {
+      if (!this.uid || foodThumbsLoaded) return;
+      if (foodThumbsLoading) return foodThumbsLoading;
+      const uid = this.uid;
+      foodThumbsLoading = (async () => {
+        const s = await getDocs(collection(fs, 'users', uid, 'foodThumbs'));
+        if (uid !== this.uid) return;
+        foodThumbMap = new Map(s.docs.map(d => [d.id, d.data().thumb || '']));
+        foodThumbsLoaded = true;
+      })();
+      try { await foodThumbsLoading; } finally { foodThumbsLoading = null; }
+    },
+    // ライブの修正フォームでは、そのライブの分だけ読む
+    async loadThumbForLive(liveId) {
+      if (!this.uid || !liveId || foodThumbMap.has(liveId)) return;
+      const uid = this.uid;
+      const s = await getDoc(doc(fs, 'users', uid, 'foodThumbs', liveId));
+      if (uid !== this.uid) return;
+      if (s.exists()) foodThumbMap.set(liveId, s.data().thumb || '');
+    },
+    async put(liveId, thumb, full, info) {
+      const uid = this.uid; if (!uid) throw new Error('signed-out');
+      await setDoc(doc(fs, 'users', uid, 'foodFull', liveId), { data: full, liveId });
+      await setDoc(doc(fs, 'users', uid, 'foodThumbs', liveId), { liveId, group: (info && info.group) || '', date: (info && info.date) || '', thumb, bytes: thumb.length + full.length, createdAt: Date.now() });
+      if (uid === this.uid) foodThumbMap.set(liveId, thumb);
+    },
+    async del(liveId) {
+      const uid = this.uid; if (!uid) throw new Error('signed-out');
+      await deleteDoc(doc(fs, 'users', uid, 'foodThumbs', liveId));
+      await deleteDoc(doc(fs, 'users', uid, 'foodFull', liveId));
+      if (uid === this.uid) foodThumbMap.delete(liveId);
+    },
+    async getFull(liveId) {
+      if (!this.uid) return '';
+      const s = await getDoc(doc(fs, 'users', this.uid, 'foodFull', liveId));
+      return s.exists() ? s.data().data : '';
+    },
+  };
+  function foodUser(uid) { FoodImg.reset(uid); drawPart('money', renderMoney); }
+  // ライブの保存後にご飯の写真を保存・削除する（失敗しても記録は残す）
+  async function foodPersist(entry, st) {
+    try {
+      if (st.thumb) await FoodImg.put(entry.id, st.thumb, st.full, entry);
+      else if (st.del) await FoodImg.del(entry.id);
+    } catch (e) { console.warn('ご飯の写真を保存できませんでした', e); toast('記録は保存しましたが、ご飯の写真を保存できませんでした', 'error'); }
+    drawPart('money', renderMoney);
+    if (currentTab === 'list') scheduleRender(); else tabDirty.add('list');
+  }
+  // サムネを押すと原寸（開いたときだけ読む）
+  document.addEventListener('click', async e => {
+    const el = e.target.closest('[data-foodview]'); if (!el) return;
+    e.preventDefault(); e.stopPropagation();
+    const d = liveData.find(x => x.id === el.dataset.foodview);
+    const cap = d ? `ご飯の写真（${fmtDate(d.date)} ${d.liveName || d.liveType || KIND_LABEL[kindOf(d)]})` : 'ご飯の写真';
+    $('lightImg').src = gdSrc(foodThumbMap.get(el.dataset.foodview)); $('lightCap').textContent = cap + '　読み込み中…'; $('lightbox').hidden = false;
+    try { const full = await FoodImg.getFull(el.dataset.foodview); if (gdSrc(full) && !$('lightbox').hidden) $('lightImg').src = full; } catch (err) { console.warn(err); }
+    $('lightCap').textContent = cap;
+  }, true);
+
+  // ================= お金タブ（ver 5.22.0〜。自分だけの記録） =================
+  var mnF = { from: todayStr().slice(0, 4) + '-01-01', to: '', group: 'all', future: false }; // 最初は今年
+  var mnUnitSig = '';
+  const mnUnknownText = cats => {
+    const parts = MONEY_CATS.filter(([k]) => cats[k].unknown > 0)
+      .map(([k, label]) => `${label}未入力${cats[k].unknown}件`);
+    return parts.length ? `<span class="mn-unknown">（${esc(parts.join('・'))}を除く）</span>` : '';
+  };
+  function renderMoney() {
+    const box = $('mnBody'); if (!box) return;
+    const groups = sortJa([...new Set([...view.groups, ...goodsItems.map(x => x.group), ...Object.keys(moneyPrefsData.chekiUnitByGroup)])].filter(Boolean));
+    const gSel = $('mnGroup');
+    const opts = ['all', ...groups];
+    if (mnF.group !== 'all' && !opts.includes(mnF.group)) opts.push(mnF.group);
+    gSel.innerHTML = opts.map(v => `<option value="${esc(v)}">${v === 'all' ? 'すべて' : esc(v)}</option>`).join('');
+    gSel.value = mnF.group;
+    if (document.activeElement !== $('mnFrom')) $('mnFrom').value = mnF.from;
+    if (document.activeElement !== $('mnTo')) $('mnTo').value = mnF.to;
+    $('mnFuture').checked = mnF.future;
+    const agg = moneyAggregate(liveData, goodsItems, {
+      from: mnF.from, to: mnF.to, group: mnF.group === 'all' ? '' : mnF.group, includeFuture: mnF.future,
+    });
+    $('mnSummary').innerHTML = `<p style="margin:8px 0 0">合計 <span class="mn-total">${yen(agg.total)}</span> ${mnUnknownText(agg.cats)}</p>`
+      + `<p class="hint" style="margin:2px 0">対象: 行った記録${agg.liveCount}件・グッズ${agg.goodsCount}件${mnF.future ? '' : '（これからの日付は除く）'}</p>`
+      + `<div class="mn-table-wrap"><table class="mn-table"><tr><th>内訳</th>${MONEY_CATS.map(([, label]) => `<th>${esc(label)}</th>`).join('')}</tr>`
+      + `<tr><td>金額</td>${MONEY_CATS.map(([k]) => `<td>${yen(agg.cats[k].amount)}${agg.cats[k].unknown ? `<br><span class="mn-unknown">未入力${agg.cats[k].unknown}件除く</span>` : ''}</td>`).join('')}</tr></table></div>`;
+    const table = (title, rows, firstLabel) => `<h3>${esc(title)}</h3>`
+      + (rows.length
+        ? `<div class="mn-table-wrap"><table class="mn-table"><tr><th>${esc(firstLabel)}</th><th>合計</th>${MONEY_CATS.map(([, label]) => `<th>${esc(label)}</th>`).join('')}<th>未入力</th></tr>`
+          + rows.map(r => `<tr><td>${esc(r.label)}</td><td class="mn-sum">${yen(r.total)}</td>${MONEY_CATS.map(([k]) => `<td>${r.cats[k].amount ? yen(r.cats[k].amount) : '—'}</td>`).join('')}`
+            + `<td>${MONEY_CATS.reduce((a, [k]) => a + r.cats[k].unknown, 0) || '—'}</td></tr>`).join('')
+          + '</table></div>'
+        : '<p class="empty">この期間の記録がありません。</p>');
+    box.innerHTML = table('月別', agg.byMonth, '月')
+      + table('年別', agg.byYear, '年')
+      + table('グループ別', agg.byGroup, 'グループ')
+      + '<h3>メンバー別（チェキ代）</h3>'
+      + (agg.byMember.length
+        ? `<div class="mn-table-wrap"><table class="mn-table"><tr><th>メンバー</th><th>チェキ代</th><th>枚数</th><th>グループ</th><th>未入力</th></tr>`
+          + agg.byMember.map(e => `<tr><td>${esc(e.name)}</td><td class="mn-sum">${yen(e.amount)}</td><td>${e.count}枚</td><td>${esc(e.groups.join('／'))}</td><td>${e.unknown ? `${e.unknown}件` : '—'}</td></tr>`).join('')
+          + '</table></div>'
+        : '<p class="empty">チェキの記録がありません。</p>');
+    // チェキ単価の既定値（入力中は作り直さない）
+    const sig = groups.join('|') + '#' + JSON.stringify(moneyPrefsData.chekiUnitByGroup);
+    if (sig !== mnUnitSig) {
+      mnUnitSig = sig;
+      $('mnUnitBox').innerHTML = groups.length
+        ? `<div class="mn-grid">${groups.map(g => `<div><label class="lbl">${esc(g)}（1枚・円）</label><input class="field" type="number" min="0" step="1" data-mn-unit="${esc(g)}" value="${moneyPrefsData.chekiUnitByGroup[g] == null ? '' : esc(moneyPrefsData.chekiUnitByGroup[g])}" placeholder="未設定"></div>`).join('')}</div>`
+        : '<p class="empty">グループがまだありません。ライブを記録するとここに出ます。</p>';
+    }
+    // ご飯の写真（お金タブを開いているときだけサムネを読む）
+    const foodLives = liveData.filter(d => moneyNorm(d.money) && moneyNorm(d.money).hasFoodImage)
+      .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+    $('mnFoodBox').innerHTML = foodLives.length
+      ? `<div class="mn-food-grid">${foodLives.map(d => {
+          const t = gdSrc(foodThumbMap.get(d.id));
+          return `<figure>${t ? `<img src="${esc(t)}" alt="ご飯の写真" data-foodview="${esc(d.id)}" loading="lazy">` : '<span class="hint">読み込み中…</span>'}<figcaption>${esc(fmtDate(d.date))} ${esc(d.liveName || d.liveType || KIND_LABEL[kindOf(d)])}${moneyNorm(d.money).foodMemo ? `<br>${esc(moneyNorm(d.money).foodMemo)}` : ''}</figcaption></figure>`;
+        }).join('')}</div>`
+      : '<p class="empty">まだご飯の写真がありません。ライブ記録のお金欄から追加できます。</p>';
+    if (currentTab === 'money' && Store.uid && !foodThumbsLoaded && !foodThumbsLoading && foodLives.length) {
+      FoodImg.loadThumbs().then(() => { if (currentTab === 'money') renderMoney(); }).catch(e => console.warn('ご飯の写真を読めませんでした', e));
+    }
+  }
+  document.querySelectorAll('[data-mn-preset]').forEach(b => b.addEventListener('click', () => {
+    const today = todayStr();
+    if (b.dataset.mnPreset === 'year') { mnF.from = today.slice(0, 4) + '-01-01'; mnF.to = ''; }
+    else if (b.dataset.mnPreset === 'month') { mnF.from = today.slice(0, 7) + '-01'; mnF.to = ''; }
+    else { mnF.from = ''; mnF.to = ''; }
+    renderMoney();
+  }));
+  $('mnFrom').addEventListener('change', e => { mnF.from = e.target.value; renderMoney(); });
+  $('mnTo').addEventListener('change', e => { mnF.to = e.target.value; renderMoney(); });
+  $('mnGroup').addEventListener('change', e => { mnF.group = e.target.value; renderMoney(); });
+  $('mnFuture').addEventListener('change', e => { mnF.future = e.target.checked; renderMoney(); });
+  $('mnUnitSave').addEventListener('click', () => {
+    const map = {};
+    let bad = '';
+    document.querySelectorAll('[data-mn-unit]').forEach(inp => {
+      const v = inp.value.trim();
+      if (!v) return;
+      if (!isFinite(+v) || +v < 0) { bad = inp.dataset.mnUnit; return; }
+      map[inp.dataset.mnUnit] = Math.round(+v);
+    });
+    if (bad) return toast(`「${bad}」の単価は0以上の数字で入力してください`, 'error');
+    const o = { chekiUnitByGroup: map, showMoney: moneyShown(), at: Date.now() };
+    moneyPrefsApply(o); Store.saveMoneyPrefs(o);
+    toast('チェキ単価の既定値を保存しました');
+  });
+  document.querySelectorAll('.mn-show-toggle').forEach(el => el.addEventListener('change', e => setMoneyShow(e.target.checked)));
   // ================= ベストセトリ・ベストライブ（年×グループごと、自分だけの設定。users/自分のID/meta/yearBest） =================
   // { years: { '2026': { all: { setlist: ライブID, live: ライブID }, groups: { グループ名: { setlist, live } } } }, at }
   // 以前の形 { '2026': { setlist, live } } は「すべて」として引き継ぐ。推しメンと同じく端末とアカウントの両方に保存する
@@ -3882,6 +4392,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       }).join('')
       : '<p class="empty">チェキなし</p>';
     if (typeof renderCkImgs === 'function') renderCkImgs();
+    if (typeof renderMoneyForm === 'function') renderMoneyForm();
     $('chekiOshiHint').textContent = !g ? '' : oshiOf(g).length
       ? '★は推しメンです。枚数を入れるだけで記録できます（0枚のままなら保存されません）。'
       : '「候補の管理」で推しメンを設定すると、ここに最初から入るようになります。';
@@ -4088,6 +4599,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   function applyAttend() {
     const live = getKind() === 'live', att = $('liveAttended').checked;
     $('chekiPanel').hidden = live && !att;
+    if (typeof renderMoneyForm === 'function') renderMoneyForm();
   }
   $('liveAttended').addEventListener('change', () => {
     // ステージが2つ以上のときは、全部のステージの「行った」をそろえる
@@ -4125,6 +4637,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       : k === 'online' ? '現地に行かずにオンラインで購入したチェキの記録です。日付・グループ・チェキ（相手と枚数）を入れて保存してください。' : '';
     if (!live) $('partNow').hidden = true; else renderPartTabs();
     applyAttend();
+    if (typeof renderMoneyForm === 'function') renderMoneyForm();
   }
   document.querySelectorAll('input[name="recKind"]').forEach(r => r.addEventListener('change', async () => {
     if (getKind() !== 'live' && formParts.length > 1) {
@@ -4147,6 +4660,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     currentCheki = clone(p.chekiDetails || []); currentChekiTweets = clone(p.chekiTweets || []);
     currentGoods = clone(p.goods || []);
     renderCheki(); renderChekiTweets(); renderGoodsFormList(); renderCostumePreview(); renderPartTabs();
+    if (typeof renderMoneyForm === 'function') renderMoneyForm();
   }
   function renderPartTabs() {
     const multi = formParts.length > 1;
@@ -4241,6 +4755,148 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       drinkType, drinkPrice: drinkPrice === '' ? null : +drinkPrice, saleUrl, source: fromTT ? 'timetree' : 'manual' });
   }
 
+  // ----- お金欄（個人記録 money。ver 5.22.0〜） -----
+  var foodForm = { thumb: '', full: '', del: false, saved: false }; // ご飯の写真（保存するまで端末だけ）
+  var mnUnitAuto = ''; // グループ既定値から自動で入れた単価（グループを変えたら入れ替える）
+  const MN_FIELDS = [['mnChekiUnit', 'チェキ単価'], ['mnChekiAmount', 'チェキ代の手修正'], ['mnTicketAmount', 'チケ代の手修正'],
+    ['mnDrinkAmount', 'ドリ代の手修正'], ['mnTransport', '交通費'], ['mnFood', '飯代'], ['mnOther', 'その他']];
+  function fillMoneyForm(money, group) {
+    const m = moneyNorm(money);
+    const def = moneyUnitDefault(group != null ? group : curGroup());
+    const unit = m && m.chekiUnit != null ? m.chekiUnit : def;
+    $('mnChekiUnit').value = unit == null ? '' : unit;
+    mnUnitAuto = m && m.chekiUnit != null ? '' : (def == null ? '' : String(def));
+    $('mnChekiAmount').value = m && m.chekiAmount != null ? m.chekiAmount : '';
+    $('mnTicketAmount').value = m && m.ticketAmount != null ? m.ticketAmount : '';
+    $('mnDrinkAmount').value = m && m.drinkAmount != null ? m.drinkAmount : '';
+    $('mnTransport').value = m && m.transport != null ? m.transport : '';
+    $('mnFood').value = m && m.food != null ? m.food : '';
+    $('mnFoodMemo').value = m ? m.foodMemo : '';
+    $('mnOther').value = m && m.other != null ? m.other : '';
+    $('mnOtherMemo').value = m ? m.otherMemo : '';
+    foodForm = { thumb: '', full: '', del: false, saved: !!(m && m.hasFoodImage) };
+    renderMoneyForm();
+  }
+  // フォームの今の入力からお金を計算して、自動計算の表示と合計を出す
+  const gdUnknown0 = rows => rows.filter(g => goodsAmount(g) == null).length;
+  function renderMoneyForm() {
+    if (!$('mnChekiUnit')) return;
+    const parts = formParts.map((p, i) => i === activePart
+      ? { ...p, chekiDetails: currentCheki, goods: currentGoods } : p);
+    const goodsRows = parts.flatMap(p => (p.goods || []).filter(g => String(g.name || '').trim()));
+    const tk = readTicketForm();
+    const numOrNull = id => { const v = $(id).value; return v === '' || !isFinite(+v) ? null : Math.max(0, Math.round(+v)); };
+    const pseudo = {
+      kind: getKind(), group: curGroup(), date: F.date.value, noCheki: $('noCheki').checked,
+      ticket: tk && !tk.error ? tk : null,
+      money: {
+        chekiUnit: numOrNull('mnChekiUnit'), chekiAmount: numOrNull('mnChekiAmount'),
+        ticketAmount: numOrNull('mnTicketAmount'), drinkAmount: numOrNull('mnDrinkAmount'),
+        transport: numOrNull('mnTransport'), food: numOrNull('mnFood'), other: numOrNull('mnOther'),
+        foodMemo: $('mnFoodMemo').value, otherMemo: $('mnOtherMemo').value,
+        hasFoodImage: !!(foodForm.thumb || (foodForm.saved && !foodForm.del)),
+      },
+      parts: parts.map(p => ({
+        label: p.label || '', costume: '', setlist: '',
+        chekiDetails: (p.chekiDetails || []).filter(c => (+c.count || 0) > 0), chekiTweets: [],
+      })),
+    };
+    const r = moneyOfLive(pseudo, { goodsList: goodsRows });
+    const unit = r.unit, count = r.chekiCount;
+    if ($('ckUnit') && document.activeElement !== $('ckUnit')) $('ckUnit').value = $('mnChekiUnit').value;
+    if ($('ckMoneyAuto')) $('ckMoneyAuto').textContent = count > 0
+      ? (unit != null ? `チェキ代（自動）: ${count}枚 × ${yen(unit)} = ${yen(count * unit)}` : `チェキ${count}枚（単価を登録すると自動計算します）`)
+      : '';
+    if ($('gdFormTotal')) $('gdFormTotal').textContent = goodsRows.length
+      ? `グッズ代（自動）: ${goodsRows.length}件 合計 ${yen(goodsTotal(goodsRows))}${gdUnknown0(goodsRows) ? `（価格未入力${gdUnknown0(goodsRows)}件を除く）` : ''}`
+      : '';
+    $('mnChekiAuto').textContent = count > 0
+      ? `チェキ${count}枚${unit != null ? ` × 単価${yen(unit)} = ${yen(count * unit)}` : '（単価を入れると自動計算します）'}`
+      : ($('noCheki').checked ? 'チェキなし（0円）' : 'チェキ枚数が未入力です');
+    const t = ticketNorm(pseudo.ticket);
+    $('mnTicketAuto').textContent = getKind() !== 'live' ? 'ライブのときだけ（チケット欄と連携）'
+      : t && t.price != null ? `チケット欄から: ${t.name || 'チケット'} ${yen(t.price)}${t.qty > 1 ? `×${t.qty}` : ''} = ${yen(ticketAmount(t))}`
+      : 'チケット欄が未入力です（手修正欄に入れても計算できます）';
+    $('mnDrinkAuto').textContent = getKind() !== 'live' ? 'ライブのときだけ（チケット欄と連携）'
+      : t && t.drinkType ? `チケット欄から: ${drinkText(t) || 'ドリンク代未入力'}`
+      : 'チケット欄のドリンク代が未入力です';
+    const gdUnknown = goodsRows.filter(g => goodsAmount(g) == null).length;
+    $('mnGoodsAuto').textContent = goodsRows.length
+      ? `グッズ代（自動）: ${goodsRows.length}件 合計 ${yen(goodsTotal(goodsRows))}${gdUnknown ? `（価格未入力${gdUnknown}件を除く）` : ''}（直すときはグッズ欄で）`
+      : 'グッズ代（自動）: グッズなし ¥0';
+    // 同じ日に交通費が入っている別の記録があれば、二重計上にならないよう知らせる
+    const sameDay = F.date.value ? liveData.filter(x => x.id !== editingId && x.date === F.date.value && attended(x)
+      && moneyNorm(x.money) && moneyNorm(x.money).transport != null) : [];
+    $('mnTransportHint').textContent = sameDay.length
+      ? `同じ日の「${sameDay[0].liveName || sameDay[0].liveType || KIND_LABEL[kindOf(sameDay[0])]}」に交通費 ${yen(moneyNorm(sameDay[0].money).transport)} が入っています。二重にならないよう、こちらは空欄か0にしてください`
+      : '';
+    const unknownLabels = r.unknownCats.map(k => (MONEY_CATS.find(([key]) => key === k) || [])[1]).filter(Boolean);
+    $('mnTotal').textContent = `合計 ${yen(r.total)}`
+      + (unknownLabels.length ? `（未入力: ${unknownLabels.join('・')} を除く）` : '')
+      + (getKind() === 'live' && !$('liveAttended').checked ? '　※行っていない記録は集計に入りません' : '');
+    const thumb = foodForm.thumb || (!foodForm.del && editingId ? gdSrc(foodThumbMap.get(editingId)) : '');
+    $('mnFoodThumb').hidden = !thumb;
+    if (thumb) $('mnFoodThumb').src = thumb;
+    $('mnFoodBtn').textContent = thumb ? 'ご飯の写真を変える' : 'ご飯の写真を追加';
+    $('mnFoodDel').hidden = !thumb;
+  }
+  // フォームのお金欄を読む。入力がおかしければ { error }、何もなければ null
+  function readMoneyForm() {
+    for (const [id, label] of MN_FIELDS) {
+      const v = $(id).value;
+      if (v !== '' && (!isFinite(+v) || +v < 0)) return { error: `${label}は0以上の数字で入力してください` };
+    }
+    const num = id => $(id).value === '' ? null : Math.round(+$(id).value);
+    return moneyNorm({
+      chekiUnit: num('mnChekiUnit'), chekiAmount: num('mnChekiAmount'),
+      ticketAmount: num('mnTicketAmount'), drinkAmount: num('mnDrinkAmount'),
+      transport: num('mnTransport'), food: num('mnFood'), other: num('mnOther'),
+      foodMemo: $('mnFoodMemo').value, otherMemo: $('mnOtherMemo').value,
+      hasFoodImage: !!(foodForm.thumb || (foodForm.saved && !foodForm.del)),
+    });
+  }
+  $('moneyPanel').addEventListener('input', renderMoneyForm);
+  $('moneyPanel').addEventListener('change', renderMoneyForm);
+  $('ckUnit').addEventListener('input', e => { $('mnChekiUnit').value = e.target.value; renderMoneyForm(); }); // チェキ欄の単価とお金欄の単価は同じもの
+  // チェキ・グッズ・チケット欄が変わったら自動計算も合わせる
+  $('liveEntryForm').addEventListener('input', e => {
+    if (e.target.closest('#chekiPanel, #goodsPanel, #ticketPanel')) renderMoneyForm();
+  });
+  $('liveEntryForm').addEventListener('change', e => {
+    if (e.target.closest('#chekiPanel, #goodsPanel, #ticketPanel')) renderMoneyForm();
+  });
+  // グループを変えたら、単価が空欄か自動で入れた値のときだけ、そのグループの既定値に入れ替える
+  const mnGroupChanged = () => {
+    const inp = $('mnChekiUnit');
+    if (inp.value === '' || inp.value === mnUnitAuto) {
+      const def = moneyUnitDefault(curGroup());
+      inp.value = def == null ? '' : def;
+      mnUnitAuto = def == null ? '' : String(def);
+    }
+    renderMoneyForm();
+  };
+  F.group.addEventListener('change', mnGroupChanged);
+  F.group.addEventListener('blur', () => setTimeout(mnGroupChanged, 250));
+  F.date.addEventListener('change', renderMoneyForm);
+  $('mnFoodBtn').addEventListener('click', () => $('mnFoodFile').click());
+  $('mnFoodDel').addEventListener('click', () => {
+    foodForm = { thumb: '', full: '', del: true, saved: foodForm.saved };
+    renderMoneyForm();
+  });
+  const mnFoodRead = async file => {
+    if (!file) return;
+    try {
+      const img = await gdReadImage(file);
+      foodForm = { thumb: img.thumb, full: img.full, del: false, saved: foodForm.saved };
+      renderMoneyForm();
+    } catch (err) { toast('画像を読み込めませんでした（JPEG・PNG の画像を選んでください）', 'error'); }
+  };
+  $('mnFoodFile').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; mnFoodRead(f); });
+  $('mnFoodPaste').addEventListener('paste', e => {
+    const item = [...(e.clipboardData || {}).items || []].find(x => /^image\//.test(x.type || ''));
+    if (item) { e.preventDefault(); mnFoodRead(item.getAsFile()); }
+  });
+
   // ================= 保存・編集 =================
   $('liveEntryForm').addEventListener('submit', async e => {
     e.preventDefault();
@@ -4291,6 +4947,11 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const tk = live ? readTicketForm() : null; // チケットの種類（個人記録。ver 5.21.0〜）
     if (tk && tk.error) { toast(tk.error, 'error'); return; }
     if (tk) entry.ticket = tk; else delete entry.ticket;
+    const mn = moneyShown() ? readMoneyForm() : moneyNorm(old && old.money); // お金（個人記録。ver 5.22.0〜）。表示なしのときは既存の金額をそのまま残す（消さない）
+    if (mn && mn.error) { toast(mn.error, 'error'); return; }
+    if (mn) entry.money = mn; else delete entry.money;
+    if (moneyShown() && (foodForm.thumb || foodForm.del) && !Store.uid) { toast('ご飯の写真はログインしているときだけ保存できます', 'error'); return; }
+    const foodToSave = moneyShown() ? { ...foodForm } : { thumb: '', full: '', del: false, saved: false }, mnUnit = moneyShown() && mn ? mn.chekiUnit : null;
     if (gdRows.length && !Store.uid) { toast('グッズはログインしているときだけ保存できます', 'error'); return; }
     const wasEdit = !!editingId;
     const donePending = pendingEditId, donePendingData = pendingEditData;
@@ -4321,6 +4982,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     if (gdToSave.length) learned += `。グッズ${gdToSave.length}件も保存しました`;
     if (saved) toast((wasEdit ? '更新しました' : '保存しました') + learned);
     gdToSave.forEach(x => goodsPersist(x.item, x.img, x.imgDel));
+    if (saved && (foodToSave.thumb || foodToSave.del)) foodPersist(entry, foodToSave); // ご飯の写真（ver 5.22.0〜）
+    if (saved && mnUnit != null && entry.group && mnUnit !== moneyUnitDefault(entry.group)) setChekiUnitDefault(entry.group, mnUnit); // 単価はグループの既定値としても覚える（変わったときだけ書く）
     gdToDelete.forEach(id => goodsRemove(id));
     if (ckToSave.length) { if (saved) ckUpload(ckToSave, ckInfo); else toast('記録を保存できなかったため、チェキの画像も保存していません', 'error'); }
     if (ocrToSave.length) { if (saved) ocrUpload(ocrToSave, ocrInfo); else toast('記録を保存できなかったため、セトリの元の画像も保存していません', 'error'); }
@@ -4357,6 +5020,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     loadedTweets = []; if (typeof renderLoaded === 'function') renderLoaded();
     formParts = [emptyPartSafe()]; activePart = 0; currentGoods = []; formGoodsDeleted = new Set(); renderPartTabs(); renderGoodsFormList();
     fillTicketForm(null); // チケット欄（ver 5.21.0〜）
+    fillMoneyForm(null, ''); // お金欄（ver 5.22.0〜）
     setKind('live');
     $('liveAttended').checked = scope === 'mine'; applyAttend();
     renderCheki(); refreshLineupSelect(false);
@@ -4371,7 +5035,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   }
   // 修正フォームを開いた時点の中身（「もどる」で、何も変えていなければ編集をそのまま閉じるため）
   let editSnapshot = '';
-  const formSnapshot = () => JSON.stringify([...document.querySelectorAll('#liveEntryForm input, #liveEntryForm textarea, #liveEntryForm select')].map(el => el.type === 'checkbox' || el.type === 'radio' ? el.checked : el.value).concat([currentCheki, currentMembers, currentLineup, [...formGoodsDeleted], ocrStage.map(m => m.tmp)]));
+  const formSnapshot = () => JSON.stringify([...document.querySelectorAll('#liveEntryForm input, #liveEntryForm textarea, #liveEntryForm select')].map(el => el.type === 'checkbox' || el.type === 'radio' ? el.checked : el.value).concat([currentCheki, currentMembers, currentLineup, [...formGoodsDeleted], ocrStage.map(m => m.tmp), foodForm.thumb ? 'food-new' : foodForm.del ? 'food-del' : '']));
   const formChangedSinceOpen = () => formSnapshot() !== editSnapshot;
   function editLive(id) {
     const d = liveData.find(x => x.id === id);
@@ -4384,6 +5048,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     F.memo.value = tm ? tm.rest : (d.memo || '');
     showFormTT();
     fillTicketForm(d.ticket); // チケット欄（候補はTimeTreeの説明文から。ver 5.21.0〜）
+    fillMoneyForm(d.money, d.group); // お金欄（ver 5.22.0〜）
+    if (moneyNorm(d.money) && moneyNorm(d.money).hasFoodImage) FoodImg.loadThumbForLive(id).then(() => renderMoneyForm()).catch(e => console.warn('ご飯の写真を読めませんでした', e));
     if (typeof showLiveSourcePanel === 'function') showLiveSourcePanel(d);
     currentMembers = [...(d.members || [])]; chekiRemoved = new Set();
     $('noCheki').checked = !!d.noCheki;
@@ -4452,6 +5118,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         ${ps.map((p, i) => `<div class="part-block"><span class="plabel">${esc(partName(p, i))}${isLive(d) ? (partAtt(d, p, i, ps) ? '<span class="tag att">行った</span>' : '<span class="tag noatt">行っていない</span>') : ''}${p.costume ? `<span class="note" style="font-weight:400;color:var(--muted)"> ／ 衣装: ${esc(p.costume)}</span>` : ''}</span>${partHTML(d, p, deleted, false)}${goodsLineHTML(d, i)}${deleted ? '' : `<div><button type="button" class="btn sm" data-act="cheki-part" data-id="${esc(d.id)}" data-part="${i}">＋このステージのチェキを追加</button></div>`}</div>`).join('')}
         ${goodsLineHTML(d, null)}
         ${deleted ? '' : ticketLineHTML(d)}
+        ${deleted ? '' : moneyLineHTML(d)}
         ${deleted ? '' : memoHTML(d) + spaceNotesHTML(d)}
       </div>
       <div class="btns">${btns}</div>
@@ -4469,6 +5136,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         <span class="sub"><span class="tag kind-${k}">${KIND_LABEL[k]}</span><b>${esc(d.group || '—')}</b>${k === 'cheki' && d.venue ? ` ／ ${esc(d.venue)}` : ''}${d.costume ? ` ／ 衣装: ${esc(d.costume)}` : ''} ／ チェキ ${chekiSum(d)}枚</span>
         ${partHTML(d, partsOf(d)[0], deleted, false).replace(/<details><summary>セットリスト[\s\S]*?<\/details>/, '')}
         ${goodsLineHTML(d)}
+        ${deleted ? '' : moneyLineHTML(d)}
         ${deleted ? '' : memoHTML(d) + spaceNotesHTML(d)}
       </div>
       <div class="btns">${btns}</div>
@@ -4489,6 +5157,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         ${cheki ? `<span class="sub">チェキ: ${cheki}</span>` : d.noCheki ? '<span class="sub">チェキ: とらなかった</span>' : ''}
         ${goodsLineHTML(d)}
         ${deleted ? '' : ticketLineHTML(d)}
+        ${deleted ? '' : moneyLineHTML(d)}
         ${!deleted && d.chekiTweets && d.chekiTweets.length ? `<details class="tweets"><summary>チェキツイート（${d.chekiTweets.length}件）</summary><div class="tweet-embeds">${d.chekiTweets.map(t => `<a href="${esc(t.url)}" target="_blank" rel="noopener" data-tweet="${esc(tweetId(t.url))}">${esc(t.text ? (t.text.length > 60 ? t.text.slice(0, 60) + '…' : t.text) : t.url)}</a>`).join('')}</div></details>` : ''}
         ${deleted ? '' : `<details><summary>セットリスト（${songs.length}曲）</summary><ol>${songs.map(s => `<li>${esc(s)}</li>`).join('')}</ol></details>`}
         ${deleted ? '' : memoHTML(d) + spaceNotesHTML(d)}
@@ -4797,13 +5466,17 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         Store.putLive(rest); toast('復元しました');
       } else if (b.dataset.act === 'purge') {
         if (!await confirmBox('このライブを完全に削除しますか？元に戻せません。')) return;
+        if (moneyNorm(d.money) && moneyNorm(d.money).hasFoodImage) FoodImg.del(id).catch(e => console.warn('ご飯の写真を消せませんでした', e));
         Store.purgeLive(id); toast('完全に削除しました');
       } else if (b.dataset.act === 'split') {
         const ps = partsOf(d);
         if (!await confirmBox(`「${d.liveName || 'このライブ'}」を${ps.length}つのライブ（${ps.map(partName).join('／')}）に分けますか？`)) return;
         if (editingId === id) resetForm();
+        const mnParts = moneySplitParts(d, ps); // お金は二重にならないよう分ける（ver 5.22.0〜）
         ps.forEach((p, i) => {
           const base = { ...d, id: i === 0 ? d.id : genId(), attended: partAtt(d, p, i, ps), liveName: [d.liveName, partName(p, i)].filter(Boolean).join(' '), createdAt: (d.createdAt || Date.now()) + i, updatedAt: Date.now() };
+          if (mnParts[i]) base.money = mnParts[i]; else delete base.money;
+          if (i > 0) delete base.ticket; // チケットは最初の部に残す（部ごとに買った分は各記録で入れ直す）
           Store.putLive(withParts(base, [p]));
         });
         toast(`${ps.length}つのライブに分けました`);
@@ -4839,6 +5512,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const memo = [...new Set(L.map(d => d.memo).filter(Boolean))].join('\n');
     const first = L[0];
     const merged = withParts({ ...first, liveName: name, venue, liveType: L.map(d => d.liveType).find(Boolean) || '', memo, updatedAt: Date.now() }, parts);
+    const mm = moneyMergeLives(L); // お金・チケットは合計して残す（ver 5.22.0〜）
+    if (mm.money) merged.money = mm.money; else delete merged.money;
+    if (mm.ticket) merged.ticket = mm.ticket; else delete merged.ticket;
     return { merged, others: L.slice(1), labels: parts.map(p => p.label) };
   }
   function mergeCandidates() {
@@ -4881,7 +5557,10 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     if (!await confirmBox(`${lives.length}件のライブを1つにまとめますか？\nライブ名: ${plan.merged.liveName || '（なし）'}\n会場: ${plan.merged.venue || '（なし）'}\nステージ: ${plan.labels.join('／')}\nまとめた後も「ステージごとに分ける」で元に戻せます。ステージ名は編集画面で直せます。`)) return;
     if (editingId && lives.some(d => d.id === editingId)) resetForm();
     Store.putLive(plan.merged);
-    plan.others.forEach(d => Store.purgeLive(d.id));
+    plan.others.forEach(d => {
+      if (moneyNorm(d.money) && moneyNorm(d.money).hasFoodImage) FoodImg.del(d.id).catch(e => console.warn('ご飯の写真を消せませんでした', e));
+      Store.purgeLive(d.id);
+    });
     toast('1つのライブにまとめました');
   });
   const stripMeta = d => { const { id, deleted, deletedAt, createdAt, updatedAt, autoInfo, ...rest } = d; return rest; };
@@ -5180,6 +5859,10 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     gSel.value = view.groups.has(gKeep) ? gKeep : '';
     const group = gSel.value;
     const s = yearSummary(liveData, sel.value, todayStr(), cand.venuePrefs, group);
+    // 使ったお金（その年の今日まで。未入力は除く。ver 5.22.0〜）
+    s.money = moneyShown() ? moneyAggregate(liveData, goodsItems, {
+      from: sel.value + '-01-01', to: sel.value + '-12-31', group, today: todayStr(),
+    }) : null;
     summaryCache = s;
     const maxM = Math.max(1, ...s.months);
     const liveLabel = b => b ? `${esc(fmtDate(b.d.date))} ${esc(b.d.liveName || b.d.venue || '（名前なし）')}` : '—';
@@ -5200,6 +5883,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         <span class="stat"><b>${s.songTotal}</b>曲（のべ）</span>
         <span class="stat"><b>${s.venueCount}</b>会場</span>
       </div>
+      ${s.money ? `<h4>使ったお金（自分だけ）</h4>
+      <p style="margin:4px 0">合計 <b>${yen(s.money.total)}</b> ${mnUnknownText(s.money.cats)}<br>
+      <span class="hint">${MONEY_CATS.map(([k, label]) => `${esc(label)} ${yen(s.money.cats[k].amount)}`).join(' ／ ')}</span></p>` : ''}
       <h4>月ごとのライブ数（行った）</h4>
       <div class="sum-months">${s.months.map((n, i) => `<div class="sum-month"><span>${i + 1}月</span><span class="sum-bar"><i style="width:${Math.round(n / maxM * 100)}%"></i></span><span>${n}回${s.monthsAll[i] !== n ? `（全体${s.monthsAll[i]}）` : ''}</span></div>`).join('')}</div>
       <h4>ベストセトリ・ベストライブ（自分で選択）</h4>
@@ -5282,6 +5968,11 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     if (s.topSongs.length) {
       x.font = F('normal', 36);
       x.fillText(clip(`いちばん多かった曲: ${s.topSongs[0][0]}　${s.topSongs[0][1]}回`), 64, y);
+      y += 52;
+    }
+    if (s.money) { // 使ったお金（未入力を除く。ver 5.22.0〜）
+      x.font = F('normal', 36);
+      x.fillText(`使ったお金: ${yen(s.money.total)}（未入力を除く）`, 64, y);
     }
     return cv;
   }
@@ -7844,7 +8535,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       k === 'live' && !songs.length && ds <= todayStr() ? '<span class="tag nosl">セトリ未記入</span>' : ''].join('');
     const gd = goodsOfLive(d.id);
     const tkd = ticketNorm(d.ticket);
-    const sub = [d.venue, costumes.length ? '衣装: ' + costumes.join('／') : '', ck ? `チェキ ${ck}枚` : (d.noCheki ? 'チェキなし' : ''), gd.length ? `グッズ ${gd.length}件 ${yen(goodsTotal(gd))}` : '', tkd ? `チケット ${tkd.name || ''}${tkd.price != null ? ' ' + ticketYen(tkd.price) : ''}`.trim() : ''].filter(Boolean).map(esc).join(' ・ ');
+    const mnr = (moneyNorm(d.money) || tkd || gd.length) ? moneyOfLive(d, { goodsList: gd }) : null;
+    const sub = [d.venue, costumes.length ? '衣装: ' + costumes.join('／') : '', ck ? `チェキ ${ck}枚` : (d.noCheki ? 'チェキなし' : ''), gd.length ? `グッズ ${gd.length}件 ${yen(goodsTotal(gd))}` : '', tkd ? `チケット ${tkd.name || ''}${tkd.price != null ? ' ' + ticketYen(tkd.price) : ''}`.trim() : '', moneyShown() && mnr && mnr.total ? `お金 ${yen(mnr.total)}` : ''].filter(Boolean).map(esc).join(' ・ ');
     return `<article class="oc-item${scope === 'all' && !attended(d) ? ' noatt' : ''}" style="${gStyle(d.group)}">
       <div class="row" style="align-items:center;gap:6px;flex-wrap:wrap"><span class="oc-g"><i></i>${esc(d.group || '—')}</span>${tags}</div>
       <div class="oc-name">${esc(d.liveName || d.liveType || KIND_LABEL[k])}</div>
@@ -7967,6 +8659,15 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.22.1', date: '2026/12/25', items: [
+      'お金の表示あり／なしを選べるようにした（Issue #58）：「候補の管理」の表示設定（「お金」タブにも同じ切り替え）で外すと、「お金」タブ・記録フォームのお金欄・チェキ単価欄・ライブ一覧と1年のまとめの金額を隠す。入力済みの金額データは消えず、表示設定から戻せばそのまま出る。設定は自分だけのもので、ほかの端末にも引き継がれる',
+      'チェキ欄にも単価の登録欄を置いた：単価を登録すると、チェキ代は記録した枚数×単価で自動計算してチェキ欄とお金欄の両方に出る（単価はグループごとの既定値として覚える）。グッズは価格×個数の合計をグッズ欄の下にも自動で出し、価格未入力は0円と区別して除く件数を出す',
+    ] },
+    { v: '5.22.0', date: '2026/12/25', items: [
+      'お金を計算できるようにした（Issue #58）：ライブ記録に「お金」欄を追加（自分だけの記録）。チェキ代は枚数×単価で自動計算（単価はグループごとの既定値を覚え、記録ごとに手修正も可）、チケ代・ドリ代はチケット欄から、グッズ代はグッズ記録から自動で入り、手修正もできる。交通費・飯代・その他は手入力で、飯代にはご飯の写真も登録できる（圧縮して保存。1件に1枚）',
+      '「お金」タブを追加：期間（今年・今月・全期間・日付指定）とグループで絞り込んで、合計と内訳（チェキ・チケ・ドリ・交通・飯・グッズ・その他）、月別・年別・グループ別、メンバー別のチェキ代を表示する。空欄（未入力）は0円とは区別して集計から除き、除いた件数を出す。チェキ単価の既定値の設定とご飯の写真の一覧もここにある',
+      '交通費はライブ単位で入れる（同じ日に複数ライブへ行った日は、どれか1件にだけ入れる。フォームで同じ日の入力済み交通費を知らせる）。ライブ一覧・カレンダーのその日の詳細にその記録のお金の合計を出し、「1年のまとめ」にも使ったお金の合計と内訳（画像にも）を出す',
+    ] },
     { v: '5.21.0', date: '2026/12/25', items: [
       'チケットの種類を選べるようにした（Issue #57）：ライブ記録に「チケット」欄を追加。TimeTreeの説明文に「前方 ¥5,000」「一般 ¥3,000」のように種類と価格が書かれていれば候補に出て、選ぶと種類名と価格が入る。候補にないものは手で入力・修正できる（種類名・価格・枚数）',
       'ドリンク代（別途必須／込み／なしと金額）も説明文から読める範囲で候補に入れ、手で直せる。説明文にチケット販売サイトのURLがあるときはリンクを出す（サイトから自動では読み込まない。開いて確かめて手で入れる）',
@@ -10109,6 +10810,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     ranking() { populateFilters(); renderRankings(); renderSummary(); },
     cheki() { populateFilters(); renderChekiBulk(); }, // グループの初期値に絞り込みのグループを使う
     goods() { renderGoods(); }, // グッズ（ver 5.19.0〜）
+    money() { renderMoney(); }, // お金（ver 5.22.0〜）
     manage() { renderManage(); renderOshiManage(); renderGroupColors(); renderShare(); },
     oshi() { renderOshiDiary(); }, // 推しメンタブ（ver 5.12.0〜）
     menu() { renderMenu(); }, // メニュー（ver 5.12.0〜）
@@ -10159,7 +10861,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
 
   // 初期表示
   setTimeout(() => setScope(scope), 0);
-  renderMembers(); renderCheki(); renderGoodsFormList();
+  renderMembers(); renderCheki(); renderGoodsFormList(); fillMoneyForm(null, '');
   // ver 5.12.0〜：開いたときはライブ記録（真ん中）。引っぱって更新など、同じ画面で読み込み直したときは前に見ていたタブのまま
   try { const t = sessionStorage.getItem('setori-tab-open') ? localStorage.getItem('setori-tab') : ''; showTab(t && $('tab-' + t) ? t : 'list'); } catch (e) { showTab('list'); }
   renderAll();
