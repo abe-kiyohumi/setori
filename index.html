@@ -5566,6 +5566,51 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   const openDetailIds = new Set();
   const detailToggleHTML = (d, deleted) => deleted ? ''
     : `<button type="button" class="detail-toggle" data-detail-toggle="${esc(d.id)}" aria-expanded="${openDetailIds.has(d.id)}">${openDetailIds.has(d.id) ? '詳細を閉じる ▴' : '詳細 ▾'}</button>`;
+  // ================= ライブの削除（ver 5.28.0〜。Issue #74） =================
+  // 既存の削除経路を流用する：削除＝deleted 印を付けて「最近削除したライブ」へ移す（ゴミ箱方式。復元できる）、
+  // 完全削除＝purgeLive（共有記録と自分の個人記録を消す）。取り消しは復元で足りるため、即時削除＋undo は入れない。
+  // 権限は作成者・管理者（owner）・共同管理者のみ（Store.canEdit。firestore.rules の lives update/delete も同じ判定で、
+  // ルールの変更は不要）。権限がない人には削除・復元・完全削除のボタンを出さない。
+  // 個人記録（行った・チェキ・チケット・お金・メモ・グッズ紐付け）は削除では消さず、ライブと一緒に隠れて復元で戻る。
+  // 完全削除では自分の個人記録も消えるが、グッズ記録そのものは残る（紐付け先のない購入記録として残る）。
+  // 管理者が他人の作ったライブを消す場合も同じ扱いで、他人の個人記録は消えない（各自の個人領域にあるため。
+  // ライブが消えるとその個人記録は表示されなくなるが、データ自体は各自の領域に残る）。
+  const deleteBtnHTML = d => Store.canEdit(d)
+    ? `<button class="btn sm danger" data-act="delete" data-id="${esc(d.id)}">削除</button>` : '';
+  const deletedBtnsHTML = d => Store.canEdit(d)
+    ? `<button class="btn sm" data-act="restore" data-id="${esc(d.id)}">復元</button><button class="btn sm danger" data-act="purge" data-id="${esc(d.id)}">完全に削除</button>`
+    : '<span class="hint">復元・完全削除は作った人と管理者だけができます</span>';
+  // 削除・完全削除の確認文（日付・グループ・ライブ名と、消える内容・個人記録の警告を明示する）
+  function deleteConfirmText(d, purge) {
+    const ps = partsOf(d);
+    const songs = ps.reduce((n, p) => n + splitSongs(p.setlist).length, 0);
+    const costumes = [...new Set(ps.map(p => p.costume).filter(Boolean))];
+    const personal = [];
+    if (isLive(d) && attended(d)) personal.push('「行った」の印');
+    if (chekiSum(d)) personal.push(`チェキ${chekiSum(d)}枚`);
+    if (ticketNorm(d.ticket)) personal.push('チケットの記録');
+    if (moneyNorm(d.money)) personal.push('お金の記録');
+    const goods = typeof goodsOfLive === 'function' ? goodsOfLive(d.id).length : 0;
+    if (goods) personal.push(`グッズの紐付け${goods}件`);
+    const tm = splitTTMemo(d.memo);
+    if ((tm ? tm.rest : String(d.memo || '')).trim()) personal.push('自分のメモ');
+    const lines = [
+      purge ? 'このライブを完全に削除しますか？元に戻せません。' : 'このライブを削除しますか？',
+      `日付: ${d.date || '（なし）'}`,
+      `グループ: ${d.group || '（なし）'}`,
+      `${kindOf(d) === 'live' ? 'ライブ名' : KIND_LABEL[kindOf(d)]}: ${d.liveName || d.liveType || '（なし）'}`,
+    ];
+    if (d.venue) lines.push(`会場: ${d.venue}`);
+    const shared = [songs ? `セットリスト${songs}曲` : '', costumes.length ? `衣装（${costumes.join('／')}）` : ''].filter(Boolean);
+    if (shared.length) lines.push(purge
+      ? `共有の内容（${shared.join('・')}）も一緒に消えます。`
+      : `共有の内容（${shared.join('・')}）も一緒に「最近削除したライブ」へ移ります。`);
+    if (personal.length) lines.push(purge
+      ? `⚠ 自分の個人記録（${personal.join('・')}）が付いています。完全削除すると自分の個人記録も消えます${goods ? '（グッズ記録そのものは、紐付け先のない購入記録として残ります）' : ''}。`
+      : `⚠ 自分の個人記録（${personal.join('・')}）が付いています。削除しても個人記録自体は消えず、ライブと一緒に隠れて一覧・集計から外れます。復元すると戻ります。`);
+    if (!purge) lines.push('削除したライブは「最近削除したライブ」から復元できます。');
+    return lines.join('\n');
+  }
   const detailBoxHTML = (d, deleted, opts) => deleted ? ''
     : `<div class="live-detail" data-detail-box="${esc(d.id)}"${openDetailIds.has(d.id) ? '' : ' hidden'}>${openDetailIds.has(d.id) ? liveDetailHTML(d, opts) : ''}</div>`;
   function liveDetailHTML(d, opts = {}) {
@@ -5646,7 +5691,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       + (goods ? sec('goods', 'グッズ', goods) : '')
       + sec('setlist', 'セットリスト', setlistBody)
       + (memoBody ? sec('memo', 'メモ・元の情報', memoBody) : '')
-      + `<div class="ld-ops"><button type="button" class="btn sm primary" data-act="edit" data-id="${esc(d.id)}">記録する画面で編集</button>${diaryBtnsHTML(d)}</div>`;
+      + `<div class="ld-ops"><button type="button" class="btn sm primary" data-act="edit" data-id="${esc(d.id)}">記録する画面で編集</button>${diaryBtnsHTML(d)}${deleteBtnHTML(d)}</div>`;
   }
   function setLiveDetail(card, d, open) {
     const box = card.querySelector('[data-detail-box]'), btn = card.querySelector('[data-detail-toggle]');
@@ -5690,8 +5735,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     if (isMulti(d)) {
       const ps = partsOf(d);
       const btns = deleted
-        ? `<button class="btn sm" data-act="restore" data-id="${esc(d.id)}">復元</button><button class="btn sm danger" data-act="purge" data-id="${esc(d.id)}">完全に削除</button>`
-        : `<a class="btn sm" href="${esc(xSearchURL(d.group, d.date))}" target="_blank" rel="noopener">Xでセトリを探す</a><button class="btn sm" data-act="edit" data-id="${esc(d.id)}">編集</button><button class="btn sm" data-act="copy" data-id="${esc(d.id)}">コピー</button><button class="btn sm" data-act="split" data-id="${esc(d.id)}">ステージごとに分ける</button>${diaryBtnsHTML(d)}<button class="btn sm danger" data-act="delete" data-id="${esc(d.id)}">削除</button>`;
+        ? deletedBtnsHTML(d)
+        : `<a class="btn sm" href="${esc(xSearchURL(d.group, d.date))}" target="_blank" rel="noopener">Xでセトリを探す</a><button class="btn sm" data-act="edit" data-id="${esc(d.id)}">編集</button><button class="btn sm" data-act="copy" data-id="${esc(d.id)}">コピー</button><button class="btn sm" data-act="split" data-id="${esc(d.id)}">ステージごとに分ける</button>${diaryBtnsHTML(d)}${deleteBtnHTML(d)}`;
       return `<article class="live"${deleted ? '' : ` data-detail-card="${esc(d.id)}"`}>
       <div class="meta">
         <span class="date">${esc(d.date)}</span>
@@ -5711,8 +5756,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     if (!isLive(d)) {
       const k = kindOf(d), cheki = (d.chekiDetails || []).map(c => `${esc(c.name)}×${c.count}`).join('、');
       const btns = deleted
-        ? `<button class="btn sm" data-act="restore" data-id="${esc(d.id)}">復元</button><button class="btn sm danger" data-act="purge" data-id="${esc(d.id)}">完全に削除</button>`
-        : `<button class="btn sm" data-act="edit" data-id="${esc(d.id)}">編集</button><button class="btn sm" data-act="copy" data-id="${esc(d.id)}">コピー</button>${diaryBtnsHTML(d)}<button class="btn sm danger" data-act="delete" data-id="${esc(d.id)}">削除</button>`;
+        ? deletedBtnsHTML(d)
+        : `<button class="btn sm" data-act="edit" data-id="${esc(d.id)}">編集</button><button class="btn sm" data-act="copy" data-id="${esc(d.id)}">コピー</button>${diaryBtnsHTML(d)}${deleteBtnHTML(d)}`;
       return `<article class="live"${deleted ? '' : ` data-detail-card="${esc(d.id)}"`}>
       <div class="meta">
         <span class="date">${esc(d.date)}</span>
@@ -5730,8 +5775,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const songs = splitSongs(d.setlist);
     const cheki = (d.chekiDetails || []).map(c => `${esc(c.name)}×${c.count}`).join('、');
     const btns = deleted
-      ? `<button class="btn sm" data-act="restore" data-id="${esc(d.id)}">復元</button><button class="btn sm danger" data-act="purge" data-id="${esc(d.id)}">完全に削除</button>`
-      : `<a class="btn sm" href="${esc(xSearchURL(d.group, d.date))}" target="_blank" rel="noopener">Xでセトリを探す</a><button class="btn sm" data-act="edit" data-id="${esc(d.id)}">編集</button><button class="btn sm" data-act="copy" data-id="${esc(d.id)}">コピー</button>${diaryBtnsHTML(d)}<button class="btn sm danger" data-act="delete" data-id="${esc(d.id)}">削除</button>`;
+      ? deletedBtnsHTML(d)
+      : `<a class="btn sm" href="${esc(xSearchURL(d.group, d.date))}" target="_blank" rel="noopener">Xでセトリを探す</a><button class="btn sm" data-act="edit" data-id="${esc(d.id)}">編集</button><button class="btn sm" data-act="copy" data-id="${esc(d.id)}">コピー</button>${diaryBtnsHTML(d)}${deleteBtnHTML(d)}`;
     return `<article class="live"${deleted ? '' : ` data-detail-card="${esc(d.id)}"`}>
       <div class="meta">
         <span class="date">${esc(d.date)}</span>
@@ -6060,16 +6105,20 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       else if (b.dataset.act === 'copy') copyText(JSON.stringify(stripMeta(d), null, 2), 'このライブをコピーしました');
       else if (b.dataset.act === 'delete') {
         if (!Store.canEdit(d)) return Store.denied(d);
-        if (!await confirmBox('このライブを削除しますか？「最近削除したライブ」から復元できます。')) return;
+        if (!await confirmBox(deleteConfirmText(d, false))) return;
         if (editingId === id) resetForm();
-        Store.putLive({ ...d, deleted: true, deletedAt: Date.now() }); toast('削除しました');
+        openDetailIds.delete(id);
+        Store.putLive({ ...d, deleted: true, deletedAt: Date.now() });
+        toast('削除しました（「最近削除したライブ」から復元できます）');
       } else if (b.dataset.act === 'restore') {
+        if (!Store.canEdit(d)) return Store.denied(d);
         const { deleted, deletedAt, ...rest } = d;
         Store.putLive(rest); toast('復元しました');
       } else if (b.dataset.act === 'purge') {
-        if (!await confirmBox('このライブを完全に削除しますか？元に戻せません。')) return;
+        if (!Store.canEdit(d)) return Store.denied(d);
+        if (!await confirmBox(deleteConfirmText(d, true))) return;
         if (moneyNorm(d.money) && moneyNorm(d.money).hasFoodImage) FoodImg.del(id).catch(e => console.warn('ご飯の写真を消せませんでした', e));
-        Store.purgeLive(id); toast('完全に削除しました');
+        if (Store.purgeLive(id)) toast('完全に削除しました');
       } else if (b.dataset.act === 'split') {
         const ps = partsOf(d);
         if (!await confirmBox(`「${d.liveName || 'このライブ'}」を${ps.length}つのライブ（${ps.map(partName).join('／')}）に分けますか？`)) return;
@@ -7371,13 +7420,18 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     } catch (err) { writeError(err); }
     finally { btn.disabled = false; }
   });
+  // 「すべて復元／完全に削除」は、権限のある分（作った人・管理者・共同管理者）だけを対象にする（ver 5.28.0〜。Issue #74）
   $('restoreAllDeletedData').addEventListener('click', async () => {
-    if (!deletedLiveData.length || !await confirmBox('削除したライブをすべて復元しますか？')) return;
-    try { for (const d of [...deletedLiveData]) { const { deleted, deletedAt, ...rest } = d; Store.putLive(rest); } toast('すべて復元しました'); } catch (err) { writeError(err); }
+    const targets = deletedLiveData.filter(d => Store.canEdit(d));
+    if (!targets.length) return toast(deletedLiveData.length ? '復元できるライブがありません（作った人と管理者だけが復元できます）' : '削除したライブはありません');
+    if (!await confirmBox(`削除したライブ${targets.length}件をすべて復元しますか？${targets.length < deletedLiveData.length ? `\n（権限のない${deletedLiveData.length - targets.length}件はそのまま残ります）` : ''}`)) return;
+    try { for (const d of targets) { const { deleted, deletedAt, ...rest } = d; Store.putLive(rest); } toast('すべて復元しました'); } catch (err) { writeError(err); }
   });
   $('clearDeletedData').addEventListener('click', async () => {
-    if (!deletedLiveData.length || !await confirmBox('削除したライブをすべて完全に削除しますか？元に戻せません。')) return;
-    try { for (const d of [...deletedLiveData]) Store.purgeLive(d.id); toast('完全に削除しました'); } catch (err) { writeError(err); }
+    const targets = deletedLiveData.filter(d => Store.canEdit(d));
+    if (!targets.length) return toast(deletedLiveData.length ? '完全に削除できるライブがありません（作った人と管理者だけが削除できます）' : '削除したライブはありません');
+    if (!await confirmBox(`削除したライブ${targets.length}件をすべて完全に削除しますか？元に戻せません。${targets.length < deletedLiveData.length ? `\n（権限のない${deletedLiveData.length - targets.length}件はそのまま残ります）` : ''}`)) return;
+    try { for (const d of targets) Store.purgeLive(d.id); toast('完全に削除しました'); } catch (err) { writeError(err); }
   });
   $('clearAllData').addEventListener('click', async () => {
     if (!await confirmBox('すべてのライブ（削除済みを含む）と候補、衣装の写真を削除しますか？元に戻せません。')) return;
@@ -9263,6 +9317,11 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.28.0', date: '2026/12/25', items: [
+      'ライブ一覧の削除を分かりやすく・安全にした（Issue #74）：一覧のカードと、カードをタップして開く詳細の中に削除ボタンを置き、削除前に日付・グループ・ライブ名・会場と、消える内容（セットリスト・衣装などの共有の内容）を出す確認ダイアログを必須にした',
+      '自分の個人記録（行った・チェキ・チケット・お金・メモ・グッズ紐付け）が付いている場合は、確認ダイアログでその旨を警告する。削除しても個人記録自体は消えず、ライブと一緒に隠れて一覧・集計から外れ、復元すると戻る（ゴミ箱方式。「最近削除したライブ」から復元できる）',
+      '削除・復元・完全削除ができるのは、記録の作成者・スペース管理者・共同管理者だけにし、権限がない人にはボタンを出さない（「すべて復元／すべて完全に削除」も権限のある分だけが対象）。完全削除では自分の個人記録も消えるが、グッズ記録そのものは残る',
+    ] },
     { v: '5.27.0', date: '2026/12/25', items: [
       'チケット手数料をサイトごとの価格帯で登録できるようにした（Issue #73）：「お金」タブの「チケットサイトの手数料」で、サイトごとに価格帯（下限・上限〈空欄は上限なし〉と帯の手数料）を自由に追加・編集・削除できる。判定は1枚あたりの価格で、当たる帯の手数料を自動でチケ代計算に反映する',
       '当たる帯がない・価格が未入力・帯が未登録のときは、従来の固定手数料（1枚ごと・1注文ごと）に戻る。帯の「1注文ごと」が空欄なら固定の1注文ごとを使う。帯どうしが重なる登録は保存時に止める。ライブごとの手修正は従来どおり自動再計算で上書きしない',
