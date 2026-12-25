@@ -948,6 +948,8 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
         <option value="nosetlist">セトリ未書き込み</option>
         <option value="nocostume">衣装 未書き込み</option>
         <option value="nocheki">チェキ未書き込み（行った日のみ・とらなかったは除く）</option>
+        <option value="noname">ライブ名 未記載</option>
+        <option value="novenue">ライブ会場 未記載</option>
       </select></div>
     </div>
     <details id="moreFilters">
@@ -1343,6 +1345,69 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   const norm = s => String(s ?? '').normalize('NFKC').toLowerCase()
     .replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60))
     .replace(/[\s　]+/g, '');
+  // ================= 会場の標準名と表記ゆれ（ver 5.14.0〜） =================
+  // 表記ゆれを足すときは、この配列に書き足すだけでよい（入力フォームの候補・自動チェック・TimeTree の取り込みで共通に使う）
+  //  aliases：本文や会場欄の中に含まれていれば、その会場とみなす書き方
+  //  strict ：ほかの言葉に紛れやすい短い呼び方。会場欄（または「/」「・」「、」などで区切った1つ）がその書き方だけのときに限ってその会場とみなす
+  //  大文字小文字・全角半角・カタカナひらがな・スペース・「-」「・」「.」の有無は自動で同じ扱いにする
+  const VENUE_STD = [
+    { name: 'Spotify O-EAST', pref: '東京都', aliases: ['Spotify O-EAST', 'O-EAST', 'オーイースト', 'スポティファイオーイースト', 'TSUTAYA O-EAST', 'Shibuya O-EAST', '渋谷O-EAST'], strict: [] },
+    { name: 'Veats Shibuya', pref: '東京都', aliases: ['Veats Shibuya', 'Veats', 'ヴィーツ', 'ヴィーツ渋谷', 'ヴィーツシブヤ', '渋谷Veats'], strict: [] },
+    { name: 'duo MUSIC EXCHANGE', pref: '東京都', aliases: ['duo MUSIC EXCHANGE', 'デュオミュージックエクスチェンジ', 'duo music exchange', '渋谷duo'], strict: ['duo', 'デュオ'] },
+    { name: 'clubasia', pref: '東京都', aliases: ['clubasia', 'club asia', 'クラブエイジア', 'クラブアジア', '渋谷clubasia'], strict: [] },
+    { name: 'RING', pref: '', aliases: [], strict: ['RING', 'リング'] },
+  ];
+  const VENUE_SEP = '[\\s\\-‐‑–—―－ー・･.,_~〜\'’]*';
+  // 比較用（norm と同じ考え方に加え、「-」「・」「.」なども区別しない）
+  const vkey = s => norm(s).replace(/[\-‐‑–—―－ー・･.,_~〜'’]/g, '');
+  const vtext = s => String(s ?? '').normalize('NFKC').toLowerCase().replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60));
+  // 書き方 → 正規表現（英数字で始まる／終わる書き方は、前後が英数字でないときだけ一致。古い Safari でも動くよう後読みは使わない。「TOKYO EAST」の中の「O EAST」などに当てない）
+  const VENUE_RE = VENUE_STD.map(v => ({ name: v.name, res: v.aliases.map(a => {
+    const k = [...vkey(a)].map(c => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join(VENUE_SEP);
+    const w = /^[a-z0-9]/.test(vkey(a)) ? '(?:^|[^a-z0-9])' : '', e = /[a-z0-9]$/.test(vkey(a)) ? '(?![a-z0-9])' : '';
+    return new RegExp(w + k + e);
+  }), strict: new Set([...v.aliases, ...v.strict].map(vkey)) }));
+  // 区切り（「/」「・」「、」など）で分けた1つずつ。ラベル（会場：・📍・@）は外す
+  const venueSegs = text => String(text || '').split(/[\n\/／、,，・･|｜&＆]|[@＠]|\s+(?:x|×)\s+/i)
+    .map(s => s.replace(/^[\s　]*(?:📍|🏠|📌|■|◼|◆|●)?[\s　]*(?:会場|場所|ライブ会場|ハコ|venue)?[\s　]*[:：]?/i, '').replace(/^[\s【\[［『「〈《(（"“]+|[\s】\]］』」〉》)）"”!！]+$/g, '').trim()).filter(Boolean);
+  // 文の中に出てくる標準の会場（重複なし）
+  function venueHits(text) {
+    const t = vtext(text), segs = venueSegs(text).map(vkey), out = [];
+    VENUE_RE.forEach(v => { if (v.res.some(re => re.test(t)) || segs.some(s => v.strict.has(s)) || v.strict.has(vkey(text))) out.push(v.name); });
+    return out;
+  }
+  // 会場欄1つ分を標準名にする（標準の会場がちょうど1つだけ当てはまるとき。当てはまらなければ null）
+  const stdVenue = raw => { const h = String(raw || '').trim() ? venueHits(raw) : []; return h.length === 1 ? h[0] : null; };
+  // 入力フォーム用：書き方がまるごと同じときだけ標準名にする（「duo MUSIC EXCHANGE 2F」のような手入力は変えない）
+  const stdVenueExact = raw => { const k = vkey(raw); if (!k) return null; const v = VENUE_RE.find(x => x.strict.has(k)); return v ? v.name : null; };
+  const stdOr = v => stdVenue(v) || v;
+  const stdVenuePref = name => (VENUE_STD.find(v => v.name === name) || {}).pref || '';
+  // 時刻・料金などの案内（会場名ではない）
+  const NOT_VENUE_SEG = /(開場|開演|OPEN|START|チケット|前売|当日|料金|ドリンク|配信|特典|物販|出演|[¥￥]\s*\d|\d{1,2}[:：]\d{2})/i;
+  // 会場欄1つ分に、複数の会場がまとめて書かれているか（フェスなど）
+  //  ・標準の会場が2つ以上 ／ ・「/」「、」で区切った会場らしいもの（3文字以上で時刻などではない）が2つ以上
+  //  ・「・」で区切ったもののうち、知っている会場（標準・登録済み）が2つ以上（「・」は会場名の中にも使われるため）
+  function venueIsMulti(raw, known) {
+    const v = String(raw || '').trim();
+    if (!v) return false;
+    if (venueHits(v).length >= 2) return true;
+    const isKnown = s => !!stdVenue(s) || (known || []).some(x => vkey(x) && vkey(x) === vkey(s));
+    const clean = s => s.replace(/^[\s【\[［『「〈《(（"“]+|[\s】\]］』」〉》)）"”]+$/g, '').trim();
+    const parts = v.replace(/[（(][^（()）]*[）)]/g, ' ').split(/\s*[\/／、,，]\s*/).map(clean).filter(s => s && !NOT_VENUE_SEG.test(s));
+    if (parts.filter(s => isKnown(s) || vkey(s).length >= 3).length >= 2) return true;
+    return v.split(/\s*[・･]\s*/).map(clean).filter(isKnown).length >= 2;
+  }
+  // 本文（ツイート・TimeTree のメモなど）に、複数の会場がまとめて書かれているか
+  //  標準の会場が2つ以上出てくる、または会場の行（📍・会場：・@）に複数の会場が書かれている
+  function textVenueMulti(text, known) {
+    const s = String(text || '').replace(/https?:\/\/\S+/g, '');
+    if (!s.trim()) return false;
+    if (venueHits(s).length >= 2) return true;
+    return s.split(/\r?\n/).some(l => {
+      const m = l.match(/^[\s　]*(?:📍|🏠|📌|■|◼|◆|●)?[\s　]*(?:会場|場所|ライブ会場|ハコ|venue)[\s　]*[:：][\s　]*(.+)$/i) || l.match(/^[\s　]*(?:📍|🏠)[\s　]*(.+)$/) || l.match(/[@＠][\s　]*([^@＠\n]+)$/);
+      return !!m && venueIsMulti(m[1].replace(/[#＃]\S+/g, '').trim(), known);
+    });
+  }
   // カバー曲は「曲名(カバー)」にそろえる（「カバー(曲名)」「曲名（カバー）」なども同じ扱い）
   function normSong(x) {
     x = String(x || '').trim();
@@ -1397,8 +1462,10 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   let fFill = 'all';
   const hasCostume = d => partsOf(d).some(p => p.costume);
   // チェキ未書き込み：行った（これからの日は除く）のにチェキが0枚の記録。チェキ会のみ・オンラインチェキも含む
+  // ライブ名・会場の未記載（ver 5.14.0〜）：空文字・未設定・空白だけを「未記載」とする。ライブの記録だけ（チェキ会のみ・オンラインチェキは除く）
+  const blankStr = v => !String(v ?? '').replace(/[\s　]+/g, '');
   const fillOk = d => fFill === 'all' || (fFill === 'nocheki' ? attended(d) && !d.noCheki && (d.date || '') <= todayStr() && !chekiSum(d)
-    : isLive(d) && (fFill === 'setlist' ? hasSetlist(d) : fFill === 'nosetlist' ? !hasSetlist(d) : !hasCostume(d)));
+    : isLive(d) && (fFill === 'setlist' ? hasSetlist(d) : fFill === 'nosetlist' ? !hasSetlist(d) : fFill === 'noname' ? blankStr(d.liveName) : fFill === 'novenue' ? blankStr(d.venue) : !hasCostume(d)));
   let fKind = 'all', fType = 'all', fFrom = '', fTo = '', fSong = '', fFirst = '', fLast = '', fVenue = '', fCostume = '', fMember = '';
   let lineupMap = new Map();        // key → 体制（名前・期間付き）
   let liveLineup = new Map();       // ライブID → 体制key
@@ -1453,6 +1520,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   function rebuildView() {
     view = candFromJSON(candToJSON(cand));
     view.song.forEach((set, g) => view.song.set(g, new Set([...set].map(normSong))));
+    VENUE_STD.forEach(v => view.venues.add(v.name)); // 標準の会場はいつも候補に出す（ver 5.14.0〜）
     liveData.forEach(d => {
       const g = (d.group || '').trim();
       if (g) view.groups.add(g);
@@ -3407,7 +3475,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       id: editingId || genId(), kind, attended: kind !== 'live' || (partsAtt ? Object.values(partsAtt).some(Boolean) : $('liveAttended').checked),
       ...(partsAtt ? { partsAttended: partsAtt } : {}),
       date: F.date.value, liveName: F.name.value.trim(), liveType: live ? F.type.value.trim() : '',
-      venue: kind === 'online' ? '' : F.venue.value.trim(), group: F.group.value.trim(),
+      venue: kind === 'online' ? '' : (stdVenueExact(F.venue.value) || F.venue.value.trim()), group: F.group.value.trim(),
       members: live ? (currentLineup && lineupMap.get(currentLineup) ? [...lineupMap.get(currentLineup).members] : [...currentMembers]) : [], lineup: live ? (currentLineup || '') : '',
       memo: [formTT ? formTT.block : '', F.memo.value.trim()].filter(Boolean).join('\n'),
       shareMemo: $('shareMemo').checked, shareCheki: $('shareCheki').checked,
@@ -4007,7 +4075,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const conds = [fAtt !== 'all' && (fAtt === 'yes' ? '行ったライブ' : '行っていないライブ'), fKind !== 'all' && KIND_LABEL[fKind], fYear !== 'all' && `${fYear}年`, fGroup !== 'all' && fGroup, fLineup !== 'all' && lineupMap.get(fLineup)?.short,
       fType !== 'all' && (fType === '__none' ? '種類未設定' : fType), (fFrom || fTo) && `${fmtDate(fFrom)}〜${fmtDate(fTo)}`,
       fSong && `曲「${fSong}」`, fFirst && `一曲目「${fFirst}」`, fLast && `締め曲「${fLast}」`, fVenue && `会場「${fVenue}」`, fCostume && `衣装「${fCostume}」`, fMember && `メンバー「${fMember}」`,
-      fFill !== 'all' && ({ setlist: 'セトリ書き込み済み', nosetlist: 'セトリ未書き込み', nocostume: '衣装 未書き込み', nocheki: 'チェキ未書き込み' })[fFill]].filter(Boolean);
+      fFill !== 'all' && ({ setlist: 'セトリ書き込み済み', nosetlist: 'セトリ未書き込み', nocostume: '衣装 未書き込み', nocheki: 'チェキ未書き込み', noname: 'ライブ名 未記載', novenue: 'ライブ会場 未記載' })[fFill]].filter(Boolean);
     $('filterSummary').textContent = (scope === 'all' ? '【グループ全体】' : '【自分が行ったライブ】') + (conds.length ? `条件: ${conds.join(' ／ ')}（${filtered().length}件）` : `すべて（${filtered().length}件）`);
     $('clearFilters').hidden = !conds.length;
     const ls = fGroup === 'all' ? [] : lineupsOfGroup(fGroup);
@@ -4104,6 +4172,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   function prefAuto(venue) {
     const v = String(venue || '').trim();
     if (!v) return '';
+    const sp = stdVenuePref(stdVenue(v)); if (sp) return sp; // 標準の会場（ver 5.14.0〜）
     for (const p of PREFS) if (v.includes(p) || v.includes(p.replace(/[都道府県]$/, ''))) return p;
     const cities = Object.keys(CITY_PREF).sort((a, b) => b.length - a.length);
     for (const c of cities) if (v.includes(c)) return CITY_PREF[c];
@@ -5395,7 +5464,26 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     return nx.md ? { ...nx, body: ls.slice(i).join('\n').trim() } : null;
   }
   // 祭の投稿は A と C だけを読む（グループが FES☆TIVE のときだけ）。ほかのグループは今までどおり
-  function parseSetlistText(text) {
+  // ツイートに複数の会場がまとめて書かれているか（フェスなど。ver 5.14.0〜）
+  //  見出し「『ライブ名』@会場」が別々のライブを指すとき（1つのツイートに別々のライブのセトリ）は、ライブごとに分ける処理に任せるので数えない
+  function tweetVenueMulti(text, venueRaw, group) {
+    let body = String(text || '');
+    if (isFestiveGroup(group)) { const fp = splitFestivePost(body); if (fp) body = fp.mainText; else body = body.split(/\n[^\n]*(?:次のライブ|次回のライブ)/)[0]; }
+    const known = [...view.venues];
+    if (venueIsMulti(venueRaw, known)) return true;
+    if (headDiffer(liveHeadings(body))) return false;
+    return textVenueMulti(body, known);
+  }
+  // 会場が複数なら会場を空にする（「会場未定」などの文字は入れない）。1つならこれまでどおり（標準の会場は標準名にそろえる）
+  function venueRule(r, text) {
+    if (!r) return r;
+    const body = r.festive && r.festive.mainText != null ? r.festive.mainText : text;
+    if (tweetVenueMulti(body, r.venueRaw, r.group)) { r.venue = ''; r.venueMulti = true; }
+    else if (r.venue) r.venue = stdVenue(r.venue) || r.venue;
+    return r;
+  }
+  function parseSetlistText(text) { return venueRule(parseSetlistText0(text), text); }
+  function parseSetlistText0(text) {
     const r = parseSetlistBase(text);
     if (!isFestiveGroup(r.group)) return r;
     // FES☆TIVEのセトリ投稿は当日のライブのセトリと次回のライブ予定が一緒に書かれるため、
@@ -5488,7 +5576,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         break;
       }
     }
-    r.venue = venueRaw ? (canonical(venueRaw, venues) || longestContained(venueRaw, venues) || stripBrackets(venueRaw)) : (longestContained(cleaned, venues) || '');
+    r.venueRaw = venueRaw;
+    r.venue = venueRaw ? (stdVenue(venueRaw) || canonical(venueRaw, venues) || longestContained(venueRaw, venues) || stripBrackets(venueRaw)) : (stdVenue(cleaned) || longestContained(cleaned, venues) || '');
 
     // 5) 見出し行（【セトリ】など）
     let headerName = '';
@@ -5555,8 +5644,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     }
     if (!liveName && dateRest) {
       // 日付の行の残りは、知っている会場ならば会場、そうでなければライブ名
-      const v = canonical(dateRest, venues) || longestContained(dateRest, venues);
-      if (!r.venue && v) r.venue = v;
+      const v = stdVenue(dateRest) || canonical(dateRest, venues) || longestContained(dateRest, venues);
+      if (!r.venue && v) { r.venue = v; r.venueRaw = dateRest; }
       else if (norm(dateRest) !== norm(r.venue)) liveName = dateRest;
     }
     r.liveName = liveName.replace(/[#＃]\S+/g, '').trim();
@@ -6056,6 +6145,14 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     }
     return '';
   }
+  // TimeTree の予定に複数の会場がまとめて書かれているか（フェスなど。予定名・場所・メモを見る。ver 5.14.0〜）
+  function ttVenueMulti(e) {
+    const known = [...view.venues];
+    return venueIsMulti(ttVenue(e), known) || venueIsMulti(String(e.location || ''), known)
+      || venueHits([e.title, e.location, e.note].map(x => String(x || '')).join('\n')).length >= 2 || textVenueMulti(e.note, known);
+  }
+  // TimeTree の予定の会場（複数の会場のときは空。標準の会場は標準名）
+  const ttVenueOne = e => ttVenueMulti(e) ? '' : ttVenue(e);
   function ttStartTime(e) {
     const m = String(e.note || '').match(/開演\s*[:：]?\s*(\d{1,2}[:：]\d{2})/);
     return m ? m[1].replace('：', ':') : ttTime(e);
@@ -6119,8 +6216,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   const ttItemOf = x => ({ date: x.date, group: x.group, liveName: x.title, venue: x.rawVenue, startTime: x.time, timetreeId: String(x.ev.id), timetreeCal: x.alias, timetreeUrl: ttUrlOf(x), note: String(x.ev.note || '') });
   // TimeTree の予定1件を、取り込み・更新で使う形にする
   function ttEvObj(ev, alias, group) {
-    const title = ttTitle(ev.title), rawVenue = ttVenue(ev), t = ttStartTime(ev);
-    return { ev, alias, group, date: ttDate(ev), title, rawVenue, venue: rawVenue ? ((cand.learn || {}).venues || {})[nkey(rawVenue)] || canonical(rawVenue, [...view.venues]) || rawVenue : '',
+    const title = ttTitle(ev.title), rawVenue = ttVenueOne(ev), t = ttStartTime(ev);
+    return { ev, alias, group, date: ttDate(ev), title, rawVenue, venue: rawVenue ? stdOr(((cand.learn || {}).venues || {})[nkey(rawVenue)] || stdVenue(rawVenue) || canonical(rawVenue, [...view.venues]) || rawVenue) : '',
       time: cleanTime(t) || t, liveType: guessLiveType(title.replace(/(配信|リリース)記念/g, ''), group), notLive: TT_NOT_LIVE.test(ev.title || '') };
   }
   const TT_NEW = ['new', 'same', 'deleted']; // 新しく取り込む予定
@@ -6686,6 +6783,11 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.14.0', date: '2026/12/25', items: [
+      '会場の標準名を登録した（Spotify O-EAST・Veats Shibuya・duo MUSIC EXCHANGE・clubasia・RING）。記録フォームの会場欄の候補にいつも出る（自由入力もこれまでどおり）。「O-EAST」「オーイースト」「ヴィーツ」「club asia」のような書き方や、大文字小文字・全角半角・スペースの違いも同じ会場として、自動チェック・TimeTree の取り込み・ツイートの読み込みで標準名にそろえる',
+      'フェスなど、TimeTree の予定やツイートに複数の会場がまとめて書かれているとき（標準の会場が2つ以上、または「/」「・」「、」で区切った複数の会場）は、会場を1つに決めず空のままにするようにした（「会場未定」などの文字は入れない）。会場が1つだけのときはこれまでどおり入れる',
+      'ライブ一覧の絞り込み「書き込み状況」に「ライブ名 未記載」「ライブ会場 未記載」を追加（空白だけのものも未記載として扱う。グループ・種類などのほかの絞り込みと組み合わせられる）',
+    ] },
     { v: '5.13.0', date: '2026/12/25', items: [
       '記録のチェキ欄で、チェキの写真を付けられるようにした（「画像を追加」でファイルを選ぶか、「ここに画像を貼り付け」に貼り付け）。チェキ相手ごとに何枚でも付けられ、修正フォームでも追加・削除できる（削除の前に確認）。画像は「保存する」「更新する」を押したときに保存し、失敗しても記録は残して画像だけ失敗と出す',
       'チェキの画像は自分だけの記録（共有スペースのほかの人には見えない。「チェキを公開」にしても画像は公開しない）。ライブ記録のその日の詳細と、推しメンタブのチェキにサムネを出し、押すと大きく表示する。サムネはそのライブ・その人の分だけ、大きい画像は開いたときだけ読む（開いただけでは読まない）',
@@ -7202,7 +7304,15 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   }
   const INFO_FROM = '祭の前の投稿の「次のライブ」';
   // 会場の元の書き方と、どこから取ったか（TimeTreeの予定 → 祭の前の投稿の「次のライブ」 → ツイート の順。pendBest と learnInto で共通）
+  // ver 5.14.0〜：TimeTree の予定・ツイートに複数の会場がまとめて書かれているとき（フェスなど）は会場を1つに決めない（raw は空、multi: true）
+  function pendVenueMulti(p) {
+    if (p.venueMulti) return true;
+    const tt = p.timetree || null, known = [...view.venues];
+    if (tt && (tt.venueMulti || venueIsMulti(tt.venue, known) || venueHits([tt.title, tt.venue, tt.note].map(x => String(x || '')).join('\n')).length >= 2 || textVenueMulti(tt.note, known))) return true;
+    return (p.tweets || []).some(t => t && t.text && tweetVenueMulti(t.text, '', p.group));
+  }
   function pendVenueSrc(p) {
+    if (pendVenueMulti(p)) return { raw: '', from: '複数の会場', multi: true };
     const tt = p.timetree || null, ttV = tt ? String(tt.venue || '').trim() : '', infoV = pendInfoLive(p).venue, twV = String(p.venue || '').trim();
     if (ttV) return { raw: ttV, from: 'TimeTree' };
     if (infoV) return { raw: infoV, from: INFO_FROM };
@@ -7230,13 +7340,14 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const sk = seriesKey(liveName);
     const lt = (sk.length >= 2 && (L.types || {})[sk]) || guessLiveType(liveName, p.group) || '';
     const vs = pendVenueSrc(p), lv = (vs.raw && (L.venues || {})[nkey(vs.raw)]) || '';
-    const venue = lv || (vs.raw ? canonical(vs.raw, [...view.venues]) || vs.raw : '');
+    const venue = vs.multi ? '' : stdOr(lv || (vs.raw ? stdVenue(vs.raw) || canonical(vs.raw, [...view.venues]) || vs.raw : ''));
     const venueCands = [];
     addC(venueCands, lv, '以前の確定内容');
     const ttV = tt ? String(tt.venue || '').trim() : '', infoV = pendInfoLive(p).venue, twV = String(p.venue || '').trim();
-    [[ttV, 'TimeTree'], [infoV, INFO_FROM], [twV, 'ツイート']].forEach(([v, f]) => addC(venueCands, v ? canonical(v, [...view.venues]) || v : '', f));
+    // 複数の会場のときも、候補としては並べる（押せば入れられる。自動では入れない）
+    [[ttV, 'TimeTree'], [infoV, INFO_FROM], [twV, 'ツイート']].forEach(([v, f]) => addC(venueCands, v && !venueIsMulti(v, [...view.venues]) ? stdVenue(v) || canonical(v, [...view.venues]) || v : '', f));
     return { liveName, liveType: lt, venue, nameFrom: from, venueFrom: lv ? `以前の確定内容（元は${vs.from}）` : vs.from,
-      nameCands, venueCands, learnedName: learned, learnedVenue: lv };
+      nameCands, venueCands, learnedName: learned, learnedVenue: lv, venueMulti: !!vs.multi };
   }
   // 確定したときに「TimeTreeの名前 → 実際に記録した名前」などを覚える（次からの確認待ちに使う）
   function learnFromConfirm(p, final) {
@@ -7320,7 +7431,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       ${tt.title ? `<button type="button" class="btn sm src-pick" data-srcname="${esc(tt.title)}">この名前をライブ名にする</button>` : ''}</div>` : '<div class="src-item"><h4>TimeTreeの予定</h4><p class="hint">一致する予定はありませんでした</p></div>';
     const twHtml = (p.tweets || []).map((t, i) => `<div class="src-item"><h4>ツイート${(p.tweets || []).length > 1 ? i + 1 : ''}：${t.account ? '@' + esc(t.account) : ''}${t.date ? ' ' + esc(fmtDate(t.date)) : ''}</h4><div class="src-text">${linkify(t.text || '（本文なし）')}</div>${srcChipsHTML(t.text)}<a href="${esc(t.url)}" target="_blank" rel="noopener">Xで開く</a></div>`).join('');
     const infoHtml = (Array.isArray(p.infoTweets) ? p.infoTweets : []).filter(t => t && t.url).map(t => `<div class="src-item"><h4>ライブ情報の元：${esc(t.date ? mdOf(t.date) + 'の投稿' : '投稿')}${t.account ? ' @' + esc(t.account) : ''}</h4><div class="src-text">${linkify(t.text || '（本文なし）')}</div>${srcChipsHTML(t.text)}<a href="${esc(t.url)}" target="_blank" rel="noopener">Xで開く</a></div>`).join('');
-    const why = `<p class="hint" style="margin:6px 0 0">ライブ名は${esc(best.nameFrom)}から選びました。${best.venue ? `会場は${esc(best.venueFrom)}から選びました。` : ''}${p.reason ? '見つけた理由：' + esc(p.reason) : ''}</p>`;
+    const why = `<p class="hint" style="margin:6px 0 0">ライブ名は${esc(best.nameFrom)}から選びました。${best.venue ? `会場は${esc(best.venueFrom)}から選びました。` : best.venueMulti ? '会場は、複数の会場がまとめて書かれていたため空のままにしました。' : ''}${p.reason ? '見つけた理由：' + esc(p.reason) : ''}</p>`;
     // 候補（pendBest の選ぶ順）と、ツイート・TimeTreeの文字列を入れる欄の選択
     const candChips = (list, f) => list.length ? `<div class="src-chips">${list.map(c => `<button type="button" data-srcset="${f}" data-v="${esc(c.v)}">${esc(c.v)}<small>${esc(c.from)}</small></button>`).join('')}</div>` : '';
     const picker = `<div class="src-item src-picker"><h4>ツイート・TimeTreeの文字を選んで入れる</h4>
@@ -7767,7 +7878,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const name = str(it.liveName || tt.title), rawVenue = str(it.venue || tt.venue), time = str(it.startTime || tt.time), members = (Array.isArray(it.members) ? it.members : []).map(str).filter(Boolean);
     if (name) x.want.liveName = name;
     if (str(it.liveType)) x.want.liveType = str(it.liveType);
-    if (rawVenue) x.want.venue = ((cand.learn || {}).venues || {})[nkey(rawVenue)] || canonical(rawVenue, [...view.venues]) || rawVenue;
+    if (rawVenue && !venueIsMulti(rawVenue, [...view.venues])) x.want.venue = stdOr(((cand.learn || {}).venues || {})[nkey(rawVenue)] || stdVenue(rawVenue) || canonical(rawVenue, [...view.venues]) || rawVenue);
     if (cleanTime(time)) x.want.startTime = cleanTime(time); else if (time) warnings.push('invalid-start-time');
     if (members.length) x.want.members = [...new Set(members)];
     if (!x.alias && x.ttId) { const c = calsOf(x.group); if (c.length === 1) x.alias = c[0]; }
@@ -7945,7 +8056,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
             if (!date || date < from || date > to) return;
             const id = String(ev.id);
             const live = liveData.find(d => String(d.timetreeId || '') === id || ttIdFromUrl((splitTTMemo(d.memo) || {}).url) === id);
-            out.push({ id, alias, group, date, time: ttStartTime(ev), title: ttTitle(ev.title), venue: canonical(ttVenue(ev), [...view.venues]) || ttVenue(ev), note: String(ev.note || '').trim(), url: ev.url || `https://timetr.ee/p/${alias}/${id}`, notLive: TT_NOT_LIVE.test(ev.title || ''), liveId: live ? live.id : '', hasSetlist: live ? hasSetlist(live) : false });
+            out.push({ id, alias, group, date, time: ttStartTime(ev), title: ttTitle(ev.title), venue: ttVenueOne(ev) ? stdVenue(ttVenueOne(ev)) || canonical(ttVenueOne(ev), [...view.venues]) || ttVenueOne(ev) : '', venueMulti: ttVenueMulti(ev), note: String(ev.note || '').trim(), url: ev.url || `https://timetr.ee/p/${alias}/${id}`, notLive: TT_NOT_LIVE.test(ev.title || ''), liveId: live ? live.id : '', hasSetlist: live ? hasSetlist(live) : false });
           });
         } catch (err) { errors.push(`${group}（${alias}）: ${err.message}`); errorGroups.push(group); }
       }
@@ -8003,7 +8114,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         if (!dInfo) return it;
         const tt = pick && pick.tt, diff = [];
         if (!it.liveName && dInfo.name) it.liveName = dInfo.name;
-        if (!it.venue && dInfo.venue && !(tt && tt.venue)) it.venue = dInfo.venue;
+        if (!it.venue && dInfo.venue && !(tt && tt.venue) && !it.venueMulti && !(tt && tt.venueMulti)) it.venue = dInfo.venue;
         if (dInfo.startTime && !(tt && tt.time)) it.startTime = dInfo.startTime;
         if (tt) {
           if (dInfo.name && tt.title && !near(core(tt.title), core(dInfo.name))) diff.push(`ライブ名 TimeTree「${tt.title}」／投稿「${dInfo.name}」`);
@@ -8048,7 +8159,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
           if (fes && !dInfo) dInfo = nextInfos.find(x => x.url !== tw.url && x.date === liveDate && N(x.name) === N(fes.name)) || null;
           items.push(withInfo({
             date: liveDate, group: tw.group, liveId: '', timetree: null, ttMatch: 'none',
-            liveName: r.liveName || (q && q.liveName) || '', liveType: r.liveType || (q && q.liveType) || '', venue: r.venue || (q && q.venue) || '', costume: r.costume || '',
+            liveName: r.liveName || (q && q.liveName) || '', liveType: r.liveType || (q && q.liveType) || '', venue: r.venueMulti ? '' : r.venue || (q && q.venue) || '', venueMulti: !!r.venueMulti, costume: r.costume || '',
             setlist: secs0.length > 1 ? [] : r.songs, parts: secs0.length > 1 ? secs0.map(x => ({ label: x.label, costume: x.costume, setlist: x.songs })) : undefined,
             members: r.members || [],
             tweets: [{ url: tw.url, text: tw.text, account: tw.account, date: tw.date }, ...(tw.quote ? [{ url: tw.quote.url, text: tw.quote.text, account: tw.quote.account, date: tw.quote.date }] : [])],
@@ -8078,7 +8189,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
               const ss = idx.map(i => msecs[i]), f = info[idx[0]];
               items.push({
                 date: liveDate, group: tw.group, liveId: c.liveId || '', ttMatch: c.tt ? 'tt' : 'live',
-                timetree: c.tt ? { id: c.tt.id, alias: c.tt.alias, title: c.tt.title, venue: c.tt.venue, time: c.tt.time, note: c.tt.note, url: c.tt.url } : null,
+                timetree: c.tt ? { id: c.tt.id, alias: c.tt.alias, title: c.tt.title, venue: c.tt.venue, venueMulti: !!c.tt.venueMulti, time: c.tt.time, note: c.tt.note, url: c.tt.url } : null,
                 liveName: f.name || '', liveType: '', venue: f.venue || '', costume: ss[0].costume || (idx[0] === 0 ? r.costume || '' : ''),
                 setlist: ss.length > 1 ? [] : ss[0].songs, parts: ss.length > 1 ? ss.map(x => ({ label: x.label, costume: x.costume, setlist: x.songs })) : undefined,
                 members: r.members || [],
@@ -8112,7 +8223,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
               if (c.hasSetlist) { report.push({ ...rep, status: `セトリ記録済み（${c.name}）` }); return; }
               items.push({
                 date: liveDate, group: tw.group, liveId: c.liveId || '', ttMatch: c.tt ? 'tt' : 'live',
-                timetree: c.tt ? { id: c.tt.id, alias: c.tt.alias, title: c.tt.title, venue: c.tt.venue, time: c.tt.time, note: c.tt.note, url: c.tt.url } : null,
+                timetree: c.tt ? { id: c.tt.id, alias: c.tt.alias, title: c.tt.title, venue: c.tt.venue, venueMulti: !!c.tt.venueMulti, time: c.tt.time, note: c.tt.note, url: c.tt.url } : null,
                 liveName: '', liveType: '', venue: '', costume: sec.costume || (i === 0 ? r.costume || '' : ''),
                 setlist: sec.songs, members: r.members || [],
                 tweets: [{ url: tw.url, text: tw.text, account: tw.account, date: tw.date }],
@@ -8131,8 +8242,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         if (fes && !dInfo) dInfo = nextInfos.find(x => x.url !== tw.url && x.date === liveDate && (N(x.name) === N(fes.name) || near(core(pick.name), core(x.name)))) || null;
         items.push(withInfo({
           date: liveDate, group: tw.group, liveId: pick.liveId || '', ttMatch: pick.tt ? 'tt' : 'live',
-          timetree: pick.tt ? { id: pick.tt.id, alias: pick.tt.alias, title: pick.tt.title, venue: pick.tt.venue, time: pick.tt.time, note: pick.tt.note, url: pick.tt.url } : null,
-          liveName: r.liveName || (q && q.liveName) || '', liveType: r.liveType || (q && q.liveType) || '', venue: r.venue || (q && q.venue) || '', costume: r.costume || '',
+          timetree: pick.tt ? { id: pick.tt.id, alias: pick.tt.alias, title: pick.tt.title, venue: pick.tt.venue, venueMulti: !!pick.tt.venueMulti, time: pick.tt.time, note: pick.tt.note, url: pick.tt.url } : null,
+          liveName: r.liveName || (q && q.liveName) || '', liveType: r.liveType || (q && q.liveType) || '', venue: r.venueMulti ? '' : r.venue || (q && q.venue) || '', venueMulti: !!r.venueMulti, costume: r.costume || '',
           setlist: secs.length > 1 ? [] : r.songs, parts: secs.length > 1 ? secs.map(x => ({ label: x.label, costume: x.costume, setlist: x.songs })) : undefined,
           members: r.members || [],
           tweets: [{ url: tw.url, text: tw.text, account: tw.account, date: tw.date }, ...(tw.quote ? [{ url: tw.quote.url, text: tw.quote.text, account: tw.quote.account, date: tw.quote.date }] : [])],
@@ -8178,7 +8289,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         if (!it || !/^\d{4}-\d{2}-\d{2}$/.test(it.date || '') || !it.group) { why('日付かグループがありません'); continue; }
         const p = {
           status: 'pending', source: 'auto', createdAt: Date.now(), date: it.date, group: String(it.group).trim(),
-          liveId: it.liveId || '', timetree: it.timetree && it.timetree.id ? { id: String(it.timetree.id), alias: it.timetree.alias || '', title: it.timetree.title || '', venue: it.timetree.venue || '', time: it.timetree.time || '', note: it.timetree.note || '', url: it.timetree.url || '' } : null,
+          liveId: it.liveId || '', timetree: it.timetree && it.timetree.id ? { id: String(it.timetree.id), alias: it.timetree.alias || '', title: it.timetree.title || '', venue: it.timetree.venueMulti ? '' : it.timetree.venue || '', ...(it.timetree.venueMulti ? { venueMulti: true } : {}), time: it.timetree.time || '', note: it.timetree.note || '', url: it.timetree.url || '' } : null,
           liveName: it.liveName || '', liveType: it.liveType || '', venue: it.venue || '', costume: it.costume || '',
           setlist: Array.isArray(it.setlist) ? it.setlist.join('\n') : (it.setlist || ''),
           parts: Array.isArray(it.parts) ? it.parts.map(x => ({ label: x.label || '', costume: x.costume || '', setlist: Array.isArray(x.setlist) ? x.setlist.join('\n') : (x.setlist || '') })) : [],
@@ -8195,6 +8306,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         if (info.length) p.infoTweets = info;
         if (info.length && it.infoLive && (it.infoLive.name || it.infoLive.venue)) p.infoLive = { name: String(it.infoLive.name || '').slice(0, 200), venue: String(it.infoLive.venue || '').slice(0, 200) };
         if (/^\d{2}:\d{2}$/.test(it.startTime || '')) p.startTime = it.startTime;
+        if (it.venueMulti || (p.timetree && p.timetree.venueMulti)) { p.venueMulti = true; p.venue = ''; } // 複数の会場（フェスなど）：会場は空のまま（ver 5.14.0〜）
         if (!p.tweets.length) { why('このグループに登録したアカウントのツイートがありません'); continue; }
         if (!pendParts(p).some(x => splitSongs(x.setlist).length)) { why('セットリストがありません'); continue; }
         if (p.tweets.some(t => usedUrls.has(tweetId(t.url)))) { why('同じツイートが確認待ち（または却下済み）にあります'); continue; }
