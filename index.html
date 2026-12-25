@@ -489,6 +489,10 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
   .src-panel .src-item h4 { margin: 0 0 4px; font-size: .85rem; color: var(--muted); }
   .src-panel .src-text { white-space: pre-wrap; font-size: .88rem; line-height: 1.55; max-height: 260px; overflow: auto; padding: 8px 10px; background: var(--surface); border-radius: 8px; border: 1px solid var(--line); }
   .src-panel .src-pick { margin-left: 6px; }
+  .src-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+  .src-chips button { border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); border-radius: 999px; padding: 3px 10px; font: inherit; font-size: .85rem; cursor: pointer; max-width: 100%; overflow-wrap: anywhere; text-align: left; }
+  .src-chips button small { color: var(--muted); margin-left: 4px; }
+  .src-picker .kindbar { margin: 4px 0; }
   .pend .guess { font-size: .78rem; color: var(--muted); }
   .space-badge { font-size: .75rem; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-weight: 600; }
   .share-opts { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 6px; }
@@ -6388,23 +6392,35 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     return { raw: twV, from: twV ? 'ツイート' : '' };
   }
   // 確認待ちの「いちばんよさそうな」ライブ名・種類・会場
-  //  ライブ名：以前の確定内容 → TimeTreeの予定名 → 祭の前の投稿の「次のライブ」 → ツイート（予定名があるときはツイートを使わない）
-  //  会場：TimeTreeの会場 → 祭の前の投稿の「次のライブ」 → ツイート。選んだものに、覚えた書き方・登録済みの表記をあてる
+  //  ライブ名：TimeTreeの予定名 → 祭の前の投稿の「次のライブ」 → ツイート → 以前の確定内容（ver 5.11.0〜 以前の確定内容は最下位。予定名があるときはツイートを使わない）
+  //  種類：ライブ名からの推定 → 以前の確定内容
+  //  会場：TimeTreeの会場 → 祭の前の投稿の「次のライブ」 → ツイート（登録済みの表記をあてる） → 以前の確定内容
+  //  nameCands / venueCands：編集画面で選べる候補（この順）。learnedName / learnedVenue：以前の確定内容（対応先のライブ探しで使う）
   function pendBest(p) {
     const tt = p.timetree || null, L = cand.learn || { names: {}, types: {}, venues: {} };
     const ttName = tt ? String(tt.title || '').trim() : '';
     const twName = String(p.liveName || '').trim(), infoName = pendInfoLive(p).name;
+    const learned = (ttName && (L.names || {})[nkey(ttName)]) || '';
+    const nameCands = [];
+    const addC = (arr, v, from) => { v = String(v || '').trim(); if (v && !arr.some(c => nkey(c.v) === nkey(v))) arr.push({ v, from }); };
+    addC(nameCands, ttName, 'TimeTree'); addC(nameCands, infoName, INFO_FROM); addC(nameCands, twName, 'ツイート'); addC(nameCands, learned, '以前の確定内容');
     let liveName = '', from = '';
-    const learned = ttName && (L.names || {})[nkey(ttName)];
-    if (learned) { liveName = learned; from = '以前の確定内容'; }
-    else if (ttName) { liveName = ttName; from = 'TimeTree'; }
+    if (ttName) { liveName = ttName; from = 'TimeTree'; }
     else if (infoName) { liveName = infoName; from = INFO_FROM; }
-    else { liveName = twName; from = 'ツイート'; }
+    else if (twName) { liveName = twName; from = 'ツイート'; }
+    else if (learned) { liveName = learned; from = '以前の確定内容'; }
+    else { liveName = ''; from = 'ツイート'; }
     const sk = seriesKey(liveName);
-    const lt = (sk.length >= 2 && (L.types || {})[sk]) || guessLiveType(liveName, p.group) || '';
-    const vs = pendVenueSrc(p), lv = vs.raw && (L.venues || {})[nkey(vs.raw)];
-    const venue = lv || (vs.raw ? canonical(vs.raw, [...view.venues]) || vs.raw : '');
-    return { liveName, liveType: lt, venue, nameFrom: from, venueFrom: lv ? `以前の確定内容（元は${vs.from}）` : vs.from };
+    const lt = guessLiveType(liveName, p.group) || (sk.length >= 2 && (L.types || {})[sk]) || '';
+    const vs = pendVenueSrc(p), lv = (vs.raw && (L.venues || {})[nkey(vs.raw)]) || '';
+    const canon = vs.raw ? canonical(vs.raw, [...view.venues]) || vs.raw : '';
+    const venue = canon || lv;
+    const venueCands = [];
+    const ttV = tt ? String(tt.venue || '').trim() : '', infoV = pendInfoLive(p).venue, twV = String(p.venue || '').trim();
+    [[ttV, 'TimeTree'], [infoV, INFO_FROM], [twV, 'ツイート']].forEach(([v, f]) => addC(venueCands, v ? canonical(v, [...view.venues]) || v : '', f));
+    addC(venueCands, lv, '以前の確定内容');
+    return { liveName, liveType: lt, venue, nameFrom: from, venueFrom: canon ? vs.from : lv ? `以前の確定内容（元は${vs.from}）` : vs.from,
+      nameCands, venueCands, learnedName: learned, learnedVenue: lv };
   }
   // 確定したときに「TimeTreeの名前 → 実際に記録した名前」などを覚える（次からの確認待ちに使う）
   function learnFromConfirm(p, final) {
@@ -6485,13 +6501,56 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const ttHtml = tt ? `<div class="src-item"><h4>TimeTreeの予定</h4><div class="src-text">${esc([tt.title ? '■ ' + tt.title : '', `日付: ${fmtDate(p.date)}${tt.time ? ' ' + tt.time : ''}`, tt.venue ? '会場: ' + tt.venue : '', tt.note ? '\n' + tt.note : ''].filter(Boolean).join('\n'))}</div>
       ${tt.url ? `<a href="${esc(tt.url)}" target="_blank" rel="noopener">TimeTreeで開く</a>` : ''}
       ${tt.title ? `<button type="button" class="btn sm src-pick" data-srcname="${esc(tt.title)}">この名前をライブ名にする</button>` : ''}</div>` : '<div class="src-item"><h4>TimeTreeの予定</h4><p class="hint">一致する予定はありませんでした</p></div>';
-    const twHtml = (p.tweets || []).map((t, i) => `<div class="src-item"><h4>ツイート${(p.tweets || []).length > 1 ? i + 1 : ''}：${t.account ? '@' + esc(t.account) : ''}${t.date ? ' ' + esc(fmtDate(t.date)) : ''}</h4><div class="src-text">${linkify(t.text || '（本文なし）')}</div><a href="${esc(t.url)}" target="_blank" rel="noopener">Xで開く</a></div>`).join('');
-    const infoHtml = (Array.isArray(p.infoTweets) ? p.infoTweets : []).filter(t => t && t.url).map(t => `<div class="src-item"><h4>ライブ情報の元：${esc(t.date ? mdOf(t.date) + 'の投稿' : '投稿')}${t.account ? ' @' + esc(t.account) : ''}</h4><div class="src-text">${linkify(t.text || '（本文なし）')}</div><a href="${esc(t.url)}" target="_blank" rel="noopener">Xで開く</a></div>`).join('');
+    const twHtml = (p.tweets || []).map((t, i) => `<div class="src-item"><h4>ツイート${(p.tweets || []).length > 1 ? i + 1 : ''}：${t.account ? '@' + esc(t.account) : ''}${t.date ? ' ' + esc(fmtDate(t.date)) : ''}</h4><div class="src-text">${linkify(t.text || '（本文なし）')}</div>${srcChipsHTML(t.text)}<a href="${esc(t.url)}" target="_blank" rel="noopener">Xで開く</a></div>`).join('');
+    const infoHtml = (Array.isArray(p.infoTweets) ? p.infoTweets : []).filter(t => t && t.url).map(t => `<div class="src-item"><h4>ライブ情報の元：${esc(t.date ? mdOf(t.date) + 'の投稿' : '投稿')}${t.account ? ' @' + esc(t.account) : ''}</h4><div class="src-text">${linkify(t.text || '（本文なし）')}</div>${srcChipsHTML(t.text)}<a href="${esc(t.url)}" target="_blank" rel="noopener">Xで開く</a></div>`).join('');
     const why = `<p class="hint" style="margin:6px 0 0">ライブ名は${esc(best.nameFrom)}から選びました。${best.venue ? `会場は${esc(best.venueFrom)}から選びました。` : ''}${p.reason ? '見つけた理由：' + esc(p.reason) : ''}</p>`;
-    $('srcBody').innerHTML = why + ttHtml + twHtml + infoHtml;
+    // 候補（pendBest の順。以前の確定内容はいちばん下）と、ツイートの文字列を入れる欄の選択
+    const candChips = (list, f) => list.length ? `<div class="src-chips">${list.map(c => `<button type="button" data-srcset="${f}" data-v="${esc(c.v)}">${esc(c.v)}<small>${esc(c.from)}</small></button>`).join('')}</div>` : '';
+    const picker = `<div class="src-item src-picker"><h4>ツイートの文字を選んで入れる</h4>
+      <div class="kindbar" role="radiogroup" aria-label="入れる欄">${SRC_TARGETS.map(([k, l], i) => `<label><input type="radio" name="srcTarget" value="${k}"${i === 0 ? ' checked' : ''}> ${l}</label>`).join('')}</div>
+      <p class="hint" style="margin:0">下のツイートの中の文字（行・区切りごと）を押すと、選んだ欄に入ります。</p>
+      ${best.nameCands.length ? `<p class="hint" style="margin:6px 0 0">ライブ名の候補（上から順に選んでいます）</p>${candChips(best.nameCands, 'name')}` : ''}
+      ${best.venueCands.length ? `<p class="hint" style="margin:6px 0 0">会場の候補</p>${candChips(best.venueCands, 'venue')}` : ''}</div>`;
+    $('srcBody').innerHTML = why + picker + ttHtml + twHtml + infoHtml;
     box.hidden = false; box.open = true;
   }
+  // ----- 確認待ちの編集：ツイートの文字を選んでライブ名・会場などに入れる（ver 5.11.0〜） -----
+  const SRC_TARGETS = [['name', 'ライブ名'], ['venue', '会場'], ['type', '種類'], ['group', 'グループ']];
+  // 本文を行・区切り（／ | @ 全角空白など）で分け、カッコの中・ハッシュタグも候補にする
+  function srcSegments(text) {
+    const out = [];
+    const add = v => {
+      v = String(v || '').replace(/^[\s　■◆◇●○・★☆▶▷►▼▽📍🏠📌🎤🎫🎸※@＠\-－:：]+/u, '').replace(/[\s　:：、。,]+$/, '').trim();
+      if (v.length >= 2 && v.length <= 40 && !/^https?:/i.test(v) && !out.includes(v)) out.push(v);
+    };
+    String(text || '').split(/\r?\n/).forEach(line => {
+      line = line.replace(/https?:\/\/\S+/g, '').trim();
+      (line.match(/[#＃][^\s#＃]+/g) || []).forEach(h => add(h.slice(1)));
+      line = line.replace(/[#＃][^\s#＃]+/g, '').trim();
+      if (!line) return;
+      const lab = line.match(/^(?:会場|場所|ライブ名|公演名|イベント名?|タイトル|出演|venue|title)\s*[:：]\s*(.+)$/i);
+      if (lab) line = lab[1].trim();
+      // 「/」は日付（12/20）を切らないよう、前後に空白があるときだけ区切りにする
+      const segs = line.split(/[／｜|＠@]|\s+\/\s+|\s{2,}|　/).map(x => x.trim()).filter(Boolean);
+      if (segs.length > 1 || line.length <= 40) add(line);
+      segs.forEach(seg => { if (segs.length > 1) add(seg); (seg.match(/[「『【《](.+?)[」』】》]/g) || []).forEach(x => add(x.slice(1, -1))); });
+    });
+    return out.slice(0, 80);
+  }
+  const srcChipsHTML = text => { const ss = srcSegments(text); return ss.length ? `<div class="src-chips">${ss.map(v => `<button type="button" data-srcpick="${esc(v)}">${esc(v)}</button>`).join('')}</div>` : ''; };
+  function srcPut(f, v) {
+    const el = { name: F.name, venue: F.venue, type: F.type, group: F.group }[f];
+    if (!el) return;
+    el.value = v;
+    el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }));
+    if (f === 'name') { typeAuto = ''; F.type.value = ''; autoFill(); }
+    toast(`${(SRC_TARGETS.find(t => t[0] === f) || [])[1]}に「${v}」を入れました`);
+  }
   $('srcBody').addEventListener('click', e => {
+    const pk = e.target.closest('[data-srcpick]');
+    if (pk) return srcPut((document.querySelector('input[name="srcTarget"]:checked') || {}).value || 'name', pk.dataset.srcpick);
+    const st = e.target.closest('[data-srcset]');
+    if (st) return srcPut(st.dataset.srcset, st.dataset.v);
     const b = e.target.closest('[data-srcname]');
     if (!b) return;
     F.name.value = b.dataset.srcname; typeAuto = ''; F.type.value = ''; autoFill();
@@ -6737,9 +6796,11 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const free = ttId ? same.filter(d => !ttIdOf(d)) : same;
     if (!free.length) return out('new');
     if (!ttId && free.length === 1) return out('existing', free[0], 'same-day');
-    const best = pendBest(p), names = new Set([best.liveName, p.liveName, p.timetree && p.timetree.title].filter(Boolean).map(nkey));
+    // 以前の確定内容は最下位になったが、対応先のライブ探しでは今までどおり名前・会場の候補に入れる（すでに確定したライブを見つけられるように）
+    const best = pendBest(p), names = new Set([best.liveName, best.learnedName, p.liveName, p.timetree && p.timetree.title].filter(Boolean).map(nkey));
+    const venues = new Set([best.learnedVenue || best.venue].filter(Boolean).map(nkey)); // ver 5.10 までと同じ会場で探す
     const nm = free.filter(d => d.liveName && names.has(nkey(d.liveName)));
-    const vn = free.filter(d => d.venue && best.venue && nkey(d.venue) === nkey(best.venue));
+    const vn = free.filter(d => d.venue && venues.has(nkey(d.venue)));
     if (nm.length === 1 && (!vn.length || vn.includes(nm[0]))) return out('existing', nm[0], 'name');
     if (!nm.length && vn.length === 1) return out('existing', vn[0], 'venue');
     return out('ambiguous');
