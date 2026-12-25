@@ -6382,8 +6382,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     { v: '5.11.0', date: '2026/12/25', items: [
       'ステージ（部）ごとに「行った／行っていない」を記録できるようにした。ステージが2つ以上のとき、記録・修正の画面でステージごとに選べる（1つでも行ったら「このライブに行った」）。ライブ一覧（リスト・カレンダー）でもステージごとに表示する。これまでの記録はそのまま（ライブ単位の「行った」に従う）',
       'ライブ一覧に「TimeTreeから予定を読み込む」を追加。取り込み画面に「新規／更新あり／変更なし」の絞り込みと「表示中をすべて選ぶ・外す」を追加。ライブ予定（今日以降・セトリなし）のライブ名が TimeTree で変わっていたら更新する（手で直したライブ名・終わったライブ・セトリが入ったライブは変えない）',
-      '確認待ちの「フォームで確認・修正」で、ツイートの文字（行・区切りごと）を押してライブ名・会場・種類・グループに入れられるようにした。ライブ名・会場の候補は「以前の確定内容」をいちばん下にした（TimeTree → 祭の次のライブ → ツイート → 以前の確定内容）',
-      '候補の管理に「推しメンの日記・遍歴」を追加。★を付けた日・外した日を自動で記録し、推しの期間・最初に会った日・行った回数・チェキ枚数を表示。メンバーごとに日記を書ける（ライブにひも付けも可）。ライブ一覧の各ライブに「日記を書く」。「この日記をみんなに公開する」にした日記だけ、共有スペースの参加者が「みんなの日記」で読める（Firebase のルールの公開が必要）',
+      '確認待ちの「フォームで確認・修正」で、ツイートの文字（行・区切りごと）を押してライブ名・会場・種類・グループに入れられるようにした。ライブ名・会場の候補（以前の確定内容・TimeTree・祭の次のライブ・ツイート）も並べ、押して入れられる。自動で選ぶ順は今までどおり（以前の確定内容を使う）',
+      '候補の管理に「推しメンの日記・遍歴」を追加。★を付けた日・外した日を自動で記録し、推しの期間・最初に会った日・行った回数・チェキ枚数を表示。メンバーごとに日記を書ける（ライブにひも付けも可）。ライブ一覧の各ライブに「日記を書く」。「この日記をみんなに公開する」にした日記だけ、共有スペースの参加者が「みんなの日記」で読める。公開した日記を直す・消すのは書いた本人だけ（Firebase のルールの公開が必要）',
     ] },
     { v: '5.10.13', date: '2026/12/25', items: [
       'FES☆TIVEの「次のライブはこちら」ツイートを、自動チェック時にその日付のライブのメモへ追加するようにした（年の同じときだけ。12/25〜1/5の投稿は年またぎでも追加。同じツイートは1回だけ。「元の情報」からも辿れる）',
@@ -6886,9 +6886,10 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     return { raw: twV, from: twV ? 'ツイート' : '' };
   }
   // 確認待ちの「いちばんよさそうな」ライブ名・種類・会場
-  //  ライブ名：TimeTreeの予定名 → 祭の前の投稿の「次のライブ」 → ツイート → 以前の確定内容（ver 5.11.0〜 以前の確定内容は最下位。予定名があるときはツイートを使わない）
-  //  種類：ライブ名からの推定 → 以前の確定内容
-  //  会場：TimeTreeの会場 → 祭の前の投稿の「次のライブ」 → ツイート（登録済みの表記をあてる） → 以前の確定内容
+  //  ライブ名：以前の確定内容 → TimeTreeの予定名 → 祭の前の投稿の「次のライブ」 → ツイート（予定名があるときはツイートを使わない）
+  //  種類：以前の確定内容 → ライブ名からの推定
+  //  会場：TimeTreeの会場 → 祭の前の投稿の「次のライブ」 → ツイート。選んだものに、覚えた書き方（以前の確定内容）・登録済みの表記をあてる
+  //  （ver 5.11.0 で以前の確定内容を最下位にしかけたが、kiyo判断「学習したものは利用したい」で ver 5.10 と同じ順に戻した）
   //  nameCands / venueCands：編集画面で選べる候補（この順）。learnedName / learnedVenue：以前の確定内容（対応先のライブ探しで使う）
   function pendBest(p) {
     const tt = p.timetree || null, L = cand.learn || { names: {}, types: {}, venues: {} };
@@ -6897,23 +6898,21 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const learned = (ttName && (L.names || {})[nkey(ttName)]) || '';
     const nameCands = [];
     const addC = (arr, v, from) => { v = String(v || '').trim(); if (v && !arr.some(c => nkey(c.v) === nkey(v))) arr.push({ v, from }); };
-    addC(nameCands, ttName, 'TimeTree'); addC(nameCands, infoName, INFO_FROM); addC(nameCands, twName, 'ツイート'); addC(nameCands, learned, '以前の確定内容');
+    addC(nameCands, learned, '以前の確定内容'); addC(nameCands, ttName, 'TimeTree'); addC(nameCands, infoName, INFO_FROM); addC(nameCands, twName, 'ツイート');
     let liveName = '', from = '';
-    if (ttName) { liveName = ttName; from = 'TimeTree'; }
+    if (learned) { liveName = learned; from = '以前の確定内容'; }
+    else if (ttName) { liveName = ttName; from = 'TimeTree'; }
     else if (infoName) { liveName = infoName; from = INFO_FROM; }
-    else if (twName) { liveName = twName; from = 'ツイート'; }
-    else if (learned) { liveName = learned; from = '以前の確定内容'; }
-    else { liveName = ''; from = 'ツイート'; }
+    else { liveName = twName; from = 'ツイート'; }
     const sk = seriesKey(liveName);
-    const lt = guessLiveType(liveName, p.group) || (sk.length >= 2 && (L.types || {})[sk]) || '';
+    const lt = (sk.length >= 2 && (L.types || {})[sk]) || guessLiveType(liveName, p.group) || '';
     const vs = pendVenueSrc(p), lv = (vs.raw && (L.venues || {})[nkey(vs.raw)]) || '';
-    const canon = vs.raw ? canonical(vs.raw, [...view.venues]) || vs.raw : '';
-    const venue = canon || lv;
+    const venue = lv || (vs.raw ? canonical(vs.raw, [...view.venues]) || vs.raw : '');
     const venueCands = [];
+    addC(venueCands, lv, '以前の確定内容');
     const ttV = tt ? String(tt.venue || '').trim() : '', infoV = pendInfoLive(p).venue, twV = String(p.venue || '').trim();
     [[ttV, 'TimeTree'], [infoV, INFO_FROM], [twV, 'ツイート']].forEach(([v, f]) => addC(venueCands, v ? canonical(v, [...view.venues]) || v : '', f));
-    addC(venueCands, lv, '以前の確定内容');
-    return { liveName, liveType: lt, venue, nameFrom: from, venueFrom: canon ? vs.from : lv ? `以前の確定内容（元は${vs.from}）` : vs.from,
+    return { liveName, liveType: lt, venue, nameFrom: from, venueFrom: lv ? `以前の確定内容（元は${vs.from}）` : vs.from,
       nameCands, venueCands, learnedName: learned, learnedVenue: lv };
   }
   // 確定したときに「TimeTreeの名前 → 実際に記録した名前」などを覚える（次からの確認待ちに使う）
@@ -7003,7 +7002,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const picker = `<div class="src-item src-picker"><h4>ツイートの文字を選んで入れる</h4>
       <div class="kindbar" role="radiogroup" aria-label="入れる欄">${SRC_TARGETS.map(([k, l], i) => `<label><input type="radio" name="srcTarget" value="${k}"${i === 0 ? ' checked' : ''}> ${l}</label>`).join('')}</div>
       <p class="hint" style="margin:0">下のツイートの中の文字（行・区切りごと）を押すと、選んだ欄に入ります。</p>
-      ${best.nameCands.length ? `<p class="hint" style="margin:6px 0 0">ライブ名の候補（上から順に選んでいます）</p>${candChips(best.nameCands, 'name')}` : ''}
+      ${best.nameCands.length ? `<p class="hint" style="margin:6px 0 0">ライブ名の候補（左から順に選んでいます）</p>${candChips(best.nameCands, 'name')}` : ''}
       ${best.venueCands.length ? `<p class="hint" style="margin:6px 0 0">会場の候補</p>${candChips(best.venueCands, 'venue')}` : ''}</div>`;
     $('srcBody').innerHTML = why + picker + ttHtml + twHtml + infoHtml;
     box.hidden = false; box.open = true;
@@ -7290,7 +7289,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const free = ttId ? same.filter(d => !ttIdOf(d)) : same;
     if (!free.length) return out('new');
     if (!ttId && free.length === 1) return out('existing', free[0], 'same-day');
-    // 以前の確定内容は最下位になったが、対応先のライブ探しでは今までどおり名前・会場の候補に入れる（すでに確定したライブを見つけられるように）
+    // 対応先のライブ探し：以前の確定内容の名前・会場も候補に入れる（ver 5.10 と同じ集合）
     const best = pendBest(p), names = new Set([best.liveName, best.learnedName, p.liveName, p.timetree && p.timetree.title].filter(Boolean).map(nkey));
     const venues = new Set([best.learnedVenue || best.venue].filter(Boolean).map(nkey)); // ver 5.10 までと同じ会場で探す
     const nm = free.filter(d => d.liveName && names.has(nkey(d.liveName)));
