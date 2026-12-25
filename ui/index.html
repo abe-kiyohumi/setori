@@ -622,6 +622,12 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
   .mn-food-grid figure { margin: 0; max-width: 96px; font-size: .75rem; color: var(--muted); }
   .mn-fee-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 6px; align-items: end; padding: 6px 0; border-bottom: 1px solid var(--line); }
   .mn-fee-row:last-child { border-bottom: 0; }
+  /* 価格帯ごとの手数料（ver 5.27.0〜。Issue #73） */
+  .mn-fee-site { padding: 6px 0; border-bottom: 1px solid var(--line); }
+  .mn-fee-site:last-child { border-bottom: 0; }
+  .mn-fee-site .mn-fee-row { border-bottom: 0; padding: 0; }
+  .mn-fee-bands { margin: 4px 0 2px 12px; padding-left: 10px; border-left: 3px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+  .mn-fee-band { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 6px; align-items: end; }
   .mn-food-grid img { width: 96px; height: 96px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); cursor: zoom-in; }
 
   /* ===== 画像からセトリを読み込む（OCR。ver 5.20.0〜） ===== */
@@ -1674,7 +1680,7 @@ body.look-mode:not(.look-filters-open) #filterPanel h2 { font-size: 1rem; }
     </div>
     <div class="panel">
       <h3>チケットサイトの手数料</h3>
-      <p class="hint">サイトごとに手数料を登録すると、チケット欄の販売URL（ドメイン）から自動判定して、チケ代とは別の「手数料」としてお金の計算・集計に自動で入ります。手数料は「1枚ごと」と「1注文ごと」の両方を登録でき（どちらかだけでも可）、計算は 1枚ごと×枚数＋1注文ごと です。ライブごとにサイトの選択・手修正・0円化もできます。未登録のサイトは手数料なしとして扱います。登録は自分だけの設定で、共有スペースのほかの人には見えません。ドメインは販売URLから判定する部分で、URLを貼ってもドメインだけを取り出します（サブドメインも当たります）。</p>
+      <p class="hint">サイトごとに手数料を登録すると、チケット欄の販売URL（ドメイン）から自動判定して、チケ代とは別の「手数料」としてお金の計算・集計に自動で入ります。手数料は「1枚ごと」と「1注文ごと」の両方を登録でき（どちらかだけでも可）、計算は 1枚ごと×枚数＋1注文ごと です。ライブごとにサイトの選択・手修正・0円化もできます。チケットの値段で手数料が変わるサイトは、サイトごとに価格帯（例：〜2,999円／3,000〜4,999円／5,000円〜）を登録でき、1枚あたりの価格が当たる帯の手数料を使います（帯の1注文ごとが空欄なら、サイトの固定の1注文ごとを使います。当たる帯がない・価格が未入力のときは固定の手数料に戻ります）。未登録のサイトは手数料なしとして扱います。登録は自分だけの設定で、共有スペースのほかの人には見えません。ドメインは販売URLから判定する部分で、URLを貼ってもドメインだけを取り出します（サブドメインも当たります）。</p>
       <div id="mnFeeBox"></div>
       <div class="actions"><button type="button" id="mnFeeAdd" class="btn">＋サイトを追加</button><button type="button" id="mnFeeSave" class="btn primary">手数料を保存</button></div>
     </div>
@@ -2575,9 +2581,14 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       && !m.foodMemo && !m.otherMemo && !m.hasFoodImage;
     return empty ? null : m;
   }
-  // ================= チケットサイトの手数料（ver 5.24.0〜。Issue #64） =================
+  // ================= チケットサイトの手数料（ver 5.24.0〜。Issue #64／価格帯は ver 5.27.0〜。Issue #73） =================
   // 登録は個人設定 moneyPrefs.ticketFees（共有スペースのほかの人には見えない）:
-  //   [{ name（サイト名）, host（ドメイン。空でも可）, perTicket（1枚ごとの手数料・円）, perOrder（1注文ごとの手数料・円） }]
+  //   [{ name（サイト名）, host（ドメイン。空でも可）, perTicket（1枚ごとの手数料・円）, perOrder（1注文ごとの手数料・円）,
+  //      bands: [{ min（1枚あたり価格の下限・円）, max（上限・円。null＝上限なし）,
+  //                perTicket（帯の1枚ごと）, perOrder（帯の1注文ごと。null＝サイトの固定 perOrder を使う） }] }]
+  // 価格帯の判定は1枚あたりの価格（ticket.price）。当たる帯があれば帯の perTicket×枚数＋（帯の perOrder ?? 固定 perOrder）、
+  // 当たる帯がない・価格未入力・帯未登録なら従来の固定（perTicket×枚数＋perOrder）にフォールバックする。
+  // 帯が重なった登録は保存時に止める（どちらが当たるか曖昧なため）。初期テーブルは用意せず空から手登録（Issueの案どおり）。
   // 1枚ごと・1注文ごとの両方を持つ理由: システム利用料は1枚ごと、決済・発券手数料は1注文ごと、と
   // サイトによって単位が混ざるため。計算は perTicket×枚数＋perOrder。複数公演のまとめ買いは
   // 1つの記録に手数料が全部乗らないよう、ライブごとの手修正（money.ticketFeeAmount）で直す運用。
@@ -2591,13 +2602,29 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     h = h.replace(/^www\./, '').replace(/[\/?#].*$/, '').replace(/:\d+$/, '').replace(/\.$/, '');
     return /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(h) ? h : '';
   };
+  function ticketFeeBandNormList(list) {
+    const out = [];
+    (Array.isArray(list) ? list : []).forEach(x => {
+      if (!x || typeof x !== 'object') return;
+      const min = moneyNum(x.min), max = moneyNum(x.max);
+      if (min == null && max == null && moneyNum(x.perTicket) == null && moneyNum(x.perOrder) == null) return;
+      const lo = min || 0;
+      if (max != null && max < lo) return; // 下限より小さい上限の帯は無効として落とす（保存時は画面で止める）
+      out.push({ min: lo, max, perTicket: moneyNum(x.perTicket) || 0, perOrder: moneyNum(x.perOrder) });
+    });
+    return out.sort((a, b) => a.min - b.min || (a.max == null ? Infinity : a.max) - (b.max == null ? Infinity : b.max)).slice(0, 20);
+  }
+  const ticketFeeBandText = b => !b ? '' : b.max == null
+    ? (b.min ? `${ticketYen(b.min)}〜` : '全価格')
+    : b.min ? `${ticketYen(b.min)}〜${ticketYen(b.max)}` : `〜${ticketYen(b.max)}`;
   function ticketFeeNormList(list) {
     const out = [], seen = new Set();
     (Array.isArray(list) ? list : []).forEach(x => {
       if (!x || typeof x !== 'object') return;
       const name = String(x.name || '').trim().slice(0, 60), host = ticketFeeHost(x.host);
       if (!name && !host) return;
-      const e = { name: name || host, host, perTicket: moneyNum(x.perTicket) || 0, perOrder: moneyNum(x.perOrder) || 0 };
+      const e = { name: name || host, host, perTicket: moneyNum(x.perTicket) || 0, perOrder: moneyNum(x.perOrder) || 0,
+        bands: ticketFeeBandNormList(x.bands) };
       const k = ticketFeeSiteKey(e);
       if (seen.has(k)) return;
       seen.add(k); out.push(e);
@@ -2616,12 +2643,22 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     return list.filter(e => e.host && (host === e.host || host.endsWith('.' + e.host)))
       .sort((a, b) => b.host.length - a.host.length)[0] || null;
   }
-  // この記録の手数料。{ amount（合計・円）, auto（自動計算の額）, site（当たった登録 or null）, manual（手修正か） }
+  // 1枚あたりの価格に当たる価格帯（ver 5.27.0〜。Issue #73）。価格未入力・当たる帯なしは null（固定にフォールバック）
+  function ticketFeeBandFor(site, price) {
+    if (!site || price == null || !Array.isArray(site.bands)) return null;
+    return site.bands.find(b => price >= b.min && (b.max == null || price <= b.max)) || null;
+  }
+  // この記録の手数料。{ amount（合計・円）, auto（自動計算の額）, site（当たった登録 or null）,
+  //   band（当たった価格帯 or null）, manual（手修正か） }。手修正（money.ticketFeeAmount）は自動再計算で上書きしない
   function ticketFeeCalc(ticket, money, prefs) {
     const t = ticketNorm(ticket), m = moneyNorm(money) || {};
     const site = ticketFeeMatch(t, prefs);
-    const auto = site ? site.perTicket * (t ? t.qty : 1) + site.perOrder : 0;
-    return { amount: m.ticketFeeAmount != null ? m.ticketFeeAmount : auto, auto, site, manual: m.ticketFeeAmount != null };
+    const band = site ? ticketFeeBandFor(site, t ? t.price : null) : null;
+    const qty = t ? t.qty : 1;
+    const auto = !site ? 0 : band
+      ? band.perTicket * qty + (band.perOrder != null ? band.perOrder : site.perOrder)
+      : site.perTicket * qty + site.perOrder;
+    return { amount: m.ticketFeeAmount != null ? m.ticketFeeAmount : auto, auto, site, band, manual: m.ticketFeeAmount != null };
   }
   var moneyPrefsData = { chekiUnitByGroup: {}, ticketFees: [], showMoney: true, at: 0 }, moneyPrefsKey = 'setori-money-prefs:guest';
   const moneyShown = () => moneyPrefsData.showMoney !== false; // お金の表示あり／なし（ver 5.22.1〜。既定は表示）
@@ -4738,12 +4775,25 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     if (feeSig !== mnFeeSig) {
       mnFeeSig = feeSig;
       $('mnFeeBox').innerHTML = feeList.length
-        ? feeList.map((e, i) => `<div class="mn-fee-row" data-fee-row="${i}">
+        ? feeList.map((e, i) => `<div class="mn-fee-site" data-fee-row="${i}">
+            <div class="mn-fee-row">
             <div><label class="lbl">サイト名</label><input class="field" data-fee="name" value="${esc(e.name)}" placeholder="例：LivePocket"></div>
             <div><label class="lbl">ドメイン</label><input class="field" data-fee="host" value="${esc(e.host)}" placeholder="例：livepocket.jp"></div>
-            <div><label class="lbl">1枚ごと（円）</label><input class="field" type="number" min="0" step="1" data-fee="perTicket" value="${esc(e.perTicket)}"></div>
-            <div><label class="lbl">1注文ごと（円）</label><input class="field" type="number" min="0" step="1" data-fee="perOrder" value="${esc(e.perOrder)}"></div>
+            <div><label class="lbl">固定・1枚ごと（円）</label><input class="field" type="number" min="0" step="1" data-fee="perTicket" value="${esc(e.perTicket)}"></div>
+            <div><label class="lbl">固定・1注文ごと（円）</label><input class="field" type="number" min="0" step="1" data-fee="perOrder" value="${esc(e.perOrder)}"></div>
             <button type="button" class="btn sm danger" data-fee-del="${i}">消す</button>
+            </div>
+            <div class="mn-fee-bands">
+              <span class="hint">価格帯（1枚あたりの価格で判定。当たる帯がなければ上の固定を使います）</span>
+              ${(e.bands || []).map((b, j) => `<div class="mn-fee-band" data-fee-band>
+                <div><label class="lbl">価格・下限（円）</label><input class="field" type="number" min="0" step="1" data-band="min" value="${b.min == null ? '' : esc(b.min)}" placeholder="0"></div>
+                <div><label class="lbl">価格・上限（円）</label><input class="field" type="number" min="0" step="1" data-band="max" value="${b.max == null ? '' : esc(b.max)}" placeholder="空欄＝上限なし"></div>
+                <div><label class="lbl">帯・1枚ごと（円）</label><input class="field" type="number" min="0" step="1" data-band="perTicket" value="${b.perTicket == null ? '' : esc(b.perTicket)}" placeholder="0"></div>
+                <div><label class="lbl">帯・1注文ごと（円）</label><input class="field" type="number" min="0" step="1" data-band="perOrder" value="${b.perOrder == null ? '' : esc(b.perOrder)}" placeholder="空欄＝固定を使う"></div>
+                <button type="button" class="btn sm danger" data-fee-band-del="${i}:${j}">帯を消す</button>
+              </div>`).join('')}
+              <div><button type="button" class="btn sm" data-fee-band-add="${i}">＋価格帯を追加</button></div>
+            </div>
           </div>`).join('')
         : '<p class="empty">まだ登録がありません。「＋サイトを追加」から登録するか、ライブ記録のチケット欄で販売URLを入れると、その場で登録できます。</p>';
     }
@@ -4787,26 +4837,61 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   });
   const readFeeRows = () => [...document.querySelectorAll('[data-fee-row]')].map(row => {
     const v = k => row.querySelector(`[data-fee="${k}"]`).value.trim();
-    return { name: v('name'), host: v('host'), perTicket: v('perTicket'), perOrder: v('perOrder') };
+    const bands = [...row.querySelectorAll('[data-fee-band]')].map(br => {
+      const bv = k => br.querySelector(`[data-band="${k}"]`).value.trim();
+      return { min: bv('min'), max: bv('max'), perTicket: bv('perTicket'), perOrder: bv('perOrder') };
+    });
+    return { name: v('name'), host: v('host'), perTicket: v('perTicket'), perOrder: v('perOrder'), bands };
   });
   $('mnFeeAdd').addEventListener('click', () => {
-    mnFeeDraft = [...readFeeRows(), { name: '', host: '', perTicket: 0, perOrder: 0 }];
+    mnFeeDraft = [...readFeeRows(), { name: '', host: '', perTicket: 0, perOrder: 0, bands: [] }];
     mnFeeSig = ''; renderMoney();
   });
   $('mnFeeBox').addEventListener('click', e => {
+    const bandAdd = e.target.closest('[data-fee-band-add]');
+    const bandDel = e.target.closest('[data-fee-band-del]');
     const del = e.target.closest('[data-fee-del]');
-    if (!del) return;
-    mnFeeDraft = readFeeRows().filter((_, i) => i !== +del.dataset.feeDel);
+    if (bandAdd) {
+      mnFeeDraft = readFeeRows();
+      mnFeeDraft[+bandAdd.dataset.feeBandAdd].bands.push({ min: '', max: '', perTicket: '', perOrder: '' });
+    } else if (bandDel) {
+      const [i, j] = bandDel.dataset.feeBandDel.split(':').map(Number);
+      mnFeeDraft = readFeeRows();
+      mnFeeDraft[i].bands.splice(j, 1);
+    } else if (del) {
+      mnFeeDraft = readFeeRows().filter((_, i) => i !== +del.dataset.feeDel);
+    } else return;
     mnFeeSig = ''; renderMoney();
   });
   $('mnFeeSave').addEventListener('click', () => {
-    const rows = readFeeRows().filter(r => r.name || r.host || (+r.perTicket || 0) > 0 || (+r.perOrder || 0) > 0);
+    const rows = readFeeRows()
+      .map(r => ({ ...r, bands: (r.bands || []).filter(b => b.min !== '' || b.max !== '' || b.perTicket !== '' || b.perOrder !== '') }))
+      .filter(r => r.name || r.host || (+r.perTicket || 0) > 0 || (+r.perOrder || 0) > 0 || r.bands.length);
     for (const r of rows) {
       if (!r.name && !ticketFeeHost(r.host)) return toast('手数料はサイト名かドメインのどちらかを入力してください', 'error');
       if (r.host && !ticketFeeHost(r.host)) return toast(`「${r.name || r.host}」のドメインが正しくありません（例：livepocket.jp）`, 'error');
       for (const k of ['perTicket', 'perOrder']) {
         if (r[k] !== '' && (!isFinite(+r[k]) || +r[k] < 0)) return toast(`「${r.name || r.host}」の手数料は0以上の数字で入力してください`, 'error');
       }
+      // 価格帯（ver 5.27.0〜）：数字・下限≦上限・帯どうしの重なりを確かめる
+      const bands = ticketFeeBandNormList(r.bands.map(b => ({
+        min: b.min === '' ? 0 : +b.min, max: b.max === '' ? null : +b.max,
+        perTicket: b.perTicket === '' ? 0 : +b.perTicket, perOrder: b.perOrder === '' ? null : +b.perOrder,
+      })));
+      for (const b of r.bands) {
+        for (const k of ['min', 'max', 'perTicket', 'perOrder']) {
+          if (b[k] !== '' && (!isFinite(+b[k]) || +b[k] < 0))
+            return toast(`「${r.name || r.host}」の価格帯は0以上の数字で入力してください`, 'error');
+        }
+        if (b.max !== '' && +b.max < (b.min === '' ? 0 : +b.min))
+          return toast(`「${r.name || r.host}」の価格帯の上限が下限より小さくなっています`, 'error');
+      }
+      for (let i = 1; i < bands.length; i++) {
+        const prev = bands[i - 1];
+        if (prev.max == null || bands[i].min <= prev.max)
+          return toast(`「${r.name || r.host}」の価格帯が重なっています（${ticketFeeBandText(prev)} と ${ticketFeeBandText(bands[i])}）。重ならないように直してください`, 'error');
+      }
+      r.bands = bands;
     }
     const list = ticketFeeNormList(rows);
     if (list.length !== rows.length) return toast('同じサイト（ドメイン）が重なっています。1つにまとめてください', 'error');
@@ -5231,7 +5316,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const sel = $('tkFeeSite'); if (!sel) return;
     const list = moneyPrefsData.ticketFees;
     const opts = [['', '（販売URLから自動判定）'], ['__none__', '手数料なし'],
-      ...list.map(e => [ticketFeeSiteKey(e), `${e.name}${e.host && e.name !== e.host ? `（${e.host}）` : ''}：1枚ごと${ticketYen(e.perTicket)}／1注文ごと${ticketYen(e.perOrder)}`])];
+      ...list.map(e => [ticketFeeSiteKey(e), `${e.name}${e.host && e.name !== e.host ? `（${e.host}）` : ''}：1枚ごと${ticketYen(e.perTicket)}／1注文ごと${ticketYen(e.perOrder)}${e.bands && e.bands.length ? `／価格帯${e.bands.length}件` : ''}`])];
     if (formTicketFeeSite && !opts.some(([v]) => v === formTicketFeeSite))
       opts.push([formTicketFeeSite, `${formTicketFeeSite.replace(/^name:/, '')}（登録なし・手数料は付きません）`]);
     sel.innerHTML = opts.map(([v, label]) => `<option value="${esc(v)}">${esc(label)}</option>`).join('');
@@ -5318,8 +5403,10 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       if (v !== '' && (!isFinite(+v) || +v < 0)) return toast('手数料は0以上の数字で入力してください', 'error');
     }
     const name = $('tkFeeRegName').value.trim() || host;
+    const prevFee = moneyPrefsData.ticketFees.find(e => e.host === host);
     const list = setTicketFees([...moneyPrefsData.ticketFees.filter(e => e.host !== host),
-      { name, host, perTicket: perTicket === '' ? 0 : +perTicket, perOrder: perOrder === '' ? 0 : +perOrder }]);
+      { name, host, perTicket: perTicket === '' ? 0 : +perTicket, perOrder: perOrder === '' ? 0 : +perOrder,
+        bands: prevFee ? prevFee.bands : [] }]); // その場登録では価格帯を消さない（帯の編集は「お金」タブ。ver 5.27.0〜）
     formTicketFeeSite = host;
     renderTicketFeeForm(); renderMoneyForm();
     toast(`「${name}」の手数料を登録しました（登録${list.length}件）`);
@@ -5441,7 +5528,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       const fc = r.fee;
       $('tkFeeAuto').textContent = getKind() !== 'live' ? ''
         : fc.manual ? `手数料（手修正）: ${yen(fc.amount)}（自動なら${yen(fc.auto)}${fc.site ? `・${fc.site.name}` : ''}。空欄に戻すと自動計算）`
-        : fc.site ? `手数料（自動）: ${fc.site.name} 1枚ごと${yen(fc.site.perTicket)}${t && t.qty > 1 ? `×${t.qty}` : ''}＋1注文ごと${yen(fc.site.perOrder)} = ${yen(fc.amount)}`
+        : fc.site ? `手数料（自動）: ${fc.site.name}${fc.band ? ` 価格帯${ticketFeeBandText(fc.band)}` : ''} 1枚ごと${yen(fc.band ? fc.band.perTicket : fc.site.perTicket)}${t && t.qty > 1 ? `×${t.qty}` : ''}＋1注文ごと${yen(fc.band && fc.band.perOrder != null ? fc.band.perOrder : fc.site.perOrder)} = ${yen(fc.amount)}${fc.site.bands && fc.site.bands.length && !fc.band ? '（当たる価格帯がないため固定の手数料）' : ''}`
           + (t && t.price != null ? `（チケ代${yen(ticketAmount(t))}＋手数料${yen(fc.amount)} = ${yen(ticketAmount(t) + fc.amount)}）` : '')
         : formTicketFeeSite === '__none__' ? '手数料なし（0円）'
         : '手数料: 未登録のサイトなので0円として計算します（下の欄か「お金」タブで登録できます）';
@@ -5770,7 +5857,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       const fee = moneyShown() ? ticketFeeCalc(t, moneyNorm(d.money)) : null;
       ticketBody = row(`<b>${esc(t.name || 'チケット')}</b> ／ ${t.price != null ? `${ticketYen(t.price)}${t.qty > 1 ? ` × ${t.qty}枚 = ${ticketYen(amt)}` : `（${t.qty}枚）`}` : '価格未入力'}`)
         + (drinkText(t) ? row(esc(drinkText(t))) : '')
-        + (fee && (fee.amount > 0 || fee.manual) ? row(`手数料 ${ticketYen(fee.amount)}${fee.site ? `（${esc(fee.site.name || fee.site.host)}）` : ''}`) : '')
+        + (fee && (fee.amount > 0 || fee.manual) ? row(`手数料 ${ticketYen(fee.amount)}${fee.site ? `（${esc(fee.site.name || fee.site.host)}${fee.band ? `・価格帯${esc(ticketFeeBandText(fee.band))}` : ''}）` : ''}`) : '')
         + (t.saleUrl ? row(`<a href="${esc(t.saleUrl)}" target="_blank" rel="noopener">チケット販売サイト</a>`) : '');
     } else if (k !== 'live') {
       ticketBody = row('チケットの記録はありません');
@@ -9401,6 +9488,11 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.27.0', date: '2026/12/25', items: [
+      'チケット手数料をサイトごとの価格帯で登録できるようにした（Issue #73）：「お金」タブの「チケットサイトの手数料」で、サイトごとに価格帯（下限・上限〈空欄は上限なし〉と帯の手数料）を自由に追加・編集・削除できる。判定は1枚あたりの価格で、当たる帯の手数料を自動でチケ代計算に反映する',
+      '当たる帯がない・価格が未入力・帯が未登録のときは、従来の固定手数料（1枚ごと・1注文ごと）に戻る。帯の「1注文ごと」が空欄なら固定の1注文ごとを使う。帯どうしが重なる登録は保存時に止める。ライブごとの手修正は従来どおり自動再計算で上書きしない',
+      '登録は自分だけの設定（moneyPrefs.ticketFees の bands）で、共有スペースのほかの人には見えない。集計では従来どおり「手数料」の別行。よく使うサイトの初期テーブルは用意せず、空から手登録にした',
+    ] },
     { v: '5.26.0', date: '2026/12/25', items: [
       'ドリンク代は基本600円・別途必須として登録するようにした（Issue #72）：行った過去のライブでは、チケット欄にドリンク代の既定値（別途必須・600円）が入った状態で表示し、未入力のまま保存しても自動で入れる（入れたことは保存時のお知らせに出す）。金額の変更・0円・込み・なしも選べ、お金の集計では従来どおりドリ代の別行で出す',
       'TimeTree説明文や販売サイトにドリンク代の記載があればその値を優先し、なければ600円にする。未来予定・行っていないライブには強制しない。まとめて「行った」にする場合と、TimeTreeから「行った」として取り込む場合も同じ既定値を入れる',
