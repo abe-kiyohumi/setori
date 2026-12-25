@@ -300,8 +300,8 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
 @media (prefers-reduced-motion: no-preference) { .toast { transition: opacity .2s; } }
 @media (max-width: 520px) {
   .live { grid-template-columns: 1fr; }
-  .live .btns { flex-direction: row; }
-  .live .btns .btn { flex: 1; }
+  .live .btns { flex-direction: row; flex-wrap: wrap; } /* ボタンが多いとき（「日記を書く」など）は折り返す */
+  .live .btns .btn { flex: 1 1 auto; }
 }
   .tt-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
   .tt-item { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); cursor: pointer; }
