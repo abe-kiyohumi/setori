@@ -1577,8 +1577,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   const splitSongs = s => rawSongs(s).map(normSong);
   // 曲の同一判定用キー（ver 5.16.0〜）：波ダッシュ・感嘆符・ハイフン類のゆれを区別しない
   const songKey = s => norm(normSong(s)).replace(/[~〜～]/g, '~').replace(/[!！‼]/g, '').replace(/[\-‐‑–—―－]/g, '-').replace(/[、，,・]/g, '').replace(/[\uFE0E\uFE0F]/g, '').replace(/[↔⇄⇔⇒→]/g, '↔').replace(/[≫≪]/g, '');
-  // 既知曲との照合キー：カバー曲は「曲名(カバー)」登録でも、注記なし・(カバー)付きのどちらでも当たるようにする（ver 5.18.0〜）
-  const songKeysOf = s => { const k = songKey(s), base = k.replace(/\(かばー\)$/, ''); return base === k ? [k, k + '(かばー)'] : [k, base]; }; // normでカタカナはひらがなになる
+  // 既知曲との照合キー：「曲名(カバー)」登録には注記なし・(カバー)付きのどちらでも当たるようにする（ver 5.18.0〜）。
+  // 逆に通常曲「曲名」登録だけでは「曲名(カバー)」は既知扱いにしない（ver 5.18.1〜、同名の自曲とカバーを区別するため）
+  const songKeysOf = s => { const k = songKey(s), base = k.replace(/\(かばー\)$/, ''); return base === k ? [k] : [k, base]; }; // normでカタカナはひらがなになる
   const sortJa = arr => [...arr].sort((a, b) => a.localeCompare(b, 'ja'));
   const pad = n => String(n).padStart(2, '0');
   const genId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -6984,6 +6985,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.18.1', date: '2026/12/25', items: [
+      'カバー曲の照合を直した：通常曲「曲名」の登録だけでは、確認待ちの「曲名(カバー)」を既知曲として扱わないようにした（同名の自曲とカバーを区別する）。「曲名(カバー)」登録には注記なし・(カバー)付きのどちらでも当たるのは今までどおり。同名の自曲とカバーが両方登録されているとき、確定するセトリの表記は完全一致の登録に寄せる',
+    ] },
     { v: '5.18.0', date: '2026/12/25', items: [
       '曲名の正規化の第2弾（Issue #22）：末尾の絵文字（💚💜🧡🎧など）・ソロ／コラボの出演者注記・版の注記（ロックver.・ANNIVERSARY ver.など）を外し、ランキング（「🥇1位 曲名」）・「リクエスト曲⇒曲名」の接頭辞も外す。カバー曲は曲マスタの「曲名(カバー)」登録に、注記なし・(カバー)付きのどちらでも当たるようにし、確定するセトリの表記は登録表記に寄せる。誤字・表記ゆれの対応表も追加した',
       'セトリに混ざった曲名でない行の除外を広げた（時刻＋ステージ名・会場名・イベント名・案内文・前半／後半・開場／開演時刻・チェキ時刻など）。確認待ちの判定と確定するセトリの両方に適用する。既存の確定済みセトリの表示は変えない',
@@ -7739,7 +7743,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   function buildConfirmed(p, t) {
     // 曲名でない行（時刻・部・会場名など）は確定するセトリに入れない（ver 5.16.0〜）
     // 確定セトリの曲名は、既知曲に当たるものは登録表記（「曲名(カバー)」等）に寄せる（ver 5.18.0〜）
-    const knownByKey = new Map(); knownSongsOf(p.group).forEach(k => songKeysOf(k).forEach(key => { if (!knownByKey.has(key)) knownByKey.set(key, k); }));
+    const knownByKey = new Map(), knownList = knownSongsOf(p.group);
+    knownList.forEach(k => { const key = songKey(k); if (!knownByKey.has(key)) knownByKey.set(key, k); }); // 完全一致を優先（同名の自曲とカバーが両方あっても登録順で寄せ先が変わらない）
+    knownList.forEach(k => songKeysOf(k).forEach(key => { if (!knownByKey.has(key)) knownByKey.set(key, k); }));
     const canonSong = y => knownByKey.get(songKey(y)) || y;
     const parts = pendParts(p).map(x => ({ ...x, setlist: splitSongs(x.setlist).filter(y => !NOT_SONG.test(y)).map(canonSong).join('\n') })), best = pendBest(p);
     if (t.live) {
