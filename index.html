@@ -599,6 +599,17 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
   .os-card small { color: var(--muted); }
   .od-hist { margin: 6px 0 0; padding-left: 1.2em; }
   .od-hist li { margin: 2px 0; }
+  /* ===== グッズ（ver 5.19.0〜） ===== */
+  .gd-list { display: flex; flex-direction: column; gap: 8px; }
+  .gd-row { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--line); border-radius: var(--r); padding: 8px 10px; background: var(--surface); }
+  .gd-thumb { width: 64px; height: 64px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); cursor: zoom-in; background: var(--surface-2); flex: 0 0 auto; }
+  .gd-main { flex: 1; min-width: 0; }
+  .gd-name { font-weight: 700; overflow-wrap: anywhere; }
+  .gd-sub { color: var(--muted); font-size: .85rem; overflow-wrap: anywhere; }
+  .gd-amt { font-weight: 700; color: var(--accent); white-space: nowrap; }
+  .gd-edit { display: flex; flex-direction: column; gap: 6px; border: 1px dashed var(--line); border-radius: var(--r); padding: 8px 10px; }
+  .gd-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 6px; }
+  .gd-total { font-family: var(--f-display); font-size: 1.15rem; }
 </style>
 <style id="sp-layout">
 /* ===== スマホ幅のレイアウト（ver 5.15.0〜）。広い画面（701px以上）の見た目は変えない ===== */
@@ -715,6 +726,7 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
       <button role="tab" data-tab="list" aria-selected="false">ライブ一覧</button>
       <button role="tab" data-tab="ranking" aria-selected="false">ランキング</button>
       <button role="tab" data-tab="cheki" aria-selected="false">チェキ一括</button>
+      <button role="tab" data-tab="goods" aria-selected="false">グッズ</button>
       <button role="tab" data-tab="manage" aria-selected="false">候補の管理</button>
     </nav>
   </div>
@@ -904,6 +916,14 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
         <div id="chekiTweetList" style="display:flex;flex-direction:column;gap:8px"></div>
       </div>
 
+      <div class="panel inset" id="goodsPanel">
+        <h3 id="goodsHead">グッズ</h3>
+        <p class="hint">このステージ・部で買ったグッズです（自分だけの記録。共有スペースのほかの人には見えません）。価格は1個の値段で、空欄でも保存できます。メンバーは任意です。ライブに紐付かない購入（通販など）は「グッズ」タブから日付だけで記録できます。</p>
+        <div id="goodsFormList" class="gd-list"></div>
+        <div class="actions"><button type="button" id="addGoodsBtn" class="btn">＋グッズを追加</button></div>
+        <input type="file" id="goodsImgFile" accept="image/*" hidden>
+      </div>
+
       <div class="live-only">
         <label class="lbl req" for="liveSetlist" id="setlistLabel">セットリスト（1行に1曲）</label>
         <textarea id="liveSetlist" class="field" rows="7" placeholder="曲A&#10;曲B&#10;曲C"></textarea>
@@ -945,6 +965,7 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
       <h2>推し</h2>
       <div class="menu-list">
         <button type="button" class="menu-item" data-menu="pending"><span class="mi-t">確認待ち<small>自動チェックで見つけたセトリを確認・確定</small></span><span id="menuPendingBadge" class="badge" hidden></span><span class="mi-go" aria-hidden="true">›</span></button>
+        <button type="button" class="menu-item" data-menu="goods"><span class="mi-t">グッズ<small>買ったグッズ・購入合計（自分だけ）</small></span><span class="mi-go" aria-hidden="true">›</span></button>
         <button type="button" class="menu-item" data-menu="cheki"><span class="mi-t">チェキ一括<small>人ごとにチェキ枚数をまとめて入力</small></span><span class="mi-go" aria-hidden="true">›</span></button>
         <button type="button" class="menu-item" data-menu="manage"><span class="mi-t">候補の管理<small>推しメン・グループ・体制・会場・曲などの候補</small></span><span class="mi-go" aria-hidden="true">›</span></button>
       </div>
@@ -1191,6 +1212,28 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
       <div class="panel"><h3>メンバー出演</h3><ol id="memberRanking" class="rank"></ol></div>
       <div class="panel"><h3>チェキ相手</h3><ol id="chekiRanking" class="rank"></ol></div>
     </div>
+  </section>
+
+  <!-- ========== グッズ（ver 5.19.0〜。自分だけの記録） ========== -->
+  <section class="tab" id="tab-goods" hidden>
+    <div class="panel">
+      <h2>グッズ</h2>
+      <p class="hint">買ったグッズの記録です（自分だけ。共有スペースのほかの人には見えません）。ライブ記録のグッズ欄で入れたものもここに集まります。通販などライブに紐付かない購入は、日付だけ指定してここから追加できます。</p>
+      <div class="grid2">
+        <div><label class="lbl" for="gdGroup">グループ</label><select id="gdGroup" class="field"><option value="all">すべて</option></select></div>
+        <div><label class="lbl" for="gdMember">メンバー</label><select id="gdMember" class="field"><option value="all">すべて</option></select></div>
+        <div><label class="lbl" for="gdFrom">日付（から）</label><input type="date" id="gdFrom" class="field"></div>
+        <div><label class="lbl" for="gdTo">日付（まで）</label><input type="date" id="gdTo" class="field"></div>
+        <div><label class="lbl" for="gdText">グッズ名・メモ</label><input id="gdText" class="field" placeholder="文字の一部で絞り込む"></div>
+      </div>
+      <div class="row" style="align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px">
+        <p id="gdSummary" class="hint" style="margin:0"></p>
+        <span class="row" style="gap:6px"><button type="button" id="gdClear" class="btn sm">条件をクリア</button><button type="button" id="gdNewBtn" class="btn primary">＋グッズを追加</button></span>
+      </div>
+    </div>
+    <div id="gdFormBox"></div>
+    <div class="panel"><div id="gdList" class="gd-list"></div></div>
+    <input type="file" id="gdTabImgFile" accept="image/*" hidden>
   </section>
 
   <!-- ========== チェキ一括入力 ========== -->
@@ -1594,7 +1637,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   let view = emptyCandidates();      // 保存候補 ＋ ライブデータから集めた候補（表示用）
   let currentCheki = [], currentMembers = [], currentChekiTweets = [];
   let formParts = [emptyPartSafe()], activePart = 0;
-  function emptyPartSafe() { return { pid: genId(), label: '', costume: '', setlist: '', chekiDetails: [], chekiTweets: [] }; }
+  function emptyPartSafe() { return { pid: genId(), label: '', costume: '', setlist: '', chekiDetails: [], chekiTweets: [], goods: [] }; }
   let tweetPostDate = ''; // URLから読み込んだツイートの投稿日
   let pendingData = [];   // 確認待ち（自動で見つけたセトリ）
   let pendingEditId = ''; // フォームで確認中の確認待ちID
@@ -1721,7 +1764,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ステージの配列からライブを作り直す（上の項目は全ステージの合計を入れておく）
   function withParts(d, parts) {
     parts = parts.map(p => ({ ...(p.pid ? { pid: p.pid } : {}), label: (p.label || '').trim(), costume: (p.costume || '').trim(), setlist: splitSongs(p.setlist).join('\n'), chekiDetails: p.chekiDetails || [], chekiTweets: p.chekiTweets || [] }));
-    const { parts: _old, partsAttended: pa, ...rest } = d;
+    const { parts: _old, partsAttended: pa, goods: _goods, ...rest } = d; // goods は個人の別コレクションなので、ライブの記録には入れない（ver 5.19.0〜）
     if (parts.length <= 1) {
       const p = parts[0] || emptyPart();
       return { ...rest, costume: p.costume, setlist: p.setlist, chekiDetails: p.chekiDetails, chekiTweets: p.chekiTweets };
@@ -1846,7 +1889,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ----- 共有スペース：みんなで共有する記録と、人ごとの「行った・チェキ・メモ」を分けて保存する -----
   // 共有：spaces/{スペースID}/lives・meta/candidates・pending・costumeThumbs・costumeFull・notes（公開したメモ・チェキ）・members・invites
   // 個人：users/{自分のID}/personal/{ライブID}（行った・自分のメモ・チェキ・公開するか）、users/{ID}/lives（チェキ会のみ・オンラインチェキの記録）
-  const PERSONAL_TOP = ['attended', 'partsAttended', 'memo', 'chekiDetails', 'chekiTweets', 'shareMemo', 'shareCheki', 'personalOnly', 'info', 'noCheki'];
+  const PERSONAL_TOP = ['attended', 'partsAttended', 'memo', 'chekiDetails', 'chekiTweets', 'shareMemo', 'shareCheki', 'personalOnly', 'info', 'noCheki', 'goods']; // goods は個人の別コレクション（users/自分のID/goods）。共有の記録には入れない（ver 5.19.0〜）
   // メモのうち、TimeTreeの情報と「元ツイート」の行はみんなで共有、それ以外は自分のメモ
   function splitSharedMemo(memo) {
     const tt = splitTTMemo(memo);
@@ -1864,7 +1907,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     PERSONAL_TOP.forEach(k => delete shared[k]);
     const m = splitSharedMemo(e.memo);
     shared.info = m.info;
-    if (Array.isArray(e.parts)) shared.parts = e.parts.map(({ chekiDetails, chekiTweets, ...q }) => q);
+    if (Array.isArray(e.parts)) shared.parts = e.parts.map(({ chekiDetails, chekiTweets, goods, ...q }) => q);
     const personal = {
       attended: e.attended !== false, ...(e.partsAttended && Array.isArray(e.parts) && e.parts.length > 1 ? { partsAttended: e.partsAttended } : {}), memo: m.mine, shareMemo: !!e.shareMemo, shareCheki: !!e.shareCheki, noCheki: !!e.noCheki, updatedAt: Date.now(),
       cheki: partsOf(e).map(x => ({ chekiDetails: x.chekiDetails || [], chekiTweets: x.chekiTweets || [] })),
@@ -1982,13 +2025,16 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         this.dataGen++; this.logs = []; this.seenLogs = {}; this.autoCheck = {}; this.autoCheckLoaded = false;
         this.loaded = { lives: false, cand: false, pending: false, personal: false, logs: false };
         showAuth(user); ChekiImg.reset(user && user.uid); ckStage = []; ckSaved = []; ckSavedFor = ''; // チェキの画像：前の人の分を残さない
-        if (!user) { this.uid = null; this.mode = 'signedout'; setSync(); devMemoUser(null); oshiUser(null); diaryUser(null); yearBestUser(null); renderAll(); Object.keys(TAB_DRAW).forEach(drawTab); return; } // ログアウトしたら、開いていないタブにも前の人の内容を残さない
+        goodsUser(user && user.uid); // グッズ：前の人の分を残さない
+        if (!user) { this.uid = null; this.mode = 'signedout'; setSync(); devMemoUser(null); oshiUser(null); diaryUser(null); yearBestUser(null); goodsUser(null); renderAll(); Object.keys(TAB_DRAW).forEach(drawTab); return; } // ログアウトしたら、開いていないタブにも前の人の内容を残さない
         this.uid = user.uid; this.mode = 'cloud'; setSync();
         // 改善メモ（自分だけ。users/自分のID/meta/devMemo）
         devMemoUser(user.uid); oshiUser(user.uid); diaryUser(user.uid); yearBestUser(user.uid);
         this.unsubs.push(onSnapshot(doc(fs, 'users', user.uid, 'meta', 'oshi'), snap => oshiRemote(snap.exists() ? snap.data() : null), () => { }));
         // 推しメンの日記・遍歴（自分だけ）
         this.unsubs.push(onSnapshot(collection(fs, 'users', user.uid, 'oshiDiary'), snap => diaryRemote(snap.docs.map(d => ({ ...d.data(), id: d.id }))), () => { }));
+        // グッズ（自分だけ。users/自分のID/goods。ver 5.19.0〜）
+        this.unsubs.push(onSnapshot(collection(fs, 'users', user.uid, 'goods'), snap => goodsRemote(snap.docs.map(d => ({ ...d.data(), id: d.id }))), () => { }));
         this.unsubs.push(onSnapshot(doc(fs, 'users', user.uid, 'meta', 'oshiHistory'), snap => oshiHistRemote(snap.exists() ? snap.data() : null), () => { }));
         this.unsubs.push(onSnapshot(doc(fs, 'users', user.uid, 'meta', 'yearBest'), snap => yearBestRemote(snap.exists() ? snap.data() : null), () => { }));
         this.unsubs.push(onSnapshot(doc(fs, 'users', user.uid, 'meta', 'devMemo'), snap => devMemoRemote(snap.exists() ? snap.data() : null), () => { }));
@@ -2016,6 +2062,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     saveOshiHistory(h) { if (this.uid) setDoc(doc(fs, 'users', this.uid, 'meta', 'oshiHistory'), JSON.parse(JSON.stringify(h))).catch(writeError); },
     saveDiary(x) { if (!this.uid) return; const { id, ...b } = x; setDoc(doc(fs, 'users', this.uid, 'oshiDiary', id), JSON.parse(JSON.stringify(b))).catch(writeError); },
     deleteDiary(id) { if (this.uid) deleteDoc(doc(fs, 'users', this.uid, 'oshiDiary', id)).catch(writeError); },
+    // グッズ（1件1書き込み。画像は goodsThumbs・goodsFull に分ける。ver 5.19.0〜）
+    saveGoods(x) { if (!this.uid) return; const { id, ...b } = x; setDoc(doc(fs, 'users', this.uid, 'goods', id), JSON.parse(JSON.stringify(b))).catch(writeError); },
+    deleteGoods(id) { if (this.uid) deleteDoc(doc(fs, 'users', this.uid, 'goods', id)).catch(writeError); },
     // 公開用のコピー（いま開いている共有スペースだけ）。失敗は呼んだ側で扱う（ルール未公開でも日記本体は残す）
     putDiaryShared(x) {
       if (!this.uid || !this.space) return Promise.reject(new Error('no-space'));
@@ -2676,7 +2725,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     return true;
   }
   // ver 5.12.0〜：メニューの中に入れた画面（広い画面では今までどおり上のタブにもある）
-  const MENU_CHILD = { pending: '確認待ち', cheki: 'チェキ一括', manage: '候補の管理', look: '振り返り' };
+  const MENU_CHILD = { pending: '確認待ち', cheki: 'チェキ一括', goods: 'グッズ', manage: '候補の管理', look: '振り返り' };
   // 記録フォームを「ライブ記録」などから開いたときの戻り先（{ tab }）。ほかの画面へ移ったら消す
   var entryBack = null;
   const ENTRY_BACK_LABEL = { list: 'ライブ記録', oshi: '推しメン', look: '振り返り' };
@@ -3225,6 +3274,325 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   });
   $('odFormBox').addEventListener('input', diaryFormRead);
   const diaryBtnsHTML = d => { const n = diaryCountOf(d.id); return `<button type="button" class="btn sm" data-act="diary" data-id="${esc(d.id)}">日記を書く</button>${n ? `<button type="button" class="btn sm" data-act="diary-list" data-id="${esc(d.id)}">日記${n}件</button>` : ''}`; };
+  // ================= グッズ（ver 5.19.0〜。自分だけの記録） =================
+  // グッズ：users/自分のID/goods/{グッズID} に1件ずつ
+  //   { date（購入日 YYYY-MM-DD）, name（グッズ名）, price（1個の価格・円。未入力は null）, qty（個数）, group, member（任意）, memo,
+  //     liveId（紐付くライブ。単独記録は ''）, partLabel, partIndex（ステージ・部の番号。単独記録・部不明は null）, hasImage, createdAt, updatedAt }
+  // 画像：チェキ画像と同じ方式で、goodsThumbs/{グッズID}（サムネ長辺240px）と goodsFull/{グッズID}（原寸長辺1200px）に分ける。1件に1枚
+  // ・ライブ紐付けは必須にしない：通販などライブと関係ない購入も、日付だけ指定して単独で記録できる（liveId: ''）
+  // ・メンバーは任意（グループだけ・どちらもなしでもよい）。公開切り替えは付けない（価格を含む個人の購入記録のため、常に自分だけ）
+  // ・共有スペースに入っていても、いつも個人の場所（users/自分のID/）に書く。notes など共有の経路には入れない
+  // ・price・qty・date・group を機械的に読める形にしておく（お金計算 Issue #58 でそのまま集計できるように）
+  var goodsItems = [], goodsForm = null, goodsThumbMap = new Map(), goodsThumbsLoaded = false, goodsThumbsLoading = null;
+  var gdF = { group: 'all', member: 'all', from: '', to: '', text: '' }; // グッズタブの絞り込み
+  const yen = n => '¥' + Number(n || 0).toLocaleString('ja-JP');
+  const goodsQty = x => Math.max(1, parseInt(x && x.qty, 10) || 1);
+  const goodsAmount = x => (x && x.price != null && x.price !== '' && isFinite(+x.price)) ? Math.max(0, Math.round(+x.price)) * goodsQty(x) : null; // 価格未入力は null（0円と区別する）
+  const goodsTotal = list => list.reduce((a, x) => { const v = goodsAmount(x); return v == null ? a : a + v; }, 0);
+  function goodsNorm(x) {
+    x = x || {};
+    const pi = (x.partIndex == null || x.partIndex === '' || !isFinite(+x.partIndex)) ? null : Math.max(0, parseInt(x.partIndex, 10));
+    return {
+      id: x.id || genId(),
+      date: /^\d{4}-\d{2}-\d{2}$/.test(x.date || '') ? x.date : '',
+      name: String(x.name || '').trim(),
+      price: (x.price == null || x.price === '' || !isFinite(+x.price)) ? null : Math.max(0, Math.round(+x.price)),
+      qty: goodsQty(x),
+      group: String(x.group || '').trim(), member: String(x.member || '').trim(), memo: String(x.memo || '').trim(),
+      liveId: x.liveId || '', partLabel: String(x.partLabel || '').trim(), partIndex: pi,
+      hasImage: !!x.hasImage, createdAt: x.createdAt || Date.now(), updatedAt: x.updatedAt || Date.now(),
+    };
+  }
+  const goodsOfLive = liveId => goodsItems.filter(x => x.liveId && x.liveId === liveId)
+    .sort((a, b) => ((a.partIndex == null ? 999 : a.partIndex) - (b.partIndex == null ? 999 : b.partIndex)) || (a.createdAt || 0) - (b.createdAt || 0));
+  const gdSrc = t => (typeof t === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(t) ? t : '');
+  const gdThumbHTML = x => { const t = gdSrc(goodsThumbMap.get(x.id)); return t ? `<img class="gd-thumb" src="${esc(t)}" alt="${esc(x.name)}" data-gdview="${esc(x.id)}" loading="lazy">` : ''; };
+  // グッズの画像の読み書きはここだけで行う（チェキ画像 ChekiImg と同じ分け方）
+  const GoodsImg = {
+    uid: null,
+    reset(uid) { this.uid = uid || null; goodsThumbMap = new Map(); goodsThumbsLoaded = false; goodsThumbsLoading = null; },
+    // グッズタブを開いたときだけ、サムネを全部読む（起動時には読まない）
+    async loadThumbs() {
+      if (!this.uid || goodsThumbsLoaded) return;
+      if (goodsThumbsLoading) return goodsThumbsLoading;
+      const uid = this.uid;
+      goodsThumbsLoading = (async () => {
+        const s = await getDocs(collection(fs, 'users', uid, 'goodsThumbs'));
+        if (uid !== this.uid) return;
+        goodsThumbMap = new Map(s.docs.map(d => [d.id, d.data().thumb || '']));
+        goodsThumbsLoaded = true;
+      })();
+      try { await goodsThumbsLoading; } finally { goodsThumbsLoading = null; }
+    },
+    // ライブの修正フォームでは、そのライブの分だけ読む
+    async loadThumbsForLive(liveId) {
+      if (!this.uid || !liveId || goodsThumbsLoaded) return;
+      const uid = this.uid;
+      const s = await getDocs(query(collection(fs, 'users', uid, 'goodsThumbs'), where('liveId', '==', liveId)));
+      if (uid !== this.uid) return;
+      s.docs.forEach(d => goodsThumbMap.set(d.id, d.data().thumb || ''));
+    },
+    async put(x, thumb, full) {
+      const uid = this.uid; if (!uid) throw new Error('signed-out');
+      await setDoc(doc(fs, 'users', uid, 'goodsFull', x.id), { data: full, liveId: x.liveId || '' });
+      await setDoc(doc(fs, 'users', uid, 'goodsThumbs', x.id), { goodsId: x.id, liveId: x.liveId || '', group: x.group || '', date: x.date || '', thumb, bytes: thumb.length + full.length, createdAt: Date.now() });
+      if (uid === this.uid) goodsThumbMap.set(x.id, thumb);
+    },
+    async del(id) {
+      const uid = this.uid; if (!uid) throw new Error('signed-out');
+      await deleteDoc(doc(fs, 'users', uid, 'goodsThumbs', id));
+      await deleteDoc(doc(fs, 'users', uid, 'goodsFull', id));
+      if (uid === this.uid) goodsThumbMap.delete(id);
+    },
+    async getFull(id) {
+      if (!this.uid) return '';
+      const s = await getDoc(doc(fs, 'users', this.uid, 'goodsFull', id));
+      return s.exists() ? s.data().data : '';
+    },
+  };
+  function drawGoods() {
+    drawPart('goods', renderGoods);
+    if (currentTab === 'list') scheduleRender(); else tabDirty.add('list'); // ライブ一覧のグッズ表示
+  }
+  function goodsUser(uid) {
+    goodsItems = []; goodsForm = null; gdF = { group: 'all', member: 'all', from: '', to: '', text: '' };
+    GoodsImg.reset(uid);
+    if ($('gdFormBox')) $('gdFormBox').innerHTML = '';
+    drawGoods();
+  }
+  function goodsRemote(items) { goodsItems = items.map(goodsNorm); drawGoods(); }
+  function goodsPutLocal(x) { const i = goodsItems.findIndex(y => y.id === x.id); if (i >= 0) goodsItems[i] = x; else goodsItems.push(x); }
+  // グッズ1件を保存する（本体はすぐ、画像は圧縮済みのものをあとから。画像が失敗しても本体は残す）
+  async function goodsPersist(x, img, imgDel) {
+    const item = goodsNorm(x); item.updatedAt = Date.now();
+    if (img) item.hasImage = true; else if (imgDel) item.hasImage = false;
+    goodsPutLocal(item); Store.saveGoods(item); drawGoods();
+    try {
+      if (img) await GoodsImg.put(item, img.thumb, img.full);
+      else if (imgDel) await GoodsImg.del(item.id);
+      if (img || imgDel) drawGoods();
+    } catch (e) { console.warn('グッズの画像を保存できませんでした', e); toast('グッズは保存しましたが、画像を保存できませんでした', 'error'); }
+    return item;
+  }
+  async function goodsRemove(id) {
+    const x = goodsItems.find(y => y.id === id);
+    goodsItems = goodsItems.filter(y => y.id !== id);
+    Store.deleteGoods(id); drawGoods();
+    if (x && x.hasImage) { try { await GoodsImg.del(id); } catch (e) { console.warn('グッズの画像を消せませんでした', e); } }
+  }
+  // 画像ファイルをチェキ画像と同じ大きさに圧縮する（サムネ長辺240px・原寸長辺1200px）
+  async function gdReadImage(file) {
+    if (!file || !/^image\//.test(file.type || '')) throw new Error('type');
+    const full = await shrinkImage(file, 1200, 0.7, 900000), thumb = await shrinkImage(file, 240, 0.7, 60000);
+    if (!full || !thumb) throw new Error('size');
+    return { thumb, full };
+  }
+  const gdLiveLabel = x => {
+    if (!x.liveId) return '';
+    const d = liveData.find(y => y.id === x.liveId) || deletedLiveData.find(y => y.id === x.liveId);
+    const base = d ? `${fmtDate(d.date)} ${d.liveName || d.liveType || KIND_LABEL[kindOf(d)]}` : '紐付くライブ';
+    return base + (x.partLabel ? `（${x.partLabel}）` : '');
+  };
+  const gdAmountText = x => { const v = goodsAmount(x); return v == null ? '価格未入力' : (goodsQty(x) > 1 ? `${yen(x.price)}×${goodsQty(x)} = ${yen(v)}` : yen(v)); };
+  // ライブカード・カレンダー詳細に出すグッズの行（partIdx: 数値=そのステージ、null=部不明の分、undefined=全部）
+  function goodsLineHTML(d, partIdx) {
+    const list = goodsOfLive(d.id).filter(x => partIdx === undefined || x.partIndex === partIdx);
+    if (!list.length) return '';
+    const unknown = list.filter(x => goodsAmount(x) == null).length;
+    const thumbs = list.map(gdThumbHTML).join('');
+    return `<span class="sub">グッズ: ${list.map(x => `${esc(x.name)}${goodsQty(x) > 1 ? `×${goodsQty(x)}` : ''}（${esc(gdAmountText(x))}）`).join('、')} ／ 合計 ${yen(goodsTotal(list))}${unknown ? `（価格未入力${unknown}件を除く）` : ''}</span>`
+      + (thumbs ? `<div class="ck-thumbs">${thumbs}</div>` : '');
+  }
+  // サムネを押すと原寸（開いたときだけ読む）
+  document.addEventListener('click', async e => {
+    const el = e.target.closest('[data-gdview]'); if (!el) return;
+    e.preventDefault(); e.stopPropagation();
+    const x = goodsItems.find(y => y.id === el.dataset.gdview); if (!x) return;
+    const cap = `${x.name}${x.date ? `（${fmtDate(x.date)}）` : ''}`;
+    $('lightImg').src = gdSrc(goodsThumbMap.get(x.id)); $('lightCap').textContent = cap + '　読み込み中…'; $('lightbox').hidden = false;
+    try { const full = await GoodsImg.getFull(x.id); if (gdSrc(full) && !$('lightbox').hidden) $('lightImg').src = full; } catch (err) { console.warn(err); }
+    $('lightCap').textContent = cap;
+  }, true);
+
+  // ----- グッズタブ（一覧・絞り込み・単独記録） -----
+  function gdFiltered() {
+    const q = norm(gdF.text);
+    return goodsItems.filter(x =>
+      (gdF.group === 'all' || x.group === gdF.group)
+      && (gdF.member === 'all' || norm(x.member) === norm(gdF.member))
+      && (!gdF.from || (x.date || '') >= gdF.from) && (!gdF.to || (x.date || '') <= gdF.to)
+      && (!q || norm(x.name).includes(q) || norm(x.memo).includes(q)))
+      .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || 0) - (a.createdAt || 0));
+  }
+  function renderGoods() {
+    const box = $('gdList'); if (!box) return;
+    const fillSel = (id, values, cur, allLabel) => {
+      const sel = $(id); if (!sel) return;
+      const opts = ['all', ...values.filter(v => v && v !== 'all')];
+      if (cur !== 'all' && !opts.includes(cur)) opts.push(cur);
+      sel.innerHTML = opts.map(v => `<option value="${esc(v)}">${v === 'all' ? allLabel : esc(v)}</option>`).join('');
+      sel.value = cur;
+    };
+    fillSel('gdGroup', sortJa([...new Set([...goodsItems.map(x => x.group), ...view.groups])].filter(Boolean)), gdF.group, 'すべて');
+    fillSel('gdMember', sortJa([...new Set(goodsItems.map(x => x.member))].filter(Boolean)), gdF.member, 'すべて');
+    if ($('gdFrom').value !== gdF.from) $('gdFrom').value = gdF.from;
+    if ($('gdTo').value !== gdF.to) $('gdTo').value = gdF.to;
+    if ($('gdText').value !== gdF.text && document.activeElement !== $('gdText')) $('gdText').value = gdF.text;
+    const list = gdFiltered(), unknown = list.filter(x => goodsAmount(x) == null).length;
+    const filtered = list.length !== goodsItems.length;
+    $('gdSummary').innerHTML = `表示中 ${list.length}件・${list.reduce((a, x) => a + goodsQty(x), 0)}点 ／ <span class="gd-total">購入合計 ${yen(goodsTotal(list))}</span>`
+      + (unknown ? `（価格未入力${unknown}件を除く）` : '')
+      + (filtered ? ` ／ 全体 ${goodsItems.length}件・${yen(goodsTotal(goodsItems))}` : '');
+    box.innerHTML = list.length ? list.map(x => `<div class="gd-row">${gdThumbHTML(x)}
+      <div class="gd-main"><div class="gd-name">${esc(x.name)}${goodsQty(x) > 1 ? ` ×${goodsQty(x)}` : ''}</div>
+      <div class="gd-sub">${esc(fmtDate(x.date))}${x.group ? ` ・ ${esc(x.group)}` : ''}${x.member ? ` ・ ${esc(x.member)}` : ''}${x.liveId ? ` ・ ${esc(gdLiveLabel(x))}` : ' ・ 単独記録'}${x.memo ? `<br>${esc(x.memo)}` : ''}</div></div>
+      <span class="gd-amt">${esc(gdAmountText(x))}</span>
+      <span class="row" style="gap:4px"><button type="button" class="btn sm" data-gd-edit="${esc(x.id)}">直す</button><button type="button" class="btn sm danger" data-gd-del="${esc(x.id)}">消す</button></span></div>`).join('')
+      : `<p class="empty">${goodsItems.length ? '条件に合うグッズがありません。' : 'まだグッズが記録されていません。「＋グッズを追加」か、ライブ記録のグッズ欄から追加できます。'}</p>`;
+    // 画像のあるものがあれば、サムネを一度だけ読んで描き直す
+    if (Store.uid && !goodsThumbsLoaded && !goodsThumbsLoading && goodsItems.some(x => x.hasImage)) {
+      GoodsImg.loadThumbs().then(() => { if (currentTab === 'goods') renderGoods(); }).catch(e => console.warn('グッズの画像を読めませんでした', e));
+    }
+  }
+  function openGoodsForm(f) { goodsForm = f; renderGoodsForm(); const b = $('gdFormBox'); if (b) b.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+  function renderGoodsForm() {
+    const box = $('gdFormBox'); if (!box) return;
+    const f = goodsForm;
+    if (!f) { box.innerHTML = ''; return; }
+    const lives = [...liveData].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+    const thumb = f._thumb || gdSrc(goodsThumbMap.get(f.id));
+    box.innerHTML = `<div class="panel inset"><h3>${f.id && f._saved ? 'グッズを直す' : 'グッズを追加'}</h3>
+      <div class="gd-grid">
+        <div><label class="lbl req" for="gdFDate">購入日</label><input type="date" id="gdFDate" class="field" value="${esc(f.date || '')}"></div>
+        <div><label class="lbl req" for="gdFName">グッズ名</label><input id="gdFName" class="field" value="${esc(f.name || '')}" placeholder="例: アクリルスタンド"></div>
+        <div><label class="lbl" for="gdFPrice">価格（1個・円。空欄可）</label><input type="number" id="gdFPrice" class="field" min="0" step="1" value="${f.price == null ? '' : esc(f.price)}" placeholder="例: 1500"></div>
+        <div><label class="lbl" for="gdFQty">個数</label><input type="number" id="gdFQty" class="field" min="1" step="1" value="${esc(goodsQty(f))}"></div>
+        <div><label class="lbl" for="gdFGroup">グループ（任意）</label><input id="gdFGroup" class="field" value="${esc(f.group || '')}" placeholder="一部を入力すると候補が出ます"></div>
+        <div><label class="lbl" for="gdFMember">メンバー（任意）</label><input id="gdFMember" class="field" value="${esc(f.member || '')}" placeholder="一部を入力すると候補が出ます"></div>
+      </div>
+      <div><label class="lbl" for="gdFLive">ライブ（任意。空欄なら単独記録）</label><select id="gdFLive" class="field"><option value="">ひも付けない（単独記録）</option>${f.liveId && !lives.some(d => d.id === f.liveId) ? `<option value="${esc(f.liveId)}" selected>${esc(gdLiveLabel(f))}</option>` : ''}${lives.map(d => `<option value="${esc(d.id)}"${d.id === f.liveId ? ' selected' : ''}>${esc(fmtDate(d.date))} ${esc(d.group || '')} ${esc(d.liveName || d.liveType || KIND_LABEL[kindOf(d)])}</option>`).join('')}</select></div>
+      <div><label class="lbl" for="gdFMemo">メモ</label><textarea id="gdFMemo" class="field" rows="2" placeholder="購入場所・特典など">${esc(f.memo || '')}</textarea></div>
+      <div class="row" style="flex-wrap:wrap;align-items:center;gap:8px">
+        ${thumb && !f._imgDel ? `<img class="gd-thumb" src="${esc(thumb)}" alt="グッズの画像">` : ''}
+        <button type="button" class="btn sm" id="gdFImgBtn">${thumb && !f._imgDel ? '画像を変える' : '画像を追加'}</button>
+        ${thumb && !f._imgDel ? '<button type="button" class="btn sm danger" id="gdFImgDel">画像を消す</button>' : ''}
+        <span class="hint">画像は圧縮して保存します（自分だけ）</span>
+      </div>
+      <div class="actions"><button type="button" class="btn primary" id="gdFSave">保存する</button><button type="button" class="btn" id="gdFCancel">やめる</button></div></div>`;
+    attachAutocomplete($('gdFGroup'), () => [...view.groups]);
+    attachAutocomplete($('gdFMember'), () => [...new Set([...gItems('member', $('gdFGroup').value.trim()), ...goodsItems.map(x => x.member).filter(Boolean)])]);
+  }
+  function goodsFormRead() {
+    if (!goodsForm || !$('gdFName')) return;
+    goodsForm.date = $('gdFDate').value; goodsForm.name = $('gdFName').value;
+    goodsForm.price = $('gdFPrice').value; goodsForm.qty = $('gdFQty').value;
+    goodsForm.group = $('gdFGroup').value; goodsForm.member = $('gdFMember').value;
+    goodsForm.liveId = $('gdFLive').value; goodsForm.memo = $('gdFMemo').value;
+  }
+  async function goodsFormSave() {
+    goodsFormRead();
+    const f = goodsForm; if (!f) return;
+    if (!Store.uid) return toast('グッズはログインしているときだけ保存できます', 'error');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(f.date || '')) return toast('購入日を選んでください', 'error');
+    if (!String(f.name || '').trim()) return toast('グッズ名を入力してください', 'error');
+    if (f.price !== '' && f.price != null && (!isFinite(+f.price) || +f.price < 0)) return toast('価格は0以上の数字で入力してください', 'error');
+    const sameLive = (f.liveId || '') === (f._origLiveId || '');
+    const item = goodsNorm({ ...f, id: f.id || genId(), partLabel: sameLive ? (f.partLabel || '') : '', partIndex: sameLive ? f.partIndex : null });
+    const img = f._thumb ? { thumb: f._thumb, full: f._full } : null, imgDel = !!f._imgDel;
+    goodsForm = null; renderGoodsForm();
+    await goodsPersist(item, img, imgDel);
+    toast('グッズを保存しました');
+  }
+  $('gdGroup').addEventListener('change', e => { gdF.group = e.target.value; renderGoods(); });
+  $('gdMember').addEventListener('change', e => { gdF.member = e.target.value; renderGoods(); });
+  $('gdFrom').addEventListener('change', e => { gdF.from = e.target.value; renderGoods(); });
+  $('gdTo').addEventListener('change', e => { gdF.to = e.target.value; renderGoods(); });
+  $('gdText').addEventListener('input', e => { gdF.text = e.target.value; renderGoods(); });
+  $('gdClear').addEventListener('click', () => { gdF = { group: 'all', member: 'all', from: '', to: '', text: '' }; renderGoods(); });
+  $('gdNewBtn').addEventListener('click', () => openGoodsForm({ id: '', date: todayStr(), name: '', price: '', qty: 1, group: gdF.group === 'all' ? '' : gdF.group, member: gdF.member === 'all' ? '' : gdF.member, memo: '', liveId: '', _origLiveId: '' }));
+  $('gdList').addEventListener('click', async e => {
+    const ed = e.target.closest('[data-gd-edit]'), del = e.target.closest('[data-gd-del]');
+    if (ed) { const x = goodsItems.find(y => y.id === ed.dataset.gdEdit); if (x) { if (x.hasImage && !goodsThumbMap.has(x.id)) { try { await GoodsImg.loadThumbs(); } catch (err) { } } openGoodsForm({ ...x, price: x.price == null ? '' : x.price, _saved: true, _origLiveId: x.liveId || '' }); } return; }
+    if (del) { const x = goodsItems.find(y => y.id === del.dataset.gdDel); if (x && await confirmBox(`「${x.name}」を消しますか？元に戻せません。`)) { await goodsRemove(x.id); toast('グッズを消しました'); } }
+  });
+  $('gdFormBox').addEventListener('click', e => {
+    if (e.target.id === 'gdFSave') goodsFormSave();
+    else if (e.target.id === 'gdFCancel') { goodsForm = null; renderGoodsForm(); }
+    else if (e.target.id === 'gdFImgBtn') $('gdTabImgFile').click();
+    else if (e.target.id === 'gdFImgDel' && goodsForm) { goodsFormRead(); goodsForm._thumb = ''; goodsForm._full = ''; goodsForm._imgDel = true; renderGoodsForm(); }
+  });
+  $('gdFormBox').addEventListener('change', e => {
+    // ライブを選んだら、購入日とグループをそのライブに合わせる
+    if (e.target.id === 'gdFLive' && e.target.value) {
+      const d = liveData.find(x => x.id === e.target.value);
+      if (d) { if (d.date) $('gdFDate').value = d.date; if (d.group) $('gdFGroup').value = d.group; }
+    }
+    goodsFormRead();
+  });
+  $('gdFormBox').addEventListener('input', goodsFormRead);
+  $('gdTabImgFile').addEventListener('change', async e => {
+    const file = e.target.files[0]; e.target.value = '';
+    if (!file || !goodsForm) return;
+    goodsFormRead();
+    try { const img = await gdReadImage(file); goodsForm._thumb = img.thumb; goodsForm._full = img.full; goodsForm._imgDel = false; renderGoodsForm(); }
+    catch (err) { toast('画像を読み込めませんでした（JPEG・PNG の画像を選んでください）', 'error'); }
+  });
+
+  // ----- ライブ記録フォームのグッズ欄（ステージ・部ごと） -----
+  var currentGoods = [], formGoodsDeleted = new Set(), gdImgTarget = -1;
+  function renderGoodsFormList() {
+    const box = $('goodsFormList'); if (!box) return;
+    box.innerHTML = currentGoods.length ? currentGoods.map((g, i) => {
+      const thumb = g._thumb || (!g._imgDel ? gdSrc(goodsThumbMap.get(g.id)) : '');
+      return `<div class="gd-edit">
+        <div class="gd-grid">
+          <div><label class="lbl">グッズ名</label><input class="field" data-gd-i="${i}" data-gd-f="name" value="${esc(g.name || '')}" placeholder="例: Tシャツ"></div>
+          <div><label class="lbl">価格（1個・円。空欄可）</label><input class="field" type="number" min="0" step="1" data-gd-i="${i}" data-gd-f="price" value="${g.price == null ? '' : esc(g.price)}" placeholder="例: 3000"></div>
+          <div><label class="lbl">個数</label><input class="field" type="number" min="1" step="1" data-gd-i="${i}" data-gd-f="qty" value="${esc(goodsQty(g))}"></div>
+          <div><label class="lbl">メンバー（任意）</label><input class="field" data-gd-i="${i}" data-gd-f="member" value="${esc(g.member || '')}" placeholder="一部で候補表示"></div>
+          <div><label class="lbl">メモ</label><input class="field" data-gd-i="${i}" data-gd-f="memo" value="${esc(g.memo || '')}"></div>
+        </div>
+        <div class="row" style="flex-wrap:wrap;align-items:center;gap:8px">
+          ${thumb ? `<img class="gd-thumb" src="${esc(thumb)}" alt="グッズの画像">` : ''}
+          <button type="button" class="btn sm" data-gd-img="${i}">${thumb ? '画像を変える' : '画像を追加'}</button>
+          ${thumb ? `<button type="button" class="btn sm danger" data-gd-imgdel="${i}">画像を消す</button>` : ''}
+          <span class="gd-amt">${esc(gdAmountText(goodsNorm(g)))}</span>
+          <button type="button" class="btn sm danger" data-gd-rowdel="${i}">このグッズを外す</button>
+        </div></div>`;
+    }).join('') : '<p class="hint" style="margin:0">まだありません。「＋グッズを追加」で入れられます（保存はライブの「保存する」「更新する」と一緒です）。</p>';
+    box.querySelectorAll('[data-gd-f="member"]').forEach(inp => attachAutocomplete(inp, () => [...new Set([...gItems('member', curGroup()), ...goodsItems.map(x => x.member).filter(Boolean)])]));
+  }
+  $('addGoodsBtn').addEventListener('click', () => {
+    currentGoods.push({ id: genId(), name: '', price: '', qty: 1, member: '', memo: '', hasImage: false });
+    renderGoodsFormList();
+    const inp = $('goodsFormList').querySelector(`[data-gd-i="${currentGoods.length - 1}"][data-gd-f="name"]`);
+    if (inp) inp.focus();
+  });
+  const gdRowSync = e => {
+    const inp = e.target.closest('[data-gd-f]'); if (!inp) return;
+    const g = currentGoods[+inp.dataset.gdI]; if (g) g[inp.dataset.gdF] = inp.value;
+  };
+  $('goodsFormList').addEventListener('input', gdRowSync);
+  $('goodsFormList').addEventListener('change', gdRowSync); // 候補から選んだとき（changeだけが来る）も反映する
+  $('goodsFormList').addEventListener('click', async e => {
+    const img = e.target.closest('[data-gd-img]'), imgDel = e.target.closest('[data-gd-imgdel]'), rowDel = e.target.closest('[data-gd-rowdel]');
+    if (img) { gdImgTarget = +img.dataset.gdImg; $('goodsImgFile').click(); return; }
+    if (imgDel) { const g = currentGoods[+imgDel.dataset.gdImgdel]; if (g) { g._thumb = ''; g._full = ''; g._imgDel = true; renderGoodsFormList(); } return; }
+    if (rowDel) {
+      const g = currentGoods[+rowDel.dataset.gdRowdel]; if (!g) return;
+      if (g._saved && !await confirmBox(`「${g.name || 'グッズ'}」を外しますか？ライブを保存すると、このグッズの記録も消えます。`)) return;
+      if (g._saved) formGoodsDeleted.add(g.id);
+      currentGoods.splice(+rowDel.dataset.gdRowdel, 1);
+      renderGoodsFormList();
+    }
+  });
+  $('goodsImgFile').addEventListener('change', async e => {
+    const file = e.target.files[0]; e.target.value = '';
+    const g = currentGoods[gdImgTarget];
+    if (!file || !g) return;
+    try { const img = await gdReadImage(file); g._thumb = img.thumb; g._full = img.full; g._imgDel = false; renderGoodsFormList(); }
+    catch (err) { toast('画像を読み込めませんでした（JPEG・PNG の画像を選んでください）', 'error'); }
+  });
   // ================= ベストセトリ・ベストライブ（年×グループごと、自分だけの設定。users/自分のID/meta/yearBest） =================
   // { years: { '2026': { all: { setlist: ライブID, live: ライブID }, groups: { グループ名: { setlist, live } } } }, at }
   // 以前の形 { '2026': { setlist, live } } は「すべて」として引き継ぐ。推しメンと同じく端末とアカウントの両方に保存する
@@ -3513,6 +3881,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const nm = multi ? `（${$('partLabel').value.trim() || partName(formParts[activePart], activePart)}）` : '';
     $('costumeLabel').textContent = live ? `衣装${nm}` : '衣装（チェキの衣装・任意）';
     $('chekiHead').textContent = `チェキ${nm}`;
+    $('goodsHead').textContent = `グッズ${nm}`;
     $('setlistLabel').textContent = `セットリスト${nm}（1行に1曲）`;
   }
   // ----- 記録の種類の切り替え -----
@@ -3571,14 +3940,15 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   function savePartFromForm() {
     const keep = formParts[activePart] || {};
     formParts[activePart] = { ...(keep.pid ? { pid: keep.pid } : {}), ...(keep.att !== undefined ? { att: keep.att } : {}), label: $('partLabel').value.trim(), costume: F.costume.value.trim(), setlist: F.setlist.value,
-      chekiDetails: clone(currentCheki), chekiTweets: clone(currentChekiTweets) };
+      chekiDetails: clone(currentCheki), chekiTweets: clone(currentChekiTweets), goods: clone(currentGoods) };
   }
   function loadPartToForm(i) {
     activePart = Math.max(0, Math.min(i, formParts.length - 1));
     const p = formParts[activePart];
     $('partLabel').value = p.label || ''; F.costume.value = p.costume || ''; F.setlist.value = p.setlist || '';
     currentCheki = clone(p.chekiDetails || []); currentChekiTweets = clone(p.chekiTweets || []);
-    renderCheki(); renderChekiTweets(); renderCostumePreview(); renderPartTabs();
+    currentGoods = clone(p.goods || []);
+    renderCheki(); renderChekiTweets(); renderGoodsFormList(); renderCostumePreview(); renderPartTabs();
   }
   function renderPartTabs() {
     const multi = formParts.length > 1;
@@ -3590,7 +3960,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     }).join('');
     const now = $('partNow');
     now.hidden = !multi;
-    now.textContent = multi ? `▼ ここから下は「${$('partLabel').value.trim() || partName(formParts[activePart], activePart)}」の衣装・チェキ・セットリストです` : '';
+    now.textContent = multi ? `▼ ここから下は「${$('partLabel').value.trim() || partName(formParts[activePart], activePart)}」の衣装・チェキ・グッズ・セットリストです` : '';
     renderPartAtt();
     updatePartHeads();
   }
@@ -3606,13 +3976,14 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     formParts.push({ ...emptyPartSafe(), att: $('liveAttended').checked });
     loadPartToForm(formParts.length - 1);
     $('partLabel').focus();
-    toast('ステージを追加しました。ステージ名と、このステージの衣装・チェキ・セットリストを入力してください');
+    toast('ステージを追加しました。ステージ名と、このステージの衣装・チェキ・グッズ・セットリストを入力してください');
   });
   $('delPartBtn').addEventListener('click', async () => {
     savePartFromForm();
     const p = formParts[activePart];
-    const hasData = p.costume || splitSongs(p.setlist).length || p.chekiDetails.some(c => (+c.count || 0) > 0) || p.chekiTweets.length;
-    if (hasData && !await confirmBox(`「${partName(p, activePart)}」を削除しますか？このステージの衣装・チェキ・セットリストも消えます。`)) return;
+    const hasData = p.costume || splitSongs(p.setlist).length || p.chekiDetails.some(c => (+c.count || 0) > 0) || p.chekiTweets.length || (p.goods || []).length;
+    if (hasData && !await confirmBox(`「${partName(p, activePart)}」を削除しますか？このステージの衣装・チェキ・グッズ・セットリストも消えます。`)) return;
+    (p.goods || []).forEach(g => { if (g._saved) formGoodsDeleted.add(g.id); }); // 保存したときにグッズも消す
     formParts.splice(activePart, 1);
     if (!formParts.length) formParts = [emptyPartSafe()];
     if (formParts.length > 1) $('liveAttended').checked = formParts.some(p => p.att === undefined ? $('liveAttended').checked : p.att !== false);
@@ -3627,7 +3998,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     savePartFromForm();
     // チェキは0枚（推しメンの空欄など）を捨てる。何も入っていないステージは捨てる
     const cleanParts = formParts.map(p => ({ ...p, chekiDetails: (p.chekiDetails || []).map(c => ({ name: c.name, count: parseInt(c.count, 10) || 0 })).filter(c => c.count > 0) }));
-    const parts = cleanParts.filter((p, i) => cleanParts.length === 1 || p.label || p.costume || splitSongs(p.setlist).length || p.chekiDetails.length || p.chekiTweets.length);
+    const parts = cleanParts.filter((p, i) => cleanParts.length === 1 || p.label || p.costume || splitSongs(p.setlist).length || p.chekiDetails.length || p.chekiTweets.length || (p.goods || []).some(g => String(g.name || '').trim()));
     const kind = getKind(), live = kind === 'live';
     // ステージ別の「行った」：2ステージ以上のときだけ partsAttended を作る。pid のないステージには付ける（共有ライブで作った人以外は共有の内容を変えられないので付けない）
     let partsAtt = null;
@@ -3655,10 +4026,27 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const missing = [['日付', entry.date], ['グループ', entry.group], ...(editingId ? [] : [live ? ['セットリスト', entry.setlist] : ['チェキ（相手と枚数）', entry.chekiDetails.length]])]
       .filter(([, v]) => !v).map(([k]) => k);
     if (missing.length) { toast(`${missing.join('・')}を入力してください`, 'error'); return; }
+    // グッズ（ステージ・部ごと。自分だけの記録として、ライブとは別に保存する。ver 5.19.0〜）
+    const gdRows = []; let gdErr = '';
+    cleanParts.forEach(p => { const pi = Math.max(0, parts.indexOf(p)); (p.goods || []).forEach(g => {
+      if (!String(g.name || '').trim()) {
+        if ((g.price !== '' && g.price != null) || String(g.member || '').trim() || String(g.memo || '').trim() || g._thumb) gdErr = 'グッズ名を入力してください';
+        return;
+      }
+      if (g.price !== '' && g.price != null && (!isFinite(+g.price) || +g.price < 0)) gdErr = 'グッズの価格は0以上の数字で入力してください';
+      gdRows.push({ g, pi, label: p.label || '' });
+    }); });
+    if (gdErr) { toast(gdErr, 'error'); return; }
+    if (gdRows.length && !Store.uid) { toast('グッズはログインしているときだけ保存できます', 'error'); return; }
     const wasEdit = !!editingId;
     const donePending = pendingEditId, donePendingData = pendingEditData;
     const back = entryBack;
     const ckToSave = ckStage.slice(), ckInfo = { liveId: entry.id, group: entry.group, date: entry.date };
+    const gdToSave = gdRows.map(({ g, pi, label }) => ({
+      item: { ...g, date: entry.date, group: entry.group, liveId: entry.id, partLabel: parts.length > 1 ? label : '', partIndex: pi },
+      img: g._thumb ? { thumb: g._thumb, full: g._full } : null, imgDel: !!g._imgDel,
+    }));
+    const gdToDelete = [...formGoodsDeleted].filter(id => !gdToSave.some(x => x.item.id === id));
     let learned = '';
     if (tweetAccount && entry.group && !groupOfAccount(tweetAccount)) {
       cand.accounts[tweetAccount] = entry.group; Store.saveCandidates();
@@ -3675,7 +4063,10 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     if (donePendingData) { const ms = mergeSrc(entry.src, donePendingData); if (ms) entry.src = ms; }
     resetForm();
     const saved = Store.putLive(entry);
+    if (gdToSave.length) learned += `。グッズ${gdToSave.length}件も保存しました`;
     if (saved) toast((wasEdit ? '更新しました' : '保存しました') + learned);
+    gdToSave.forEach(x => goodsPersist(x.item, x.img, x.imgDel));
+    gdToDelete.forEach(id => goodsRemove(id));
     if (ckToSave.length) { if (saved) ckUpload(ckToSave, ckInfo); else toast('記録を保存できなかったため、チェキの画像も保存していません', 'error'); }
     // 「ライブ記録」などから開いたときは、保存したら戻って、いま保存したライブを見せる（確認待ちから開いたときは今までどおり確認待ちへ）
     if (back && !donePending) { entryBack = null; renderEntryBack(); if (back.tab === 'list' && saved) focusLive(entry.id); else showTab(back.tab); }
@@ -3708,7 +4099,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     currentCheki = []; chekiRemoved = new Set(); currentMembers = []; currentLineup = ''; lineupManual = false; currentChekiTweets = []; renderChekiTweets();
     tweetAccount = ''; lastFetched = ''; currentHints = []; renderHints([]); $('parseResult').hidden = true; $('tweetUrl').value = ''; $('tweetText').value = '';
     loadedTweets = []; if (typeof renderLoaded === 'function') renderLoaded();
-    formParts = [emptyPartSafe()]; activePart = 0; renderPartTabs();
+    formParts = [emptyPartSafe()]; activePart = 0; currentGoods = []; formGoodsDeleted = new Set(); renderPartTabs(); renderGoodsFormList();
     setKind('live');
     $('liveAttended').checked = scope === 'mine'; applyAttend();
     renderCheki(); refreshLineupSelect(false);
@@ -3722,7 +4113,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   }
   // 修正フォームを開いた時点の中身（「もどる」で、何も変えていなければ編集をそのまま閉じるため）
   let editSnapshot = '';
-  const formSnapshot = () => JSON.stringify([...document.querySelectorAll('#liveEntryForm input, #liveEntryForm textarea, #liveEntryForm select')].map(el => el.type === 'checkbox' || el.type === 'radio' ? el.checked : el.value).concat([currentCheki, currentMembers, currentLineup]));
+  const formSnapshot = () => JSON.stringify([...document.querySelectorAll('#liveEntryForm input, #liveEntryForm textarea, #liveEntryForm select')].map(el => el.type === 'checkbox' || el.type === 'radio' ? el.checked : el.value).concat([currentCheki, currentMembers, currentLineup, [...formGoodsDeleted]]));
   const formChangedSinceOpen = () => formSnapshot() !== editSnapshot;
   function editLive(id) {
     const d = liveData.find(x => x.id === id);
@@ -3738,7 +4129,12 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     currentMembers = [...(d.members || [])]; chekiRemoved = new Set();
     $('noCheki').checked = !!d.noCheki;
     $('liveAttended').checked = attended(d);
-    formParts = clone(partsOf(d)).map((p, i, a) => ({ ...p, att: partAtt(d, p, i, a) })); loadPartToForm(0);
+    formGoodsDeleted = new Set();
+    const gdOfLive = goodsOfLive(id);
+    formParts = clone(partsOf(d)).map((p, i, a) => ({ ...p, att: partAtt(d, p, i, a),
+      goods: gdOfLive.filter(x => (x.partIndex != null && x.partIndex < a.length ? x.partIndex === i : i === 0)).map(x => ({ ...x, price: x.price == null ? '' : x.price, _saved: true })) }));
+    loadPartToForm(0);
+    if (gdOfLive.some(x => x.hasImage)) GoodsImg.loadThumbsForLive(id).then(() => renderGoodsFormList()).catch(e => console.warn('グッズの画像を読めませんでした', e));
     $('shareMemo').checked = !!d.shareMemo; $('shareCheki').checked = !!d.shareCheki;
     setKind(kindOf(d));
     currentLineup = liveLineup.get(d.id) || ''; lineupManual = true;
@@ -3793,7 +4189,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         <span class="name">${esc(d.liveName || d.liveType || 'ライブ')}</span>
         <span class="sub">${scope === 'all' ? (attended(d) ? '<span class="tag att">行った</span>' : '<span class="tag noatt">行っていない</span>') : ''}${isLive(d) && !hasSetlist(d) ? '<span class="tag nosl">セトリ未記入</span>' : ''}${d.liveType ? `<span class="tag">${esc(d.liveType)}</span>` : ''}<span class="tag parts">${ps.length}ステージ</span><b>${esc(d.group || '—')}</b> ／ ${esc(d.venue || '会場未記録')}</span>
         ${memberLine(d)}
-        ${ps.map((p, i) => `<div class="part-block"><span class="plabel">${esc(partName(p, i))}${isLive(d) ? (partAtt(d, p, i, ps) ? '<span class="tag att">行った</span>' : '<span class="tag noatt">行っていない</span>') : ''}${p.costume ? `<span class="note" style="font-weight:400;color:var(--muted)"> ／ 衣装: ${esc(p.costume)}</span>` : ''}</span>${partHTML(d, p, deleted, false)}${deleted ? '' : `<div><button type="button" class="btn sm" data-act="cheki-part" data-id="${esc(d.id)}" data-part="${i}">＋このステージのチェキを追加</button></div>`}</div>`).join('')}
+        ${ps.map((p, i) => `<div class="part-block"><span class="plabel">${esc(partName(p, i))}${isLive(d) ? (partAtt(d, p, i, ps) ? '<span class="tag att">行った</span>' : '<span class="tag noatt">行っていない</span>') : ''}${p.costume ? `<span class="note" style="font-weight:400;color:var(--muted)"> ／ 衣装: ${esc(p.costume)}</span>` : ''}</span>${partHTML(d, p, deleted, false)}${goodsLineHTML(d, i)}${deleted ? '' : `<div><button type="button" class="btn sm" data-act="cheki-part" data-id="${esc(d.id)}" data-part="${i}">＋このステージのチェキを追加</button></div>`}</div>`).join('')}
+        ${goodsLineHTML(d, null)}
         ${deleted ? '' : memoHTML(d) + spaceNotesHTML(d)}
       </div>
       <div class="btns">${btns}</div>
@@ -3810,6 +4207,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         <span class="name">${esc(d.liveName || KIND_LABEL[k])}</span>
         <span class="sub"><span class="tag kind-${k}">${KIND_LABEL[k]}</span><b>${esc(d.group || '—')}</b>${k === 'cheki' && d.venue ? ` ／ ${esc(d.venue)}` : ''}${d.costume ? ` ／ 衣装: ${esc(d.costume)}` : ''} ／ チェキ ${chekiSum(d)}枚</span>
         ${partHTML(d, partsOf(d)[0], deleted, false).replace(/<details><summary>セットリスト[\s\S]*?<\/details>/, '')}
+        ${goodsLineHTML(d)}
         ${deleted ? '' : memoHTML(d) + spaceNotesHTML(d)}
       </div>
       <div class="btns">${btns}</div>
@@ -3828,6 +4226,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         ${d.costume && !deleted && imgsOf(d.group, d.costume).length ? `<div class="thumbs">${imgsOf(d.group, d.costume).slice(0, 4).map(x => thumbTag(x, 'sm')).join('')}</div>` : ''}
         ${memberLine(d)}
         ${cheki ? `<span class="sub">チェキ: ${cheki}</span>` : d.noCheki ? '<span class="sub">チェキ: とらなかった</span>' : ''}
+        ${goodsLineHTML(d)}
         ${!deleted && d.chekiTweets && d.chekiTweets.length ? `<details class="tweets"><summary>チェキツイート（${d.chekiTweets.length}件）</summary><div class="tweet-embeds">${d.chekiTweets.map(t => `<a href="${esc(t.url)}" target="_blank" rel="noopener" data-tweet="${esc(tweetId(t.url))}">${esc(t.text ? (t.text.length > 60 ? t.text.slice(0, 60) + '…' : t.text) : t.url)}</a>`).join('')}</div></details>` : ''}
         ${deleted ? '' : `<details><summary>セットリスト（${songs.length}曲）</summary><ol>${songs.map(s => `<li>${esc(s)}</li>`).join('')}</ol></details>`}
         ${deleted ? '' : memoHTML(d) + spaceNotesHTML(d)}
@@ -6862,7 +7261,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const tags = [ds > todayStr() ? '<span class="tag">これから</span>' : '', scope === 'all' ? (attended(d) ? '<span class="tag att">行った</span>' : '<span class="tag noatt">行っていない</span>') : '',
       d.liveType ? `<span class="tag">${esc(d.liveType)}</span>` : '', k !== 'live' ? `<span class="tag kind-${k}">${KIND_LABEL[k]}</span>` : '', ps.length > 1 ? `<span class="tag parts">${ps.length}ステージ</span>` : '',
       k === 'live' && !songs.length && ds <= todayStr() ? '<span class="tag nosl">セトリ未記入</span>' : ''].join('');
-    const sub = [d.venue, costumes.length ? '衣装: ' + costumes.join('／') : '', ck ? `チェキ ${ck}枚` : (d.noCheki ? 'チェキなし' : '')].filter(Boolean).map(esc).join(' ・ ');
+    const gd = goodsOfLive(d.id);
+    const sub = [d.venue, costumes.length ? '衣装: ' + costumes.join('／') : '', ck ? `チェキ ${ck}枚` : (d.noCheki ? 'チェキなし' : ''), gd.length ? `グッズ ${gd.length}件 ${yen(goodsTotal(gd))}` : ''].filter(Boolean).map(esc).join(' ・ ');
     return `<article class="oc-item${scope === 'all' && !attended(d) ? ' noatt' : ''}" style="${gStyle(d.group)}">
       <div class="row" style="align-items:center;gap:6px;flex-wrap:wrap"><span class="oc-g"><i></i>${esc(d.group || '—')}</span>${tags}</div>
       <div class="oc-name">${esc(d.liveName || d.liveType || KIND_LABEL[k])}</div>
@@ -6985,6 +7385,11 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.19.0', date: '2026/12/25', items: [
+      'グッズも記録できるようにした（Issue #55）：ライブ記録のチェキ欄と並んで「グッズ」欄を追加（ステージ・部ごと）。1件ごとにグッズ名・価格（1個の値段。空欄可）・個数・メンバー（任意）・メモ・画像（圧縮して保存）を入れられ、ライブの保存・更新と一緒に保存する',
+      '「グッズ」タブを追加：グッズだけを集めて表示し、グループ・メンバー・期間・グッズ名で絞り込める。表示中の購入合計金額も出す。通販などライブに紐付かない購入も、日付だけ指定して単独で記録できる（ライブへの紐付けは任意）',
+      'グッズは自分だけの記録（共有スペースのほかの人には見えない。公開切り替えはない）。ライブ一覧・カレンダーのその日の詳細にも、そのライブのグッズと合計を出す',
+    ] },
     { v: '5.18.1', date: '2026/12/25', items: [
       'カバー曲の照合を直した：通常曲「曲名」の登録だけでは、確認待ちの「曲名(カバー)」を既知曲として扱わないようにした（同名の自曲とカバーを区別する）。「曲名(カバー)」登録には注記なし・(カバー)付きのどちらでも当たるのは今までどおり。同名の自曲とカバーが両方登録されているとき、確定するセトリの表記は完全一致の登録に寄せる',
     ] },
@@ -9107,6 +9512,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     look() { if (typeof renderLook === 'function') { populateFilters(); renderLook(); } }, // 振り返りはUI版だけにある
     ranking() { populateFilters(); renderRankings(); renderSummary(); },
     cheki() { populateFilters(); renderChekiBulk(); }, // グループの初期値に絞り込みのグループを使う
+    goods() { renderGoods(); }, // グッズ（ver 5.19.0〜）
     manage() { renderManage(); renderOshiManage(); renderGroupColors(); renderShare(); },
     oshi() { renderOshiDiary(); }, // 推しメンタブ（ver 5.12.0〜）
     menu() { renderMenu(); }, // メニュー（ver 5.12.0〜）
@@ -9157,7 +9563,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
 
   // 初期表示
   setTimeout(() => setScope(scope), 0);
-  renderMembers(); renderCheki();
+  renderMembers(); renderCheki(); renderGoodsFormList();
   // ver 5.12.0〜：開いたときはライブ記録（真ん中）。引っぱって更新など、同じ画面で読み込み直したときは前に見ていたタブのまま
   try { const t = sessionStorage.getItem('setori-tab-open') ? localStorage.getItem('setori-tab') : ''; showTab(t && $('tab-' + t) ? t : 'list'); } catch (e) { showTab('list'); }
   renderAll();
