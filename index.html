@@ -610,6 +610,18 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
   .gd-edit { display: flex; flex-direction: column; gap: 6px; border: 1px dashed var(--line); border-radius: var(--r); padding: 8px 10px; }
   .gd-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 6px; }
   .gd-total { font-family: var(--f-display); font-size: 1.15rem; }
+
+  /* ===== 画像からセトリを読み込む（OCR。ver 5.20.0〜） ===== */
+  .ocr-panel { margin-top: 8px; padding: 10px; border: 1px dashed var(--line); border-radius: var(--r); display: flex; flex-direction: column; gap: 8px; }
+  .ocr-panel[hidden] { display: none; }
+  .ocr-list { display: flex; flex-direction: column; gap: 6px; }
+  .ocr-row { display: flex; align-items: center; gap: 6px; }
+  .ocr-row .ocr-n { color: var(--muted); font-size: .82rem; min-width: 1.6em; text-align: right; flex: 0 0 auto; }
+  .ocr-row .ocr-in { flex: 1 1 auto; min-width: 0; }
+  .ocr-row .tag { flex: 0 0 auto; margin-right: 0; }
+  .ocr-known { color: var(--accent); font-weight: 700; }
+  .ocr-img-box { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+  .ocr-img-box:empty { display: none; }
 </style>
 <style id="sp-layout">
 /* ===== スマホ幅のレイアウト（ver 5.15.0〜）。広い画面（701px以上）の見た目は変えない ===== */
@@ -828,7 +840,7 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
     <form id="liveEntryForm" class="panel" autocomplete="off">
       <h2 id="formTitle">ライブを記録</h2>
       <details id="srcPanel" class="src-panel" open hidden>
-        <summary><b>元の情報（ツイート・TimeTree）</b> <span class="hint">見比べながら直せます</span></summary>
+        <summary><b>元の情報（ツイート・TimeTree・セトリの画像）</b> <span class="hint">見比べながら直せます</span></summary>
         <div id="srcBody"></div>
       </details>
       <div class="kindbar" role="radiogroup" aria-label="記録の種類">
@@ -931,6 +943,25 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
           <div class="grow"><input id="addSongInput" class="field" placeholder="既存の曲を追加（一部を入力すると候補が出ます）"></div>
           <button type="button" id="addSongButton" class="btn">追加</button>
         </div>
+        <div class="row" style="margin-top:8px;flex-wrap:wrap;align-items:center;gap:6px">
+          <button type="button" id="ocrBtn" class="btn sm">画像からセトリを読み込む</button>
+          <textarea id="ocrPaste" class="field ck-paste" rows="1" placeholder="ここに画像を貼り付け" aria-label="セトリの画像を貼り付ける"></textarea>
+          <span class="hint" style="margin:0">セトリの画像・スクショを選ぶと曲名の候補を出します（確認してから反映します。自動では入れません）</span>
+        </div>
+        <input type="file" id="ocrFile" accept="image/*" hidden>
+        <div id="ocrPanel" class="ocr-panel" hidden>
+          <div class="row" style="flex-wrap:wrap;align-items:center;gap:6px"><b>画像から読み取った曲名の候補</b><span id="ocrStatus" class="hint" style="margin:0"></span></div>
+          <div id="ocrList" class="ocr-list"></div>
+          <div class="row" style="flex-wrap:wrap;gap:6px">
+            <button type="button" id="ocrAddRow" class="btn sm">＋行を追加</button>
+            <button type="button" id="ocrReplace" class="btn sm primary">候補をセトリ欄に入れる（置き換え）</button>
+            <button type="button" id="ocrAppend" class="btn sm">セトリ欄の末尾に追加</button>
+            <button type="button" id="ocrClose" class="btn sm">閉じる（候補を破棄）</button>
+          </div>
+          <label class="hint" style="margin:0"><input type="checkbox" id="ocrSaveImg" checked> 読み取り元の画像を「元の情報」として保存する（自分だけの記録。共有スペースのほかの人には見えません。「保存する」「更新する」を押したときに保存します）</label>
+          <details><summary class="hint">読み取った文字そのまま</summary><div id="ocrRaw" class="src-text"></div></details>
+        </div>
+        <div id="ocrImgBox" class="ocr-img-box"></div>
       </div>
 
       <div><label class="lbl" for="liveMemo">ライブメモ</label><textarea id="liveMemo" class="field" rows="3" placeholder="感想・特典会のことなど"></textarea>
@@ -2025,6 +2056,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         this.dataGen++; this.logs = []; this.seenLogs = {}; this.autoCheck = {}; this.autoCheckLoaded = false;
         this.loaded = { lives: false, cand: false, pending: false, personal: false, logs: false };
         showAuth(user); ChekiImg.reset(user && user.uid); ckStage = []; ckSaved = []; ckSavedFor = ''; // チェキの画像：前の人の分を残さない
+        OcrImg.reset(user && user.uid); ocrStage = []; ocrSaved = []; ocrSavedFor = ''; ocrCands = []; ocrCurTmp = ''; ocrRawText = ''; ocrShowPanel = false; // セトリの元の画像：前の人の分を残さない（ver 5.20.0〜）
         goodsUser(user && user.uid); // グッズ：前の人の分を残さない
         if (!user) { this.uid = null; this.mode = 'signedout'; setSync(); devMemoUser(null); oshiUser(null); diaryUser(null); yearBestUser(null); goodsUser(null); renderAll(); Object.keys(TAB_DRAW).forEach(drawTab); return; } // ログアウトしたら、開いていないタブにも前の人の内容を残さない
         this.uid = user.uid; this.mode = 'cloud'; setSync();
@@ -2698,6 +2730,45 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       if (uid !== this.uid) return { n: 0, bytes: 0 };
       this.stats = { n: s.data().n || 0, bytes: s.data().b || 0 };
       return this.stats;
+    },
+  };
+
+  // ================= セトリの元の画像（ver 5.20.0〜。自分だけ：users/自分のID/setlistSrcThumbs・setlistSrcFull） =================
+  // 画像からセトリを読み込んだときの読み取り元。チェキの画像と同じ方式（サムネ長辺240px・原寸長辺1200pxに分けて保存）。
+  // 共有スペースに入っていても、いつも個人の場所に書く（共有の記録・src には入れない）。起動時には読まない
+  const OcrImg = {
+    uid: null, items: new Map(),
+    reset(uid) { this.uid = uid || null; this.items = new Map(); },
+    async list(liveId) {
+      const uid = this.uid; if (!uid || !liveId) return [];
+      const s = await getDocs(query(collection(fs, 'users', uid, 'setlistSrcThumbs'), where('liveId', '==', liveId)));
+      if (uid !== this.uid) return [];
+      const out = s.docs.map(d => ({ ...d.data(), id: d.id }));
+      out.forEach(m => this.items.set(m.id, m));
+      out.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+      return out;
+    },
+    async put(info, thumb, full) {
+      const uid = this.uid; if (!uid) throw new Error('signed-out');
+      const id = genId();
+      const m = { liveId: info.liveId, group: info.group || '', date: info.date || '', partLabel: info.partLabel || '', text: String(info.text || '').slice(0, 4000), thumb, bytes: thumb.length + full.length, createdAt: Date.now() };
+      await setDoc(doc(fs, 'users', uid, 'setlistSrcFull', id), { data: full, liveId: info.liveId });
+      await setDoc(doc(fs, 'users', uid, 'setlistSrcThumbs', id), m);
+      if (uid !== this.uid) return null;
+      const x = { ...m, id };
+      this.items.set(id, x);
+      return x;
+    },
+    async del(id) {
+      const uid = this.uid; if (!uid) throw new Error('signed-out');
+      await deleteDoc(doc(fs, 'users', uid, 'setlistSrcThumbs', id));
+      await deleteDoc(doc(fs, 'users', uid, 'setlistSrcFull', id));
+      if (uid === this.uid) this.items.delete(id);
+    },
+    async getFull(id) {
+      if (!this.uid) return '';
+      const s = await getDoc(doc(fs, 'users', this.uid, 'setlistSrcFull', id));
+      return s.exists() ? s.data().data : '';
     },
   };
 
@@ -4042,6 +4113,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const donePending = pendingEditId, donePendingData = pendingEditData;
     const back = entryBack;
     const ckToSave = ckStage.slice(), ckInfo = { liveId: entry.id, group: entry.group, date: entry.date };
+    const ocrToSave = ocrStage.filter(m => m.save), ocrInfo = { liveId: entry.id, group: entry.group, date: entry.date }; // セトリの元の画像（ver 5.20.0〜）
     const gdToSave = gdRows.map(({ g, pi, label }) => ({
       item: { ...g, date: entry.date, group: entry.group, liveId: entry.id, partLabel: parts.length > 1 ? label : '', partIndex: pi },
       img: g._thumb ? { thumb: g._thumb, full: g._full } : null, imgDel: !!g._imgDel,
@@ -4068,6 +4140,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     gdToSave.forEach(x => goodsPersist(x.item, x.img, x.imgDel));
     gdToDelete.forEach(id => goodsRemove(id));
     if (ckToSave.length) { if (saved) ckUpload(ckToSave, ckInfo); else toast('記録を保存できなかったため、チェキの画像も保存していません', 'error'); }
+    if (ocrToSave.length) { if (saved) ocrUpload(ocrToSave, ocrInfo); else toast('記録を保存できなかったため、セトリの元の画像も保存していません', 'error'); }
     // 「ライブ記録」などから開いたときは、保存したら戻って、いま保存したライブを見せる（確認待ちから開いたときは今までどおり確認待ちへ）
     if (back && !donePending) { entryBack = null; renderEntryBack(); if (back.tab === 'list' && saved) focusLive(entry.id); else showTab(back.tab); }
     if (donePending) {
@@ -4110,10 +4183,11 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     $('chekiCountInput').value = '1';
     costumeAuto = ''; typeAuto = ''; $('costumeHint').textContent = '';
     ckStage = []; ckSaved = []; ckSavedFor = ''; renderCkImgs();
+    ocrStage = []; ocrSaved = []; ocrSavedFor = ''; ocrCands = []; ocrCurTmp = ''; ocrRawText = ''; ocrShowPanel = false; if (typeof renderOcrPanel === 'function') { $('ocrStatus').textContent = ''; renderOcrPanel(); } // 画像からセトリ（ver 5.20.0〜）
   }
   // 修正フォームを開いた時点の中身（「もどる」で、何も変えていなければ編集をそのまま閉じるため）
   let editSnapshot = '';
-  const formSnapshot = () => JSON.stringify([...document.querySelectorAll('#liveEntryForm input, #liveEntryForm textarea, #liveEntryForm select')].map(el => el.type === 'checkbox' || el.type === 'radio' ? el.checked : el.value).concat([currentCheki, currentMembers, currentLineup, [...formGoodsDeleted]]));
+  const formSnapshot = () => JSON.stringify([...document.querySelectorAll('#liveEntryForm input, #liveEntryForm textarea, #liveEntryForm select')].map(el => el.type === 'checkbox' || el.type === 'radio' ? el.checked : el.value).concat([currentCheki, currentMembers, currentLineup, [...formGoodsDeleted], ocrStage.map(m => m.tmp)]));
   const formChangedSinceOpen = () => formSnapshot() !== editSnapshot;
   function editLive(id) {
     const d = liveData.find(x => x.id === id);
@@ -4141,6 +4215,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     renderCheki(); refreshLineupSelect(false);
     editingId = id;
     ckStage = []; ckLoadSaved(id);
+    ocrStage = []; ocrCands = []; ocrCurTmp = ''; ocrRawText = ''; ocrShowPanel = false; $('ocrStatus').textContent = ''; renderOcrPanel(); ocrLoadSaved(id); // 画像からセトリ（ver 5.20.0〜）
     $('submitButton').textContent = '更新する';
     $('formTitle').textContent = `編集中: ${d.date} ${d.liveName || d.liveType || KIND_LABEL[kindOf(d)]}`;
     $('cancelEditButton').hidden = false; $('editFloats').hidden = false;
@@ -6561,6 +6636,320 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     if (ng) toast(`記録は保存しました。チェキの画像 ${ng}枚は保存できませんでした${ok ? `（${ok}枚は保存）` : ''}。時間をおいて、修正から追加し直してください`, 'error');
     else toast(`チェキの画像を${ok}枚保存しました`);
   }
+  // ================= 画像からセトリを読み込む（OCR。ver 5.20.0〜。Issue #56） =================
+  // ・記録フォームのセトリ欄で画像を選ぶ（確認待ちの「フォームで確認・修正」も同じフォームなので、そちらでも使える）と、
+  //   ブラウザ内OCR（Tesseract.js。使うときだけCDNから読み込む）で文字を読み、曲名候補を順番付きで出す
+  // ・候補は自動でセトリ欄に入れない。確認・修正・並べ替え・除外してから「入れる／追加」で反映する（保存も自動でしない）
+  // ・曲マスタ照合は既存の正規化（normSong・songKey・songKeysOf。ver 5.16〜5.18）を再利用する。当たれば登録表記に寄せ、
+  //   未登録曲はそのまま候補に出す（曲マスタへの登録は、保存したときの既存の流れに任せる）
+  // ・読み取り元の画像は、チェックしたときだけ「元の情報」として個人領域（setlistSrcThumbs・setlistSrcFull）に保存する
+  // ・OCRが失敗・読めないときは手入力に倒す（フォームの内容は変えず、記録を妨げない）
+  var ocrStage = [], ocrSaved = [], ocrSavedFor = '', ocrBusy = false, ocrCands = [], ocrCurTmp = '', ocrRawText = '', ocrShowPanel = false;
+  var ocrWorkerP = null, ocrProgressFn = null;
+  const OCR_CDN = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+  // OCRの行の掃除：URL・ハッシュタグを外し、日本語の間にOCRが入れがちな空白を詰める
+  const ocrCleanLine = s => String(s || '')
+    .replace(/https?:\/\/\S+/g, ' ')
+    .replace(/[#＃][^\s#＃]+/g, ' ')
+    .replace(/([぀-ヿ㐀-鿿々ー])\s+(?=[぀-ヿ㐀-鿿々ー])/g, '$1')
+    .replace(/\s+/g, ' ').trim();
+  // 誤読の提案用：編集距離（短い曲名同士だけ比べる）
+  function ocrLev(a, b) {
+    const m = a.length, n = b.length;
+    if (!m) return n; if (!n) return m;
+    let prev = Array.from({ length: n + 1 }, (_, j) => j);
+    for (let i = 1; i <= m; i++) {
+      const cur = [i];
+      for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = cur;
+    }
+    return prev[n];
+  }
+  // 未登録の候補に近い登録曲が1つだけあれば「もしかして」として出す（自動では置き換えない）
+  function ocrSuggest(song, known) {
+    const k = norm(song);
+    if (k.length < 3) return '';
+    const maxD = k.length <= 5 ? 1 : 2;
+    let best = '', bestD = maxD + 1, tie = false;
+    (known || []).forEach(x => {
+      const kx = norm(x);
+      if (Math.abs(kx.length - k.length) > maxD) return;
+      const d = ocrLev(k, kx);
+      if (d < bestD) { bestD = d; best = x; tie = false; }
+      else if (d === bestD && x !== best) tie = true;
+    });
+    return best && !tie && bestD <= maxD ? best : '';
+  }
+  // OCRの文字 → 曲名候補（順番はそのまま）。known：曲マスタ（登録表記の一覧）、skip：グループ名・会場名など曲名でない行
+  function ocrSongCandidates(text, known, skip) {
+    const byKey = new Map();
+    (known || []).forEach(k => { const key = songKey(k); if (!byKey.has(key)) byKey.set(key, k); }); // 完全一致を優先
+    (known || []).forEach(k => songKeysOf(k).forEach(key => { if (!byKey.has(key)) byKey.set(key, k); })); // 「曲名(カバー)」登録への両表記照合（ver 5.18.0〜）
+    const skipKeys = new Set((skip || []).filter(Boolean).map(s => norm(s)));
+    const out = [];
+    String(text || '').split(/\r?\n/).forEach(rawLine => {
+      let line = ocrCleanLine(rawLine);
+      if (!line) return;
+      let numbered = false;
+      for (const re of SONG_PATTERNS) { const m = line.match(re); if (m && m[1]) { line = m[1].trim(); numbered = true; break; } }
+      line = stripBrackets(line.replace(/^[・･●○◆◇■□▶▷►♪♫♬※*＊\-－]+\s*/, ''));
+      if (!line || NOT_SONG.test(line)) return;
+      const song = normSong(line);
+      if (!song || NOT_SONG.test(song)) return;
+      const hit = byKey.get(songKey(song)) || null;
+      if (!hit) {
+        if (song.length < 2 || skipKeys.has(norm(song)) || !/[\p{L}\p{N}]/u.test(song)) return;
+        if (!line.replace(HEADER_RE, '').replace(/[\s【】\[\]『』「」:：・]/g, '')) return; // 「セトリ」だけの見出し行
+        if (/^(?:\d{4}[\/.\-年])?\d{1,2}[\/.\-月]\d{1,2}日?(?:\s*[(（][月火水木金土日祝][)）]?)?(?:\s*\d{1,2}[:：]\d{2}.*)?$/.test(line)) return; // 日付だけの行
+        if (/^(?:📍|🏠|会場|場所|ハコ|開場|開演|OPEN|START)[\s:：]/.test(line)) return; // 会場・時刻の案内行
+      }
+      out.push({ text: hit || song, raw: String(rawLine).trim(), known: !!hit, use: true, numbered, suggest: hit ? '' : ocrSuggest(song, known) });
+    });
+    return out;
+  }
+  const ocrKnownSongs = () => gItems('song', curGroup());
+  function ocrHitOf(text) {
+    const song = normSong(text);
+    if (!song) return null;
+    const known = ocrKnownSongs(), byKey = new Map();
+    known.forEach(k => { const key = songKey(k); if (!byKey.has(key)) byKey.set(key, k); });
+    known.forEach(k => songKeysOf(k).forEach(key => { if (!byKey.has(key)) byKey.set(key, k); }));
+    return byKey.get(songKey(song)) || null;
+  }
+  // Tesseract.js は使うときだけCDNから読み込む（通常表示を重くしない）。日本語＋英語のデータも初回だけCDNから取得し、端末にキャッシュされる
+  function ocrLoadLib() {
+    if (window.Tesseract && window.Tesseract.createWorker) return Promise.resolve(window.Tesseract);
+    return new Promise((resolve, reject) => {
+      const sc = document.createElement('script');
+      sc.src = OCR_CDN; sc.async = true;
+      sc.onload = () => (window.Tesseract && window.Tesseract.createWorker) ? resolve(window.Tesseract) : reject(new Error('ocr-lib'));
+      sc.onerror = () => reject(new Error('ocr-lib'));
+      document.head.appendChild(sc);
+    });
+  }
+  function ocrWorker() {
+    if (!ocrWorkerP) {
+      ocrWorkerP = (async () => {
+        const T = await ocrLoadLib();
+        return T.createWorker('jpn+eng', 1, { logger: m => { if (ocrProgressFn) ocrProgressFn(m); } });
+      })();
+      ocrWorkerP.catch(() => { ocrWorkerP = null; }); // 失敗したら次回読み直す
+    }
+    return ocrWorkerP;
+  }
+  async function ocrResetWorker() {
+    const p = ocrWorkerP; ocrWorkerP = null;
+    if (p) { try { const w = await p; await w.terminate(); } catch (e) { } }
+  }
+  // OCR用に画像を整える（長辺2400pxまで。小さい画像は拡大。グレースケール）
+  function ocrCanvas(file) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        try {
+          const long = Math.max(img.naturalWidth, img.naturalHeight);
+          const r = long > 2400 ? 2400 / long : long < 1200 ? Math.min(2.5, 1200 / long) : 1;
+          const c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(img.naturalWidth * r)); c.height = Math.max(1, Math.round(img.naturalHeight * r));
+          const ctx = c.getContext('2d');
+          ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+          ctx.drawImage(img, 0, 0, c.width, c.height);
+          const d = ctx.getImageData(0, 0, c.width, c.height), px = d.data;
+          for (let i = 0; i < px.length; i += 4) { const g = Math.round(px[i] * 0.299 + px[i + 1] * 0.587 + px[i + 2] * 0.114); px[i] = px[i + 1] = px[i + 2] = g; }
+          ctx.putImageData(d, 0, 0);
+          resolve(c);
+        } catch (e) { reject(e); }
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('read')); };
+      img.src = url;
+    });
+  }
+  function renderOcrPanel() {
+    const panel = $('ocrPanel'); if (!panel) return;
+    panel.hidden = !ocrShowPanel && !ocrCands.length && !ocrBusy && !ocrRawText && !ocrCurTmp;
+    $('ocrBtn').disabled = ocrBusy; $('ocrPaste').disabled = ocrBusy;
+    const saveChk = $('ocrSaveImg');
+    const cur = ocrStage.find(m => m.tmp === ocrCurTmp);
+    saveChk.disabled = !cur || !Store.uid;
+    saveChk.checked = cur ? !!cur.save : true;
+    $('ocrRaw').textContent = ocrRawText || '（まだ読み取っていません）';
+    $('ocrList').innerHTML = ocrCands.length ? ocrCands.map((c, i) => `<div class="ocr-row" data-ocr-row="${i}">
+      <input type="checkbox" data-ocr-use="${i}"${c.use ? ' checked' : ''} aria-label="この曲をセトリ欄に入れる">
+      <span class="ocr-n">${i + 1}</span>
+      <input class="field ocr-in" data-ocr-text="${i}" value="${esc(c.text)}" aria-label="曲名の候補${i + 1}">
+      <span class="tag${c.known ? ' ocr-known' : ''}" data-ocr-tag="${i}">${c.known ? '登録済み' : '未登録'}</span>
+      ${c.suggest ? `<button type="button" class="btn sm" data-ocr-suggest="${i}">もしかして「${esc(c.suggest)}」</button>` : ''}
+      <button type="button" class="btn sm" data-ocr-up="${i}" aria-label="上へ"${i === 0 ? ' disabled' : ''}>↑</button>
+      <button type="button" class="btn sm" data-ocr-down="${i}" aria-label="下へ"${i === ocrCands.length - 1 ? ' disabled' : ''}>↓</button>
+      <button type="button" class="btn sm danger" data-ocr-del="${i}" aria-label="この候補を消す">×</button>
+    </div>`).join('')
+      : (ocrBusy ? '' : '<p class="hint" style="margin:0">曲名の候補はまだありません。読み取れなかったときは、このまま手で入力してください（記録はそのまま続けられます）。</p>');
+    renderOcrImgs();
+  }
+  function renderOcrImgs() {
+    const box = $('ocrImgBox'); if (!box) return;
+    const staged = ocrStage.filter(m => m.save);
+    if (!staged.length && !ocrSaved.length) { box.innerHTML = ''; return; }
+    const fig = (m, isNew) => `<figure class="ck-fig${isNew ? ' new' : ''}">${isNew ? `<img src="${esc(ckSrc(m.thumb))}" alt="セトリの元の画像（未保存）">` : `<img src="${esc(ckSrc(m.thumb))}" alt="セトリの元の画像" data-ocrview="${esc(m.id)}" loading="lazy">`}<small>${isNew ? '元の画像・未保存' : '元の画像'}</small><button type="button" class="ck-x" ${isNew ? `data-ocr-unstage="${esc(m.tmp)}"` : `data-ocr-imgdel="${esc(m.id)}"`} aria-label="この画像を消す">×</button></figure>`;
+    box.innerHTML = `<span class="lbl" style="margin:0">セトリの元の画像（自分だけ）</span><div class="ck-thumbs">${ocrSaved.map(m => fig(m, false)).join('')}${staged.map(m => fig(m, true)).join('')}</div>`
+      + (staged.length ? `<p class="hint" style="margin:0">保存待ち ${staged.length}枚：「${esc($('submitButton').textContent)}」を押すと保存します。</p>` : '');
+  }
+  async function ocrLoadSaved(liveId) {
+    ocrSaved = []; ocrSavedFor = liveId || ''; renderOcrImgs();
+    if (!liveId || !Store.uid) return;
+    try { const r = await OcrImg.list(liveId); if (ocrSavedFor === liveId) { ocrSaved = r.slice(); renderOcrImgs(); } }
+    catch (e) { console.warn('セトリの元の画像を読めませんでした', e); }
+  }
+  // 「元の情報」パネルにも保存済みの元の画像を出す（自分だけ。ほかの人の記録を開いても出ない）
+  async function ocrShowInSrcPanel(liveId) {
+    if (!liveId || !Store.uid) return;
+    let list;
+    try { list = await OcrImg.list(liveId); } catch (e) { console.warn('セトリの元の画像を読めませんでした', e); return; }
+    if (!list.length || editingId !== liveId) return;
+    const body = $('srcBody'), old = $('srcOcr');
+    if (old) old.remove();
+    const div = document.createElement('div');
+    div.className = 'src-item'; div.id = 'srcOcr';
+    div.innerHTML = `<h4>セトリの元の画像（自分だけ）</h4><div class="ck-thumbs">${list.map(m => `<img src="${esc(ckSrc(m.thumb))}" alt="セトリの元の画像" data-ocrview="${esc(m.id)}" loading="lazy">`).join('')}</div>`
+      + list.filter(m => m.text).map(m => `<div class="src-text">${esc(m.text)}</div>`).join('');
+    body.appendChild(div);
+    $('srcPanel').hidden = false; $('srcPanel').open = true;
+  }
+  async function ocrRun(file) {
+    if (ocrBusy) return;
+    if (!file || !/^image\//.test(file.type || '')) return toast('画像のファイルを選んでください', 'error');
+    ocrBusy = true; ocrCurTmp = ''; ocrShowPanel = true;
+    $('ocrPanel').hidden = false;
+    $('ocrStatus').textContent = '画像を読み取っています…（初回はOCRの部品をダウンロードするため時間がかかります）';
+    renderOcrPanel();
+    // 読み取り元の画像は、保存するかどうかをあとで選べるよう先に用意する（保存はフォームの保存時）
+    try {
+      const full = await shrinkImage(file, 1200, 0.7, 900000), thumb = await shrinkImage(file, 240, 0.7, 60000);
+      if (full && thumb) {
+        const m = { tmp: genId(), thumb, full, text: '', save: !!Store.uid, partLabel: $('partLabel').value.trim() };
+        ocrStage.push(m); ocrCurTmp = m.tmp;
+      }
+    } catch (e) { console.warn('元の画像を用意できませんでした', e); }
+    renderOcrPanel();
+    try {
+      ocrProgressFn = m => {
+        if (!m) return;
+        const pct = Math.round((m.progress || 0) * 100);
+        $('ocrStatus').textContent = m.status === 'recognizing text' ? `文字を読み取っています… ${pct}%` : `OCRの準備をしています…（${m.status || ''} ${pct}%）`;
+      };
+      const canvas = await ocrCanvas(file);
+      const worker = await ocrWorker();
+      const { data } = await Promise.race([
+        worker.recognize(canvas),
+        sleep(240000).then(() => { throw new Error('ocr-timeout'); }),
+      ]);
+      const text = String((data && data.text) || '');
+      const cur = ocrStage.find(m => m.tmp === ocrCurTmp);
+      if (cur) cur.text = text.slice(0, 4000);
+      ocrRawText = [ocrRawText, text].filter(Boolean).join('\n---\n');
+      const cands = ocrSongCandidates(text, ocrKnownSongs(), [curGroup(), F.venue.value.trim(), F.name.value.trim()]);
+      ocrCands = ocrCands.concat(cands);
+      const knownN = cands.filter(c => c.known).length;
+      $('ocrStatus').textContent = cands.length
+        ? `${cands.length}曲の候補（登録済み${knownN}曲・未登録${cands.length - knownN}曲）。内容を確認・修正してからセトリ欄へ入れてください。`
+        : '曲名らしい行を読み取れませんでした。下の「読み取った文字そのまま」を見ながら手で入力してください。';
+      if (!cands.length) toast('画像から曲名を読み取れませんでした。手で入力してください', 'error');
+    } catch (e) {
+      console.warn('OCRに失敗しました', e);
+      await ocrResetWorker();
+      $('ocrStatus').textContent = '読み取りに失敗しました（通信や画像の形式が原因かもしれません）。このまま手で入力してください。もう一度画像を選ぶと再試行できます。';
+      toast('画像の読み取りに失敗しました。手で入力してください', 'error');
+    } finally {
+      ocrProgressFn = null; ocrBusy = false;
+      renderOcrPanel();
+    }
+  }
+  async function ocrReflect(mode) {
+    const songs = ocrCands.filter(c => c.use && c.text.trim()).map(c => ocrHitOf(c.text) || normSong(c.text));
+    if (!songs.length) return toast('入れる曲がありません（候補にチェックを入れてください）', 'error');
+    const existing = splitSongs(F.setlist.value);
+    if (mode === 'replace' && existing.length && !await confirmBox(`セトリ欄のいまの${existing.length}曲を、候補の${songs.length}曲に置き換えますか？`)) return;
+    F.setlist.value = (mode === 'append' ? existing.concat(songs) : songs).join('\n');
+    F.setlist.dispatchEvent(new Event('input', { bubbles: true }));
+    ocrCands = []; ocrRawText = ''; ocrCurTmp = ''; ocrShowPanel = false;
+    $('ocrStatus').textContent = '';
+    renderOcrPanel();
+    toast(`候補の${songs.length}曲をセトリ欄に入れました。内容を確認して「${$('submitButton').textContent}」を押してください`);
+  }
+  $('ocrBtn').addEventListener('click', () => $('ocrFile').click());
+  $('ocrFile').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) ocrRun(f); });
+  $('ocrPaste').addEventListener('paste', e => {
+    const files = [...((e.clipboardData && e.clipboardData.files) || [])];
+    const items = [...((e.clipboardData && e.clipboardData.items) || [])].filter(i => i.kind === 'file').map(i => i.getAsFile()).filter(Boolean);
+    const list = files.length ? files : items;
+    e.preventDefault();
+    if (!list.length) return toast('貼り付けたものに画像がありませんでした', 'error');
+    ocrRun(list[0]);
+  });
+  $('ocrPaste').addEventListener('input', e => { e.target.value = ''; });
+  $('ocrSaveImg').addEventListener('change', e => {
+    const cur = ocrStage.find(m => m.tmp === ocrCurTmp);
+    if (cur) cur.save = e.target.checked;
+    renderOcrImgs();
+  });
+  $('ocrAddRow').addEventListener('click', () => { ocrCands.push({ text: '', raw: '', known: false, use: true, numbered: false, suggest: '' }); ocrShowPanel = true; renderOcrPanel(); const inp = document.querySelector(`[data-ocr-text="${ocrCands.length - 1}"]`); if (inp) inp.focus(); });
+  $('ocrReplace').addEventListener('click', () => ocrReflect('replace'));
+  $('ocrAppend').addEventListener('click', () => ocrReflect('append'));
+  $('ocrClose').addEventListener('click', () => { ocrCands = []; ocrRawText = ''; ocrCurTmp = ''; ocrShowPanel = false; $('ocrStatus').textContent = ''; renderOcrPanel(); });
+  $('ocrList').addEventListener('input', e => {
+    const inp = e.target.closest('[data-ocr-text]'); if (!inp) return;
+    const i = +inp.dataset.ocrText, c = ocrCands[i]; if (!c) return;
+    c.text = inp.value; c.known = !!ocrHitOf(inp.value);
+    const tag = document.querySelector(`[data-ocr-tag="${i}"]`);
+    if (tag) { tag.textContent = c.known ? '登録済み' : '未登録'; tag.classList.toggle('ocr-known', c.known); }
+  });
+  $('ocrList').addEventListener('change', e => {
+    const chk = e.target.closest('[data-ocr-use]'); if (!chk) return;
+    const c = ocrCands[+chk.dataset.ocrUse]; if (c) c.use = chk.checked;
+  });
+  $('ocrList').addEventListener('click', e => {
+    const sug = e.target.closest('[data-ocr-suggest]');
+    if (sug) { const c = ocrCands[+sug.dataset.ocrSuggest]; if (c) { c.text = c.suggest; c.suggest = ''; c.known = true; renderOcrPanel(); } return; }
+    const up = e.target.closest('[data-ocr-up]'), down = e.target.closest('[data-ocr-down]'), del = e.target.closest('[data-ocr-del]');
+    if (up) { const i = +up.dataset.ocrUp; if (i > 0) [ocrCands[i - 1], ocrCands[i]] = [ocrCands[i], ocrCands[i - 1]]; }
+    else if (down) { const i = +down.dataset.ocrDown; if (i < ocrCands.length - 1) [ocrCands[i + 1], ocrCands[i]] = [ocrCands[i], ocrCands[i + 1]]; }
+    else if (del) ocrCands.splice(+del.dataset.ocrDel, 1);
+    else return;
+    renderOcrPanel();
+  });
+  $('ocrImgBox').addEventListener('click', async e => {
+    const un = e.target.closest('[data-ocr-unstage]');
+    if (un) { if (!await confirmBox('まだ保存していないこの画像を外しますか？')) return; ocrStage = ocrStage.filter(m => m.tmp !== un.dataset.ocrUnstage); if (ocrCurTmp === un.dataset.ocrUnstage) ocrCurTmp = ''; return renderOcrPanel(); }
+    const del = e.target.closest('[data-ocr-imgdel]');
+    if (del) {
+      if (!await confirmBox('セトリの元の画像を削除しますか？元に戻せません。')) return;
+      try { await OcrImg.del(del.dataset.ocrImgdel); ocrSaved = ocrSaved.filter(m => m.id !== del.dataset.ocrImgdel); renderOcrImgs(); const s = $('srcOcr'); if (s) s.remove(); toast('画像を削除しました'); }
+      catch (err) { console.warn(err); toast('画像を削除できませんでした（時間をおいてもう一度お試しください）', 'error'); }
+    }
+  });
+  // フォームの保存のあと：記録本体を保存してから、元の画像を1枚ずつ保存する（失敗しても記録は残し、画像だけ失敗と出す）
+  async function ocrUpload(stage, info) {
+    if (!stage.length) return;
+    let ok = 0, ng = 0;
+    for (const m of stage) {
+      try { await OcrImg.put({ ...info, partLabel: m.partLabel || '', text: m.text || '' }, m.thumb, m.full); ok++; }
+      catch (e) { ng++; console.warn('セトリの元の画像を保存できませんでした', e); }
+    }
+    if (ng) toast(`記録は保存しました。セトリの元の画像 ${ng}枚は保存できませんでした${ok ? `（${ok}枚は保存）` : ''}`, 'error');
+    else toast(`セトリの元の画像を${ok}枚保存しました`);
+  }
+  // サムネを押すと原寸（開いたときだけ読む）
+  document.addEventListener('click', async e => {
+    const el = e.target.closest('[data-ocrview]'); if (!el) return;
+    e.preventDefault(); e.stopPropagation();
+    const m = OcrImg.items.get(el.dataset.ocrview); if (!m) return;
+    const cap = `セトリの元の画像${m.date ? `（${fmtDate(m.date)}）` : ''}`;
+    $('lightImg').src = ckSrc(m.thumb); $('lightCap').textContent = cap + '　読み込み中…'; $('lightbox').hidden = false;
+    try { const full = await OcrImg.getFull(m.id); if (ckSrc(full) && !$('lightbox').hidden) $('lightImg').src = full; } catch (err) { console.warn(err); }
+    $('lightCap').textContent = cap;
+  }, true);
   // ライブ詳細・推しメンタブのサムネ（[data-ck-live] の置き場所に、サムネだけを読んで入れる）
   async function fillCkThumbs(root) {
     if (!ckArmed || !Store.uid) return;
@@ -7385,6 +7774,12 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.20.0', date: '2026/12/25', items: [
+      '画像からセトリを読み込めるようにした（Issue #56）：記録フォームのセトリ欄で「画像からセトリを読み込む」からセトリの画像・スクショを選ぶ（貼り付けも可）と、ブラウザ内OCRで曲名の候補を順番付きで出す。確認待ちの「フォームで確認・修正」でも同じフォームなので使える',
+      '候補は自動でセトリ欄に入れない。チェック・修正・並べ替え・削除をしてから「置き換え」か「末尾に追加」で反映し、保存は今までどおり手で押す。曲マスタに当たる候補は登録表記に寄せて「登録済み」、当たらないものは「未登録」のまま候補に出す（近い登録曲があれば「もしかして」を出すが、自動では置き換えない）',
+      '読み取り元の画像は、チェックしたときだけ「元の情報」として保存する（自分だけの記録。共有スペースのほかの人には見えない）。修正フォームと「元の情報」パネルで見返せて、削除もできる',
+      'OCRは使うときだけ部品をダウンロードするので、通常の表示は重くならない。読み取れない・失敗したときは、そのまま手入力に倒れる（記録は妨げない）',
+    ] },
     { v: '5.19.0', date: '2026/12/25', items: [
       'グッズも記録できるようにした（Issue #55）：ライブ記録のチェキ欄と並んで「グッズ」欄を追加（ステージ・部ごと）。1件ごとにグッズ名・価格（1個の値段。空欄可）・個数・メンバー（任意）・メモ・画像（圧縮して保存）を入れられ、ライブの保存・更新と一緒に保存する',
       '「グッズ」タブを追加：グッズだけを集めて表示し、グループ・メンバー・期間・グッズ名で絞り込める。表示中の購入合計金額も出す。通販などライブに紐付かない購入も、日付だけ指定して単独で記録できる（ライブへの紐付けは任意）',
@@ -8045,7 +8440,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const tweets = [...(src.tweets || [])];
     [...logUrls, ...memoUrls].forEach(u => { if (u && !tweets.some(t => t.url === u)) tweets.push({ url: u, account: '', date: '', text: '' }); });
     const infoTweets = src.infoTweets || [];
-    if (!tt && !tm && !tweets.length && !infoTweets.length) { box.hidden = true; $('srcBody').innerHTML = ''; return; }
+    if (!tt && !tm && !tweets.length && !infoTweets.length) { box.hidden = true; $('srcBody').innerHTML = ''; ocrShowInSrcPanel(d.id); return; } // セトリの元の画像だけあるときも出す（ver 5.20.0〜）
     const ttText = tt ? [tt.title ? '■ ' + tt.title : '', `日付: ${fmtDate(d.date)}${tt.time ? ' ' + tt.time : ''}`, tt.venue ? '会場: ' + tt.venue : '', tt.note ? '\n' + tt.note : ''].filter(Boolean).join('\n') : (tm ? tm.block : '');
     const ttUrl = (tt && tt.url) || (tm && tm.url) || '';
     const ttHtml = ttText || ttUrl ? `<div class="src-item"><h4>TimeTreeの予定</h4><div class="src-text">${esc(ttText)}</div>${ttUrl ? `<a href="${esc(ttUrl)}" target="_blank" rel="noopener">TimeTreeで開く</a>` : ''}</div>` : '';
@@ -8054,6 +8449,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const infoHtml = infoTweets.map((t, i) => twItem(t, 'i' + i, 'ライブ情報の元')).join('');
     $('srcBody').innerHTML = ttHtml + twHtml + infoHtml;
     box.hidden = false; box.open = true;
+    ocrShowInSrcPanel(d.id); // セトリの元の画像（自分だけ。ver 5.20.0〜）
     // 本文未保存の分は取得を試みる（失敗したらリンク表示のまま）
     [...tweets.map((t, i) => [t, 'srcTw' + i]), ...infoTweets.map((t, i) => [t, 'srcTwi' + i])].forEach(async ([t, id]) => {
       if (t.text || !tweetId(t.url)) return;
@@ -8248,6 +8644,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     if (urls.length) F.memo.value = [F.memo.value, ...urls].filter(Boolean).join('\n');
     pendingEditId = p.id; pendingEditData = p;
     showSourcePanel(p);
+    if (t.live) ocrShowInSrcPanel(t.live.id); // セトリの元の画像（自分だけ。ver 5.20.0〜）
     $('formTitle').textContent = `確認待ちを修正中: ${p.date} ${p.group}`;
     $('cancelEditButton').hidden = false; $('editFloats').hidden = false;
     renderPartTabs(); renderCostumePreview();
