@@ -147,6 +147,19 @@ input.count { width: 76px; }
 .live ol { margin: 6px 0 0; padding-left: 1.8em; }
 .live .memo { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); font-size: 0.85rem; margin-top: 4px; }
 .live .btns { display: flex; flex-direction: column; gap: 6px; }
+/* ライブ詳細（ver 5.25.0〜。Issue #65）：カード内展開。詳細は開いた分だけ描画する */
+.live[data-detail-card], .oc-item[data-detail-card] { cursor: pointer; }
+.detail-toggle { margin-left: 8px; border: 1px solid var(--line); background: var(--surface-2); color: var(--accent); font: inherit; font-size: .8rem; font-weight: 700; padding: 2px 10px; border-radius: 999px; cursor: pointer; vertical-align: middle; white-space: nowrap; }
+.live-detail { margin-top: 8px; border-top: 1px dashed var(--line); padding-top: 8px; display: flex; flex-direction: column; gap: 10px; cursor: auto; }
+.live-detail[hidden] { display: none; }
+.ld-sec h4 { margin: 0 0 2px; font-size: .82rem; color: var(--accent); letter-spacing: .05em; }
+.ld-row { font-size: .88rem; color: var(--muted); overflow-wrap: anywhere; }
+.ld-row b { color: var(--ink); font-weight: 600; }
+.ld-row a { color: var(--accent); }
+.live-detail ol { margin: 4px 0 0; padding-left: 1.8em; font-size: .88rem; }
+.ld-money { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 2px 14px; font-size: .88rem; color: var(--muted); }
+.ld-money .ld-total { font-weight: 700; color: var(--accent); }
+.ld-ops { display: flex; gap: 6px; flex-wrap: wrap; }
 .tag { display: inline-block; font-size: 0.75rem; padding: 1px 8px; border-radius: 999px; background: var(--surface-2); color: var(--muted); margin-right: 4px; }
 .deleted .live { background: var(--surface-2); }
 
@@ -5400,16 +5413,146 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         ${!deleted && p.chekiTweets.length ? `<details class="tweets"><summary>チェキツイート（${p.chekiTweets.length}件）</summary><div class="tweet-embeds">${p.chekiTweets.map(t => `<a href="${esc(t.url)}" target="_blank" rel="noopener" data-tweet="${esc(tweetId(t.url))}">${esc(t.text ? (t.text.length > 60 ? t.text.slice(0, 60) + '…' : t.text) : t.url)}</a>`).join('')}</div></details>` : ''}
         ${deleted ? '' : `<details><summary>セットリスト（${songs.length}曲）</summary><ol>${songs.map(s => `<li>${esc(s)}</li>`).join('')}</ol></details>`}`;
   }
+  // ================= ライブ詳細（ver 5.25.0〜。Issue #65） =================
+  // ライブ一覧（リスト・カレンダーのその日）のカードをタップすると、その場で詳細を開く（画面遷移なしのカード内展開）。
+  // 理由: 既存カード（セトリ折りたたみ・TimeTreeの情報・編集ボタン等）をそのまま残せて、戻る操作も要らないため。
+  // 詳細は 会場 → チケット → 衣装 → チェキ → お金 の順に縦に並べ、そのあとにグッズ・セットリスト・メモを置く。
+  // 性能方針（#12）を壊さないため、詳細の中身は開いたカードの分だけ組み立てる（閉じているカードは空の置き場所だけ）。
+  // 個人記録（チケット・チェキ・お金）は mergePersonal で自分の分だけが d に入っているので、ここでも自分の分だけが出る。
+  // お金は表示設定（moneyShown）がオフのときは欄ごと出さない（チケットの種類・価格は既存のチケット行と同じく出す）。
+  const openDetailIds = new Set();
+  const detailToggleHTML = (d, deleted) => deleted ? ''
+    : `<button type="button" class="detail-toggle" data-detail-toggle="${esc(d.id)}" aria-expanded="${openDetailIds.has(d.id)}">${openDetailIds.has(d.id) ? '詳細を閉じる ▴' : '詳細 ▾'}</button>`;
+  const detailBoxHTML = (d, deleted, opts) => deleted ? ''
+    : `<div class="live-detail" data-detail-box="${esc(d.id)}"${openDetailIds.has(d.id) ? '' : ' hidden'}>${openDetailIds.has(d.id) ? liveDetailHTML(d, opts) : ''}</div>`;
+  function liveDetailHTML(d, opts = {}) {
+    const ps = partsOf(d), k = kindOf(d), multi = ps.length > 1;
+    const sec = (key, title, body) => `<section class="ld-sec" data-detail-sec="${key}"><h4>${title}</h4>${body}</section>`;
+    const row = html => `<div class="ld-row">${html}</div>`;
+    // 会場（都道府県・開演時刻・TimeTreeの情報への導線）
+    const pref = d.venue && typeof prefOf === 'function' ? prefOf(d.venue, (typeof cand !== 'undefined' && cand && cand.venuePrefs) || {}) : '';
+    const tt = splitTTMemo(d.memo);
+    const ttUrl = tt ? tt.url : (d.timetreeId && d.timetreeCal ? `https://timetr.ee/p/${d.timetreeCal}/${d.timetreeId}` : '');
+    const start = d.startTime || (tt ? ttBlockParts(tt).time : '');
+    const venueBody = row(`<b>${esc(d.venue || (k === 'online' ? 'オンライン（会場なし）' : '会場未記録'))}</b>${pref ? `（${esc(pref)}）` : ''}`)
+      + (start ? row(`開演 ${esc(start)}`) : '')
+      + (ttUrl ? row(`<a href="${esc(ttUrl)}" target="_blank" rel="noopener">TimeTreeの情報</a>`) : '');
+    // チケット（自分の選択。未入力ならTimeTreeの説明文の候補を出す）
+    const t = ticketNorm(d.ticket);
+    let ticketBody;
+    if (t) {
+      const amt = ticketAmount(t);
+      const fee = moneyShown() ? ticketFeeCalc(t, moneyNorm(d.money)) : null;
+      ticketBody = row(`<b>${esc(t.name || 'チケット')}</b> ／ ${t.price != null ? `${ticketYen(t.price)}${t.qty > 1 ? ` × ${t.qty}枚 = ${ticketYen(amt)}` : `（${t.qty}枚）`}` : '価格未入力'}`)
+        + (drinkText(t) ? row(esc(drinkText(t))) : '')
+        + (fee && (fee.amount > 0 || fee.manual) ? row(`手数料 ${ticketYen(fee.amount)}${fee.site ? `（${esc(fee.site.name || fee.site.host)}）` : ''}`) : '')
+        + (t.saleUrl ? row(`<a href="${esc(t.saleUrl)}" target="_blank" rel="noopener">チケット販売サイト</a>`) : '');
+    } else if (k !== 'live') {
+      ticketBody = row('チケットの記録はありません');
+    } else {
+      const info = ticketInfoOfLive(d);
+      ticketBody = row('未入力（自分が買った種類はまだ記録していません）')
+        + ((info.types.length || info.drink.type) ? row(`候補: ${esc([ticketCandText(info), drinkText({ drinkType: info.drink.type, drinkPrice: info.drink.price })].filter(Boolean).join(' ／ '))}`) : '')
+        + (info.saleUrl ? row(`<a href="${esc(info.saleUrl)}" target="_blank" rel="noopener">チケット販売サイト</a>`) : '');
+    }
+    // 衣装（部・ステージごと。写真があればサムネイル）
+    const costumeBody = ps.map((p, i) => {
+      const pics = p.costume && typeof imgsOf === 'function' ? imgsOf(d.group, p.costume) : [];
+      return row(`${multi ? `<b>${esc(partName(p, i))}</b> ／ ` : ''}${esc(p.costume || '未記録')}`)
+        + (pics.length ? `<div class="thumbs">${pics.slice(0, 4).map(x => thumbTag(x, 'sm')).join('')}</div>` : '');
+    }).join('');
+    // チェキ（自分の分。メンバーごとの枚数・合計・画像・チェキツイート）
+    const ckTotal = chekiSum(d);
+    const chekiBody = ps.map((p, i) => {
+      const list = (p.chekiDetails || []).filter(c => (parseInt(c.count, 10) || 0) > 0);
+      const tweets = p.chekiTweets || [];
+      return row(`${multi ? `<b>${esc(partName(p, i))}</b> ／ ` : ''}${list.length ? esc(list.map(c => `${c.name}×${c.count}`).join('、')) : (d.noCheki ? 'とらなかった' : '未記録')}`)
+        + (tweets.length ? `<details class="tweets"><summary>チェキツイート（${tweets.length}件）</summary><div class="tweet-embeds">${tweets.map(x => `<a href="${esc(x.url)}" target="_blank" rel="noopener" data-tweet="${esc(tweetId(x.url))}">${esc(x.text ? (x.text.length > 60 ? x.text.slice(0, 60) + '…' : x.text) : x.url)}</a>`).join('')}</div></details>` : '');
+    }).join('')
+      + (ckTotal ? row(`合計 <b>${ckTotal}枚</b>`) : '')
+      + (ckTotal && opts.ckThumbs !== false ? `<div class="ck-thumbs" data-ck-live="${esc(d.id)}"></div>` : '')
+      + `<div class="ld-ops">${ps.map((p, i) => `<button type="button" class="btn sm" data-act="cheki-part" data-id="${esc(d.id)}" data-part="${i}">＋${multi ? esc(partName(p, i)) + 'の' : ''}チェキを追加</button>`).join('')}</div>`;
+    // お金（内訳と合計。表示設定がオフのときは欄ごと出さない）
+    let moneySec = '';
+    if (moneyShown()) {
+      const r = moneyOfLive(d), m = moneyNorm(d.money);
+      const thumb = m && m.hasFoodImage && typeof gdSrc === 'function' && typeof foodThumbMap !== 'undefined' ? gdSrc(foodThumbMap.get(d.id)) : '';
+      moneySec = sec('money', 'お金',
+        `<div class="ld-money">${MONEY_CATS.map(([key, label]) => { const c = r.cats[key]; return `<span>${esc(label)}: ${c.na ? '—' : c.amount == null ? '未入力' : yen(c.amount)}</span>`; }).join('')}<span class="ld-total">合計: ${yen(r.total)}</span></div>`
+        + (r.unknownCats.length ? row(`<span class="mn-unknown">未入力${r.unknownCats.length}項目を除く</span>`) : '')
+        + (m && m.foodMemo ? row(`飯: ${esc(m.foodMemo)}`) : '')
+        + (m && m.otherMemo ? row(`その他: ${esc(m.otherMemo)}`) : '')
+        + (thumb ? `<div class="ck-thumbs"><img class="gd-thumb" src="${esc(thumb)}" alt="ご飯の写真" data-foodview="${esc(d.id)}" loading="lazy"></div>` : ''));
+    }
+    // グッズ・セットリスト・メモ（既存の表示はカード側にも残し、詳細でも落とさない）
+    const goods = typeof goodsLineHTML === 'function' ? goodsLineHTML(d) : '';
+    const setlistBody = (memberLine(d) ? row(memberLine(d).replace(/^<span class="sub">|<\/span>$/g, '')) : '')
+      + ps.map((p, i) => {
+        const songs = splitSongs(p.setlist);
+        return (multi ? row(`<b>${esc(partName(p, i))}</b>${isLive(d) ? (partAtt(d, p, i, ps) ? '<span class="tag att">行った</span>' : '<span class="tag noatt">行っていない</span>') : ''}`) : '')
+          + (songs.length ? `<ol>${songs.map(s => `<li>${esc(s)}</li>`).join('')}</ol>` : row(k === 'live' ? 'セトリ未記入' : 'セットリストはありません'));
+      }).join('');
+    const memoRest = tt ? tt.rest : String(d.memo || '');
+    const notes = typeof spaceNotesHTML === 'function' ? spaceNotesHTML(d) : '';
+    const memoBody = (memoRest ? `<div class="memo">${linkify(memoRest)}</div>` : '') + notes;
+    return sec('venue', '会場', venueBody)
+      + sec('ticket', 'チケット', ticketBody)
+      + sec('costume', '衣装', costumeBody)
+      + sec('cheki', 'チェキ', chekiBody)
+      + moneySec
+      + (goods ? sec('goods', 'グッズ', goods) : '')
+      + sec('setlist', 'セットリスト', setlistBody)
+      + (memoBody ? sec('memo', 'メモ・元の情報', memoBody) : '')
+      + `<div class="ld-ops"><button type="button" class="btn sm primary" data-act="edit" data-id="${esc(d.id)}">記録する画面で編集</button>${diaryBtnsHTML(d)}</div>`;
+  }
+  function setLiveDetail(card, d, open) {
+    const box = card.querySelector('[data-detail-box]'), btn = card.querySelector('[data-detail-toggle]');
+    if (!box) return;
+    if (open) {
+      openDetailIds.add(d.id);
+      box.innerHTML = liveDetailHTML(d, { ckThumbs: !card.classList.contains('oc-item') });
+      box.hidden = false;
+      if (typeof fillCkThumbs === 'function') fillCkThumbs(box);
+      // グッズ・ご飯のサムネは開いた分だけ読んで、読めたら詳細だけ描き直す
+      const refresh = () => {
+        if (!openDetailIds.has(d.id) || !box.isConnected || box.hidden) return;
+        box.innerHTML = liveDetailHTML(d, { ckThumbs: !card.classList.contains('oc-item') });
+        if (typeof fillCkThumbs === 'function') fillCkThumbs(box);
+      };
+      if (typeof GoodsImg !== 'undefined' && goodsOfLive(d.id).some(x => x.hasImage)) GoodsImg.loadThumbsForLive(d.id).then(refresh).catch(e => console.warn('グッズの画像を読めませんでした', e));
+      const mn = moneyNorm(d.money);
+      if (mn && mn.hasFoodImage && moneyShown() && typeof FoodImg !== 'undefined') FoodImg.loadThumbForLive(d.id).then(refresh).catch(e => console.warn('ご飯の写真を読めませんでした', e));
+    } else {
+      openDetailIds.delete(d.id);
+      box.hidden = true;
+      box.innerHTML = '';
+    }
+    if (btn) { btn.setAttribute('aria-expanded', String(open)); btn.textContent = open ? '詳細を閉じる ▴' : '詳細 ▾'; }
+  }
+  // カードのタップで詳細を開閉する。ボタン・リンク・入力・折りたたみ・画像の操作とは競合させない。
+  // 詳細の中の文字をタップしても閉じない（閉じるのは「詳細を閉じる」か、詳細の外のカード部分）。
+  document.addEventListener('click', e => {
+    const card = e.target.closest('[data-detail-card]');
+    if (!card) return;
+    if (!e.target.closest('[data-detail-toggle]')) {
+      if (typeof bulkMode !== 'undefined' && bulkMode) return; // まとめて編集中はカードタップで開かない（「詳細」ボタンは使える）
+      if (e.target.closest('a, button, input, select, textarea, label, summary, details, img')) return;
+      if (e.target.closest('.live-detail')) return;
+      if (window.getSelection && String(window.getSelection())) return;
+    }
+    const d = liveData.find(x => x.id === card.dataset.detailCard);
+    if (d) setLiveDetail(card, d, !openDetailIds.has(d.id));
+  });
   function liveCard(d, deleted) {
     if (isMulti(d)) {
       const ps = partsOf(d);
       const btns = deleted
         ? `<button class="btn sm" data-act="restore" data-id="${esc(d.id)}">復元</button><button class="btn sm danger" data-act="purge" data-id="${esc(d.id)}">完全に削除</button>`
         : `<a class="btn sm" href="${esc(xSearchURL(d.group, d.date))}" target="_blank" rel="noopener">Xでセトリを探す</a><button class="btn sm" data-act="edit" data-id="${esc(d.id)}">編集</button><button class="btn sm" data-act="copy" data-id="${esc(d.id)}">コピー</button><button class="btn sm" data-act="split" data-id="${esc(d.id)}">ステージごとに分ける</button>${diaryBtnsHTML(d)}<button class="btn sm danger" data-act="delete" data-id="${esc(d.id)}">削除</button>`;
-      return `<article class="live">
+      return `<article class="live"${deleted ? '' : ` data-detail-card="${esc(d.id)}"`}>
       <div class="meta">
         <span class="date">${esc(d.date)}</span>
-        <span class="name">${esc(d.liveName || d.liveType || 'ライブ')}</span>
+        <span class="name">${esc(d.liveName || d.liveType || 'ライブ')}</span>${detailToggleHTML(d, deleted)}
         <span class="sub">${scope === 'all' ? (attended(d) ? '<span class="tag att">行った</span>' : '<span class="tag noatt">行っていない</span>') : ''}${isLive(d) && !hasSetlist(d) ? '<span class="tag nosl">セトリ未記入</span>' : ''}${d.liveType ? `<span class="tag">${esc(d.liveType)}</span>` : ''}<span class="tag parts">${ps.length}ステージ</span><b>${esc(d.group || '—')}</b> ／ ${esc(d.venue || '会場未記録')}</span>
         ${memberLine(d)}
         ${ps.map((p, i) => `<div class="part-block"><span class="plabel">${esc(partName(p, i))}${isLive(d) ? (partAtt(d, p, i, ps) ? '<span class="tag att">行った</span>' : '<span class="tag noatt">行っていない</span>') : ''}${p.costume ? `<span class="note" style="font-weight:400;color:var(--muted)"> ／ 衣装: ${esc(p.costume)}</span>` : ''}</span>${partHTML(d, p, deleted, false)}${goodsLineHTML(d, i)}${deleted ? '' : `<div><button type="button" class="btn sm" data-act="cheki-part" data-id="${esc(d.id)}" data-part="${i}">＋このステージのチェキを追加</button></div>`}</div>`).join('')}
@@ -5417,6 +5560,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         ${deleted ? '' : ticketLineHTML(d)}
         ${deleted ? '' : moneyLineHTML(d)}
         ${deleted ? '' : memoHTML(d) + spaceNotesHTML(d)}
+        ${detailBoxHTML(d, deleted)}
       </div>
       <div class="btns">${btns}</div>
     </article>`;
@@ -5426,15 +5570,16 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       const btns = deleted
         ? `<button class="btn sm" data-act="restore" data-id="${esc(d.id)}">復元</button><button class="btn sm danger" data-act="purge" data-id="${esc(d.id)}">完全に削除</button>`
         : `<button class="btn sm" data-act="edit" data-id="${esc(d.id)}">編集</button><button class="btn sm" data-act="copy" data-id="${esc(d.id)}">コピー</button>${diaryBtnsHTML(d)}<button class="btn sm danger" data-act="delete" data-id="${esc(d.id)}">削除</button>`;
-      return `<article class="live">
+      return `<article class="live"${deleted ? '' : ` data-detail-card="${esc(d.id)}"`}>
       <div class="meta">
         <span class="date">${esc(d.date)}</span>
-        <span class="name">${esc(d.liveName || KIND_LABEL[k])}</span>
+        <span class="name">${esc(d.liveName || KIND_LABEL[k])}</span>${detailToggleHTML(d, deleted)}
         <span class="sub"><span class="tag kind-${k}">${KIND_LABEL[k]}</span><b>${esc(d.group || '—')}</b>${k === 'cheki' && d.venue ? ` ／ ${esc(d.venue)}` : ''}${d.costume ? ` ／ 衣装: ${esc(d.costume)}` : ''} ／ チェキ ${chekiSum(d)}枚</span>
         ${partHTML(d, partsOf(d)[0], deleted, false).replace(/<details><summary>セットリスト[\s\S]*?<\/details>/, '')}
         ${goodsLineHTML(d)}
         ${deleted ? '' : moneyLineHTML(d)}
         ${deleted ? '' : memoHTML(d) + spaceNotesHTML(d)}
+        ${detailBoxHTML(d, deleted)}
       </div>
       <div class="btns">${btns}</div>
     </article>`;
@@ -5444,10 +5589,10 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const btns = deleted
       ? `<button class="btn sm" data-act="restore" data-id="${esc(d.id)}">復元</button><button class="btn sm danger" data-act="purge" data-id="${esc(d.id)}">完全に削除</button>`
       : `<a class="btn sm" href="${esc(xSearchURL(d.group, d.date))}" target="_blank" rel="noopener">Xでセトリを探す</a><button class="btn sm" data-act="edit" data-id="${esc(d.id)}">編集</button><button class="btn sm" data-act="copy" data-id="${esc(d.id)}">コピー</button>${diaryBtnsHTML(d)}<button class="btn sm danger" data-act="delete" data-id="${esc(d.id)}">削除</button>`;
-    return `<article class="live">
+    return `<article class="live"${deleted ? '' : ` data-detail-card="${esc(d.id)}"`}>
       <div class="meta">
         <span class="date">${esc(d.date)}</span>
-        <span class="name">${esc(d.liveName || d.liveType || 'ライブ')}</span>
+        <span class="name">${esc(d.liveName || d.liveType || 'ライブ')}</span>${detailToggleHTML(d, deleted)}
         <span class="sub">${scope === 'all' ? (attended(d) ? '<span class="tag att">行った</span>' : '<span class="tag noatt">行っていない</span>') : ''}${isLive(d) && !hasSetlist(d) ? '<span class="tag nosl">セトリ未記入</span>' : ''}${d.liveType ? `<span class="tag">${esc(d.liveType)}</span>` : ''}<b>${esc(d.group || '—')}</b> ／ ${esc(d.venue || '会場未記録')} ／ 衣装: ${esc(d.costume || '未記録')}</span>
         ${d.costume && !deleted && imgsOf(d.group, d.costume).length ? `<div class="thumbs">${imgsOf(d.group, d.costume).slice(0, 4).map(x => thumbTag(x, 'sm')).join('')}</div>` : ''}
         ${memberLine(d)}
@@ -5458,6 +5603,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         ${!deleted && d.chekiTweets && d.chekiTweets.length ? `<details class="tweets"><summary>チェキツイート（${d.chekiTweets.length}件）</summary><div class="tweet-embeds">${d.chekiTweets.map(t => `<a href="${esc(t.url)}" target="_blank" rel="noopener" data-tweet="${esc(tweetId(t.url))}">${esc(t.text ? (t.text.length > 60 ? t.text.slice(0, 60) + '…' : t.text) : t.url)}</a>`).join('')}</div></details>` : ''}
         ${deleted ? '' : `<details><summary>セットリスト（${songs.length}曲）</summary><ol>${songs.map(s => `<li>${esc(s)}</li>`).join('')}</ol></details>`}
         ${deleted ? '' : memoHTML(d) + spaceNotesHTML(d)}
+        ${detailBoxHTML(d, deleted)}
       </div>
       <div class="btns">${btns}</div>
     </article>`;
@@ -5599,7 +5745,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   }
   const bulkValueText = () => $('bulkField').value === 'lineup' ? ($('bulkLineup').selectedOptions[0] || {}).text || '' : $('bulkValue').value.trim() || '（空欄）';
   const withPick = (html, d) => !bulkMode ? html
-    : html.replace('<article class="live">', `<article class="live${bulkSel.has(d.id) ? ' picked' : ''}">`)
+    : html.replace('<article class="live"', `<article class="live${bulkSel.has(d.id) ? ' picked' : ''}"`)
       .replace('<div class="meta">', `<div class="meta"><label class="pick"><input type="checkbox" data-pick="${esc(d.id)}"${bulkSel.has(d.id) ? ' checked' : ''}> 選択</label>`);
   function updateBulk() {
     [...bulkSel].forEach(id => { if (!liveData.some(d => d.id === id)) bulkSel.delete(id); });
@@ -8834,14 +8980,15 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const tkd = ticketNorm(d.ticket);
     const mnr = (moneyNorm(d.money) || tkd || gd.length) ? moneyOfLive(d, { goodsList: gd }) : null;
     const sub = [d.venue, costumes.length ? '衣装: ' + costumes.join('／') : '', ck ? `チェキ ${ck}枚` : (d.noCheki ? 'チェキなし' : ''), gd.length ? `グッズ ${gd.length}件 ${yen(goodsTotal(gd))}` : '', tkd ? `チケット ${tkd.name || ''}${tkd.price != null ? ' ' + ticketYen(tkd.price) : ''}`.trim() : '', moneyShown() && mnr && mnr.total ? `お金 ${yen(mnr.total)}` : ''].filter(Boolean).map(esc).join(' ・ ');
-    return `<article class="oc-item${scope === 'all' && !attended(d) ? ' noatt' : ''}" style="${gStyle(d.group)}">
+    return `<article class="oc-item${scope === 'all' && !attended(d) ? ' noatt' : ''}" style="${gStyle(d.group)}" data-detail-card="${esc(d.id)}">
       <div class="row" style="align-items:center;gap:6px;flex-wrap:wrap"><span class="oc-g"><i></i>${esc(d.group || '—')}</span>${tags}</div>
-      <div class="oc-name">${esc(d.liveName || d.liveType || KIND_LABEL[k])}</div>
+      <div class="oc-name">${esc(d.liveName || d.liveType || KIND_LABEL[k])}${detailToggleHTML(d, false)}</div>
       ${sub ? `<div class="oc-sub">${sub}</div>` : ''}
       ${ps.length > 1 ? `<div class="oc-parts">${ps.map((p, i) => { const n = splitSongs(p.setlist).length; return `<div><b>${esc(partName(p, i))}</b>${k === 'live' ? (partAtt(d, p, i, ps) ? '<span class="tag att">行った</span>' : '<span class="tag noatt">行っていない</span>') : ''}${p.costume ? ` ・ 衣装: ${esc(p.costume)}` : ''}${n ? `<details><summary>セットリスト（${n}曲）</summary><ol>${splitSongs(p.setlist).map(x => `<li>${esc(x)}</li>`).join('')}</ol></details>` : ''}</div>`; }).join('')}</div>`
         : songs.length ? `<details><summary>セットリスト（${songs.length}曲）</summary><ol>${songs.map(x => `<li>${esc(x)}</li>`).join('')}</ol></details>` : ''}
       ${ck ? `<div class="ck-thumbs" data-ck-live="${esc(d.id)}"></div>` : ''}
       ${ttInfoHTML(d, ds >= todayStr())}
+      ${detailBoxHTML(d, false, { ckThumbs: false })}
       <div class="oc-ops"><button type="button" class="btn sm primary" data-act="edit" data-id="${esc(d.id)}">${k === 'live' && !songs.length ? '記録する' : '編集・記録'}</button><button type="button" class="btn sm" data-act="cheki-part" data-id="${esc(d.id)}" data-part="0">＋チェキ</button>${diaryBtnsHTML(d)}${isLive(d) ? `<a class="btn sm" href="${esc(xSearchURL(d.group, d.date))}" target="_blank" rel="noopener">Xでセトリを探す</a>` : ''}</div>
     </article>`;
   }
@@ -8956,6 +9103,10 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.25.0', date: '2026/12/25', items: [
+      'ライブ一覧（リスト・カレンダーのその日）でカードをタップすると、「記録する」画面へ移らなくてもその場で詳細が開くようにした（Issue #65）。詳細は会場→チケット→衣装→チェキ→お金の順に縦に表示し、そのあとにグッズ・セットリスト・メモを置く。もう一度タップするか「詳細を閉じる」で閉じる',
+      '詳細のチケット・チェキ・お金は自分の分だけを表示し、お金の表示なしのときはお金の欄を出さない。編集は詳細内の「記録する画面で編集」から今までどおり行える。詳細は開いたカードの分だけ描画するので、一覧の表示の重さは変わらない',
+    ] },
     { v: '5.24.0', date: '2026/12/25', items: [
       'チケットサイトごとの手数料を登録できるようにした（Issue #64）：「お金」タブの「チケットサイトの手数料」で、サイト名・ドメインと手数料（1枚ごと・1注文ごとの両方）を登録できる。登録は自分だけの設定で、共有スペースのほかの人には見えない',
       'チケット欄の販売URL（ドメイン）からサイトを自動判定して手数料を自動で加える（サイトを手で選ぶ・手数料なし・ライブごとに手修正や0円化もできる）。未登録のサイトは手数料なしとして扱い、チケット欄からその場で登録できる',
