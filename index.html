@@ -1441,7 +1441,11 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const tt = splitTTMemo(memo);
     const ls = String(tt ? tt.rest : (memo || '')).split('\n');
     const isTw = l => /^元ツイート: /.test(l.trim());
-    return { info: [tt ? tt.block : '', ...ls.filter(isTw)].filter(Boolean).join('\n'), mine: ls.filter(l => !isTw(l)).join('\n').trim() };
+    // 「【次のライブはこちら…】」から「元ツイート:」の行までは、みんなで共有する情報（ver 5.10.13〜）
+    const shared = []; let inNext = false;
+    ls.forEach(l => { if (/^【次のライブはこちら/.test(l.trim())) inNext = true; if (inNext || isTw(l)) shared.push(l); if (inNext && isTw(l)) inNext = false; });
+    const sharedSet = new Set(shared);
+    return { info: [tt ? tt.block : '', ...shared].filter(Boolean).join('\n'), mine: ls.filter(l => !sharedSet.has(l)).join('\n').trim() };
   }
   function splitEntry(e) {
     const { id, ...rest } = e;
@@ -4636,7 +4640,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   }
   // D から次のライブの日付・名前・会場・開演時刻（ST）を読む。年は投稿日から決める（12月の投稿の「1/3」は翌年）
   function parseFestiveNext(dLines, postDate) {
-    const out = { date: '', name: '', venue: '', startTime: '' };
+    const out = { date: '', name: '', venue: '', startTime: '', md: null };
     if (!dLines || !dLines.length) return out;
     let body = [];
     for (const l of dLines) { if (FES_SEP.test(l) || /^🎫/u.test(l)) break; body.push(l); } // チケットの行より後ろ（発売の日付など）は読まない
@@ -4649,13 +4653,39 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       return s < dayShift(postDate, -1) ? `${py + 1}-${pad(d.m)}-${pad(d.d)}` : s;
     };
     for (const l of body) {
-      if (!out.date && /^(?:🗓|📅|📆)/u.test(l)) { const d = findDate(l); if (d) out.date = ymd(d); }
+      if (!out.date && /^(?:🗓|📅|📆)/u.test(l)) { const d = findDate(l); if (d) { out.date = ymd(d); if (out.date) out.md = { y: d.y || 0, m: d.m, d: d.d }; } }
       if (!out.venue) { const m = l.match(LABELS.venue); if (m) out.venue = stripBrackets(m[1].replace(/[#＃]\S+/g, '').trim()); }
       if (!out.startTime && /^⏰|OP|ST|開演/i.test(l)) { const m = l.normalize('NFKC').match(/(?:ST|START|開演)\s*[:：]?\s*(\d{1,2})[:：](\d{2})/i); if (m && +m[1] < 30) out.startTime = `${pad(+m[1])}:${m[2]}`; }
       if (!out.name) { const m = l.match(/^[「『｢【]\s*(.+?)\s*[」』｣】]$/); if (m && /[\p{L}\p{N}]/u.test(m[1])) out.name = m[1].trim(); }
     }
-    if (!out.date) for (const l of body) { if (/^⏰|^🎤|^📸/u.test(l)) continue; const d = findDate(l); if (d) { out.date = ymd(d); if (out.date) break; } }
+    if (!out.date) for (const l of body) { if (/^⏰|^🎤|^📸/u.test(l)) continue; const d = findDate(l); if (d) { out.date = ymd(d); if (out.date) { out.md = { y: d.y || 0, m: d.m, d: d.d }; break; } } }
     return out;
+  }
+  // 「次のライブはこちら」の日付を、投稿日との年の関係で決める（ver 5.10.13〜。kiyo指示）
+  //  年が同じときだけ使う。年が違う（12月の投稿の1月・1月の投稿の12月など）は使わない。
+  //  ただし投稿日が12/25〜1/5のときは、次年・前年の日付でも使う（いらなければ手で消す）
+  function festiveNextTargetDate(postDate, md) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(postDate || '') || !md || md.m < 1 || md.m > 12 || md.d < 1 || md.d > 31) return '';
+    const py = +postDate.slice(0, 4), pmd = postDate.slice(5);
+    const inWindow = pmd >= '12-25' || pmd <= '01-05';
+    const mk = y => `${y}-${pad(md.m)}-${pad(md.d)}`;
+    if (md.y) return (md.y === py || (inWindow && Math.abs(md.y - py) === 1)) ? mk(md.y) : '';
+    const same = mk(py);
+    if (same >= dayShift(postDate, -1)) return same; // 同年の日付（当日・未来）
+    // 同年だと過去になる月日は次年の意味。年またぎ期間の投稿だけ使う
+    return inWindow ? mk(py + 1) : '';
+  }
+  // 投稿から「次のライブはこちら」の情報（日付の月日・名前・会場・開演・D部分の本文）を取り出す。
+  // セトリ投稿のDを基本とし、セトリのない告知だけの投稿でも「次のライブはこちら」以降から読む
+  function festiveNextOf(text, postDate) {
+    const fp = splitFestivePost(text);
+    if (fp && fp.d.length) { const nx = parseFestiveNext(fp.d, postDate); if (nx.md) return { ...nx, body: fp.d.join('\n').trim() }; }
+    const ls = String(text || '').replace(/\r/g, '').split('\n');
+    const i = ls.findIndex(l => /次のライブはこちら|次回のライブはこちら|次のライブは|次回のライブは/.test(l));
+    if (i < 0) return null;
+    const d = ls.slice(i + 1);
+    const nx = parseFestiveNext(d.length ? d : ls.slice(i), postDate);
+    return nx.md ? { ...nx, body: ls.slice(i).join('\n').trim() } : null;
   }
   // 祭の投稿は A と C だけを読む（グループが FES☆TIVE のときだけ）。ほかのグループは今までどおり
   function parseSetlistText(text) {
@@ -5737,6 +5767,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.10.13', date: '2026/12/25', items: [
+      'FES☆TIVEの「次のライブはこちら」ツイートを、自動チェック時にその日付のライブのメモへ追加するようにした（年の同じときだけ。12/25〜1/5の投稿は年またぎでも追加。同じツイートは1回だけ。「元の情報」からも辿れる）',
+    ] },
     { v: '5.10.12', date: '2026/12/25', items: [
       'ライブ一覧からの記録修正でも、確認待ちと同じ「元の情報（ツイート・TimeTree）」パネルを読めるようにした。確定・保存時にツイート本文とTimeTree予定をライブ記録へ保存し、それ以前の記録は承認ログ・メモの出典URLからリンクを出して、本文は取得できれば表示する（取得できなくても編集はできる）',
     ] },
@@ -7168,6 +7201,42 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       }
       return { added, skipped };
     },
+    // FES☆TIVE「次のライブはこちら」のツイートを、その日付のライブのメモに追加する（ver 5.10.13〜）
+    //  tweets: [{ url, text, account, date, group, ok }]。opts.dryRun で書き込まず判定だけ返す（既存分への手動適用用）
+    async attachFestiveNext(tweets, opts = {}) {
+      const added = [], skipped = [], seen = new Set();
+      const N = x => String(x || '').normalize('NFKC').toLowerCase().replace(/[\s　・\-－_!！?？「」『』【】()（）\[\]"'“”]/g, '');
+      for (const tw of [].concat(tweets || [])) {
+        const url = String((tw && tw.url) || '').split('?')[0], id = tweetId(url);
+        const why = (reason, date) => skipped.push({ url, date: date || '', reason });
+        if (!tw || !id || seen.has(id)) continue;
+        seen.add(id);
+        const group = tw.group || groupOfAccount(tw.account);
+        if (!isFestiveGroup(group)) continue; // FES☆TIVE以外には適用しない
+        if (!/次のライブ|次回のライブ/.test(tw.text || '')) continue;
+        const nx = festiveNextOf(tw.text, tw.date);
+        if (!nx) { why('「次のライブはこちら」の日付が読めません'); continue; }
+        const target = festiveNextTargetDate(tw.date, nx.md);
+        if (!target) { why(`年が違うため追加しません（投稿 ${tw.date}・次のライブ ${nx.md.m}/${nx.md.d}）`); continue; }
+        const cands = liveData.filter(d => isFestiveGroup(d.group) && d.date === target && kindOf(d) === 'live' && !d.deleted);
+        if (!cands.length) { why('その日のライブ記録がありません', target); continue; }
+        let live = cands.length === 1 ? cands[0] : null;
+        if (!live && nx.name) { const hit = cands.filter(d => N(d.liveName) && (N(d.liveName) === N(nx.name) || N(d.liveName).includes(N(nx.name)) || N(nx.name).includes(N(d.liveName)))); if (hit.length === 1) live = hit[0]; }
+        if (!live) { why(`同じ日にライブが${cands.length}件あり、どれか決められません`, target); continue; }
+        const already = String(live.memo || '').includes(url) || ((live.src && live.src.infoTweets) || []).some(t => tweetId(t.url) === id);
+        if (already) { why('すでに追加済みです', target); continue; }
+        if (!Store.canEdit(live)) { why('権限がありません', target); continue; }
+        const block = `【次のライブはこちら（${mdOf(tw.date)}の投稿）】\n${String(nx.body || '').slice(0, 1500)}\n元ツイート: ${url}`;
+        const src = live.src && typeof live.src === 'object' ? live.src : {};
+        const entry = { ...live, memo: [String(live.memo || '').trim(), block].filter(Boolean).join('\n\n'),
+          src: { ...src, infoTweets: [...(Array.isArray(src.infoTweets) ? src.infoTweets : []), { url, text: String(tw.text || '').slice(0, 2000), account: normAcc(tw.account || ''), date: tw.date || '' }] },
+          updatedAt: Date.now() };
+        if (opts.dryRun) { added.push({ url, date: target, liveId: live.id, liveName: live.liveName || '', dryRun: true }); continue; }
+        try { await Store.commitLive(entry); added.push({ url, date: target, liveId: live.id, liveName: live.liveName || '' }); }
+        catch (e) { why('書き込めませんでした（' + ((e && (e.code || e.message)) || e) + '）', target); }
+      }
+      return { added, skipped };
+    },
     today: () => dayStr(Date.now()),
   };
 
@@ -7419,6 +7488,14 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         m.report.filter(r => /判断できない/.test(r.status)).forEach(r => undecided.push(`${r.date || ''} ${g}：${r.status}`));
         const res = await A.addPending(m.items);
         groupDone.add(g);
+        // FES☆TIVE「次のライブはこちら」を、その日のライブメモへ追加（ver 5.10.13〜）
+        if (isFestiveGroup(g)) {
+          try {
+            const att = await A.attachFestiveNext([...tweets, ...(infoByGroup.get(g) || [])]);
+            if (att.added.length) log(`【${g}】「次のライブはこちら」をライブメモに ${att.added.length}件追加\n` + att.added.map(a => `　・${a.date} ${a.liveName || ''}`).join('\n'));
+            att.skipped.forEach(x => log(`　（次のライブ情報：${x.date ? x.date + ' ' : ''}${x.reason}　${x.url}）`));
+          } catch (e) { log(`【${g}】「次のライブはこちら」の追加でエラー：${(e && (e.code || e.message)) || e}`); }
+        }
         added += res.added.length; skipped += res.skipped.length;
         log(`【${g}】確認待ちに ${res.added.length}件追加（TimeTreeの予定あり ${m.items.filter(x => x.ttMatch === 'tt').length}・なし ${m.items.filter(x => x.ttMatch === 'none').length}／すでにある・記録済みで飛ばした ${res.skipped.length}件）`);
         res.added.forEach(a => log(`　・${a.date} ${a.liveName || ''}`));
