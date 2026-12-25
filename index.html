@@ -6945,6 +6945,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.17.0', date: '2026/12/25', items: [
+      '2023年・2024年の記録は、サイト作成前にExcelでセトリだけを記録していたものとして、新しく収集した情報を優先するようにした。対応先のライブが2023・2024年なら、既にセトリがあっても自動承認・手動確定を止めず、収集したセトリ・ライブ名・会場・種類・メンバー・開演時刻で更新する（収集側にない項目は今の記録のまま。衣装・チェキ・参戦・メモなどの個人記録は消さない）。2025年以降は今までどおり、既存セトリがあると止まる',
+    ] },
     { v: '5.16.0', date: '2026/12/25', items: [
       '曲名の正規化を追加（Issue #22）：末尾の「🆕」「※新曲」「【新曲】」を外し、波ダッシュ（～／〜）・感嘆符・ハイフン類の表記ゆれを同じ曲として判定する。「おいでませ〜極楽〜」→「OIDEMASE〜極楽〜」などの対応表も入れた。ソロ／コラボの出演者注記は外さない',
       'セトリに混ざった曲名でない行（時刻・1部／2部・会場名・チェキ会・参加ユニットなど）を、確認待ちの判定と確定するセトリから除くようにした。既存の確定済みセトリの表示は変えない',
@@ -7386,6 +7389,16 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     return { live: null, same: same.length };
   }
   const hasSetlist = d => partsOf(d).some(x => splitSongs(x.setlist).length);
+  // 2023・2024年の記録はサイト作成前にExcelでセトリだけを記録していたもの（kiyo決定 2026-12-25）。
+  // 新しく収集した情報で更新できる場合はそちらを優先し、既存セトリがあっても確定を止めない。2025年以降は従来どおり止める
+  const isExcelEraLive = d => !!d && /^(2023|2024)-/.test(String(d.date || ''));
+  // Excel時代の記録へ新しい収集を重ねる：部（ステージ）は新しい収集の構成を優先し、チェキ等の個人記録は部ごとに残す
+  function mergePartsExcel(oldParts, newParts) {
+    return newParts.map((np, i) => {
+      const op = oldParts[i] || emptyPart();
+      return { ...op, label: np.label || op.label || '', costume: np.costume || op.costume || '', setlist: np.setlist || op.setlist || '' };
+    });
+  }
   const pendTTMemo = t => t ? [t.time ? `開演 ${t.time}` : '', String(t.note || '').trim(), `TimeTree: ${t.url || `https://timetr.ee/p/${t.alias}/${t.id}`}`].filter(Boolean).join('\n') : '';
   const pendTweetMemo = (p, memo) => (p.tweets || []).map(t => t.url).filter(u => u && !String(memo || '').includes(u)).map(u => '元ツイート: ' + u);
   // 既存のステージに、見つけたセトリ・衣装を重ねる（チェキなどは残す）
@@ -7678,13 +7691,19 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     // 曲名でない行（時刻・部・会場名など）は確定するセトリに入れない（ver 5.16.0〜）
     const parts = pendParts(p).map(x => ({ ...x, setlist: splitSongs(x.setlist).filter(y => !NOT_SONG.test(y)).join('\n') })), best = pendBest(p);
     if (t.live) {
-      const d = t.live;
+      const d = t.live, excel = isExcelEraLive(d);
       const memo = [d.memo || '', ...pendTweetMemo(p, d.memo)].filter(Boolean).join('\n');
-      const next = { ...d, liveName: d.liveName || best.liveName || '', venue: d.venue || best.venue || '', liveType: d.liveType || best.liveType || '', memo, updatedAt: Date.now() };
+      // Excel時代（2023・2024年）は新しい収集を優先：ライブ名・会場・種類は収集側にあれば上書き。
+      // それ以外は従来どおり空欄だけ補完。衣装・チェキ・参戦・メモ等の個人記録はどちらも消さない
+      const next = { ...d,
+        liveName: (excel ? best.liveName || d.liveName : d.liveName || best.liveName) || '',
+        venue: (excel ? best.venue || d.venue : d.venue || best.venue) || '',
+        liveType: (excel ? best.liveType || d.liveType : d.liveType || best.liveType) || '',
+        memo, updatedAt: Date.now() };
       const mergedSrc = mergeSrc(d.src, p); if (mergedSrc) next.src = mergedSrc;
-      if (!(d.members || []).length && (p.members || []).length) next.members = [...p.members];
-      if (p.startTime && !d.startTime && !(p.timetree && p.timetree.time)) next.startTime = p.startTime;
-      return { entry: withParts(next, mergeParts(partsOf(d), parts)), final: next };
+      if ((p.members || []).length && (excel || !(d.members || []).length)) next.members = [...p.members];
+      if (p.startTime && (excel || !d.startTime) && !(p.timetree && p.timetree.time)) next.startTime = p.startTime;
+      return { entry: withParts(next, excel ? mergePartsExcel(partsOf(d), parts) : mergeParts(partsOf(d), parts)), final: next };
     }
     const fixDate = pendFixDate(p).date || p.date;
     const list = lineupsOfGroup(p.group);
@@ -7710,7 +7729,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     if (!parts.some(x => splitSongs(x.setlist).length)) return toast('セットリストが空です。「フォームで確認・修正」で入力してください', 'error');
     if (t.live) {
       const d = t.live;
-      if (hasSetlist(d) && !await confirmBox(`「${d.liveName || 'このライブ'}」にはもうセットリストがあります。見つけたセットリストで上書きしますか？`)) return;
+      if (hasSetlist(d) && !isExcelEraLive(d) && !await confirmBox(`「${d.liveName || 'このライブ'}」にはもうセットリストがあります。見つけたセットリストで上書きしますか？`)) return;
       const { entry, final: next } = buildConfirmed(p, t);
       Store.putLive(entry);
       learnFromConfirm(p, next);
@@ -7732,12 +7751,13 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const t = pendTarget(p), parts = pendParts(p);
     if (t.live) {
       editLive(t.live.id);
-      formParts = mergeParts(partsOf(t.live), parts);
+      const excel = isExcelEraLive(t.live);
+      formParts = excel ? mergePartsExcel(partsOf(t.live), parts) : mergeParts(partsOf(t.live), parts);
       loadPartToForm(0);
       const best = pendBest(p);
-      if (!F.name.value && best.liveName) F.name.value = best.liveName;
-      if (!F.venue.value && best.venue) F.venue.value = best.venue;
-      if (!F.type.value && best.liveType) F.type.value = best.liveType;
+      if (best.liveName && (excel || !F.name.value)) F.name.value = best.liveName;
+      if (best.venue && (excel || !F.venue.value)) F.venue.value = best.venue;
+      if (best.liveType && (excel || !F.type.value)) F.type.value = best.liveType;
     } else {
       resetForm();
       setKind('live');
@@ -7931,7 +7951,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     if (multiLiveTweet(p, parts, t, ix)) R.add('multi-live-tweet');
     const liveSongs = live ? partsOf(live).flatMap(x => splitSongs(x.setlist)) : [];
     if (t.type === 'existing') {
-      if (liveSongs.length) R.add('existing-setlist');
+      // Excel時代（2023・2024年）の記録は新しい収集を優先するので、既存セトリがあっても止めない
+      if (liveSongs.length && !isExcelEraLive(live)) R.add('existing-setlist');
       else if (isMulti(live) && partsOf(live).length !== parts.length) R.add('stage-mismatch');
       if (!Store.canEdit(live)) R.add('no-permission');
     }
@@ -7949,7 +7970,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       date: effDate || '', pendingDate: p.date || '', dateFixed: !!fix.fixed, tweetDates: fix.tweetDates, group: p.group || '', liveName: (live && live.liveName) || pendBest(p).liveName || '', status: p.status || 'pending', source: p.source || '', foundReason: p.reason || '',
       tweets, accountRegistered: !!tweets.length && tweets.every(x => x.registered),
       timetreeId: ttId, ttMatch: p.ttMatch || (ttId ? 'tt' : p.liveId ? 'live' : 'none'), timetree: ttId ? { id: ttId, alias: p.timetree.alias || '', title: p.timetree.title || '', venue: p.timetree.venue || '', time: p.timetree.time || '' } : null,
-      target: { type: t.type === 'existing' && liveSongs.length ? 'existing-setlist' : t.type, by: t.by, liveId: live ? live.id : '', sameDayCount: t.same.length, sameDay: t.same.map(d => ({ liveId: d.id, liveName: d.liveName || '', venue: d.venue || '' })),
+      target: { type: t.type === 'existing' && liveSongs.length && !isExcelEraLive(live) ? 'existing-setlist' : t.type, excelPriority: t.type === 'existing' && isExcelEraLive(live), by: t.by, liveId: live ? live.id : '', sameDayCount: t.same.length, sameDay: t.same.map(d => ({ liveId: d.id, liveName: d.liveName || '', venue: d.venue || '' })),
         hasSetlist: !!liveSongs.length, songs: liveSongs, canEdit: live ? Store.canEdit(live) : true },
       songCount: songs.length, songs, parts: parts.map(x => ({ label: x.label, costume: x.costume, songs: splitSongs(x.setlist) })),
       knownSongs: [...new Set(songs.filter(s => known.has(songKey(s))))], unknownSongs,
