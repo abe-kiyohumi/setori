@@ -1775,11 +1775,24 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     'おいでませ〜極楽〜': 'OIDEMASE〜極楽〜', 'おいでませ～極楽～': 'OIDEMASE〜極楽〜',
     'OIDEMASE～極楽～': 'OIDEMASE〜極楽〜', 'OIDEMASE‼︎〜極楽〜': 'OIDEMASE〜極楽〜', 'OIDEMASE!!〜極楽〜': 'OIDEMASE〜極楽〜',
     'カンフーミラクル-愛-': 'カンフーミラクル〜愛〜', 'カンフーミラクル－愛－': 'カンフーミラクル〜愛〜',
+    // 実データ再集計（2026-12-25）で既知曲への表記ゆれと分かったもの
+    'センセーションが鳴り止まない': 'センセーションが鳴りやまない',
+    'ケセランパーティータイム': 'ケセランパーティタイム',
+    'この夏好きになればいい': 'この夏、好きになればいい',
+    'しゃかりき！トップランナー': 'しゃかりき！トップランナー！',
+    // 「フロアモンスター」は既知曲「千客万来！フロアモンスター」の略称とみなす（末尾が特徴的で、別曲の同名は確認できていないため）
+    'フロアモンスター': '千客万来！フロアモンスター',
+    '可愛くなって世界変えたい': 'かわいくなって世界変えたい', 'かわいくなって世界かえたい': 'かわいくなって世界変えたい',
+    'プレシャズデイズ': 'プレシャスデイズ',
+    'Restar Over': 'Restart Over', 'Restrat Over': 'Restart Over',
+    '人類WE ARE ONENES': '人類WE ARE ONENESS',
   };
   function normSong(x) {
     x = String(x || '').trim();
-    // 末尾の注記（新曲の印など）は曲名ではないので外す。ソロ／コラボ等の出演者注記は外さない（個別判断）
-    x = x.replace(/🆕\s*$/, '').replace(/[※＊]\s*新曲\s*$/, '').replace(/【新曲】\s*$/, '').replace(/\[新曲\]\s*$/, '').trim();
+    // 末尾の注記（新曲の印・※以降・short・入場／捌け等）は曲名ではないので外す。ソロ／コラボ等の出演者注記は外さない（個別判断）
+    x = x.replace(/🆕\s*$/, '').replace(/[※＊].*$/, '').replace(/\s*short\s*$/i, '')
+      .replace(/\s*[【\[［(（][^】\]］)）]*(?:新曲|short|アウトロ|イントロ|セレクト|入場|捌け)[^】\]］)）]*[】\]］)）]?\s*$/i, '')
+      .replace(/[【\[［(（]\s*$/, '').trim();
     if (SONG_ALIAS[x]) return SONG_ALIAS[x];
     let m = x.match(/^[【\[［]?カバー[】\]］]?\s*[(（:：]\s*(.+?)\s*[)）]?$/);
     if (m && m[1]) return `${m[1].trim()}(カバー)`;
@@ -1798,7 +1811,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   const rawSongs = s => String(s || '').split(/[\n,]/).map(x => x.trim()).filter(Boolean);
   const splitSongs = s => rawSongs(s).map(normSong);
   // 曲の同一判定用キー（ver 5.16.0〜）：波ダッシュ・感嘆符・ハイフン類のゆれを区別しない
-  const songKey = s => norm(normSong(s)).replace(/[~〜～]/g, '~').replace(/[!！‼]/g, '').replace(/[\-‐‑–—―－]/g, '-');
+  const songKey = s => norm(normSong(s)).replace(/[~〜～]/g, '~').replace(/[!！‼]/g, '').replace(/[\-‐‑–—―－]/g, '-').replace(/[、，,・]/g, '');
   const sortJa = arr => [...arr].sort((a, b) => a.localeCompare(b, 'ja'));
   const pad = n => String(n).padStart(2, '0');
   const genId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -5663,7 +5676,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     /^[\-－・･●○◆◇■□▶▷►♪♫♬※*＊]\s*(.+)$/,
     /^(?:🎵|🎶|🎤|💿)\s*(.+)$/,
   ];
-  const NOT_SONG = /^(?:MC|ＭＣ|SE|ＳＥ|トーク|自己紹介|アンコール|encore|EN|ＥＮ|特典会.*|物販.*|[0-9０-９]+部|[0-9０-９]{1,2}[:：][0-9０-９]{2}\s*[~〜～\-－]\s*[0-9０-９]{1,2}[:：][0-9０-９]{2}|.*チェキ会.*|.*参加ユニット|ボトムライン|THE BOTTOM LINE|ReNY limited|NAGOYA ReNY limited|ZephyrHall|Zephyr Hall|Lives FARM|Wonderland)$/i;
+  const NOT_SONG = /^(?:MC|ＭＣ|SE|ＳＥ|トーク|自己紹介|アンコール|encore|EN|ＥＮ|特典会.*|物販.*|[0-9０-９]+部|[0-9０-９]{1,2}[:：][0-9０-９]{2}(?:\s*[~〜～\-－]\s*[0-9０-９]{1,2}[:：][0-9０-９]{2})?|.*チェキ会.*|.*参加ユニット|前売.*|ボトムライン|THE BOTTOM LINE|ReNY limited|NAGOYA ReNY limited|Zephyr\s*Hall|Lives FARM|Lives\s*Nagoya|Wonderland|徳川ステージ|RAD\s*SUN|石川県教育会館ホール|TOKYO GIRLS GIRLS|Girl'?s\s*Bomb.*)$/i;
   const HEADER_RE = /(セトリ|セットリスト|set\s*list)/i;
   const WEEKDAY_RE = /[(（][月火水木金土日祝・]+[)）]/g;
   const LABELS = {
@@ -7160,6 +7173,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     { v: '5.16.0', date: '2026/12/25', items: [
       '曲名の正規化を追加（Issue #22）：末尾の「🆕」「※新曲」「【新曲】」を外し、波ダッシュ（～／〜）・感嘆符・ハイフン類の表記ゆれを同じ曲として判定する。「おいでませ〜極楽〜」→「OIDEMASE〜極楽〜」などの対応表も入れた。ソロ／コラボの出演者注記は外さない',
       'セトリに混ざった曲名でない行（時刻・1部／2部・会場名・チェキ会・参加ユニットなど）を、確認待ちの判定と確定するセトリから除くようにした。既存の確定済みセトリの表示は変えない',
+      '実データ再集計で分かった表記ゆれを追加で吸収する：「センセーションが鳴り止まない」→「センセーションが鳴りやまない」などの対応表、※以降や short・入場／捌け等の末尾注記の除去、読点の有無を同一判定で無視。会場名・イベント名・前売り案内など曲名でない行の除外も追加した',
     ] },
     { v: '5.15.0', date: '2026/12/25', items: [
       'スマホ幅のヘッダーを低くした（1行目に「セトリ記録帳＋ver」と「ログアウト」、2行目に同期状態・名前・共有名。長い共有名は「…」で切る）。「自分が行ったライブ／グループ全体」の切り替えは横いっぱいの2つ並びにして、ヘッダーの下の線にかからないようにした',
