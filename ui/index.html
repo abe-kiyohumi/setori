@@ -607,6 +607,8 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
   .mn-unknown { color: var(--warn); font-size: .82rem; }
   .mn-food-grid { display: flex; flex-wrap: wrap; gap: 10px; }
   .mn-food-grid figure { margin: 0; max-width: 96px; font-size: .75rem; color: var(--muted); }
+  .mn-fee-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 6px; align-items: end; padding: 6px 0; border-bottom: 1px solid var(--line); }
+  .mn-fee-row:last-child { border-bottom: 0; }
   .mn-food-grid img { width: 96px; height: 96px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); cursor: zoom-in; }
 
   /* ===== 画像からセトリを読み込む（OCR。ver 5.20.0〜） ===== */
@@ -1230,6 +1232,22 @@ body.look-mode:not(.look-filters-open) #filterPanel h2 { font-size: 1rem; }
           <div><label class="lbl" for="tkDrinkPrice">ドリンク代（円）</label><input id="tkDrinkPrice" class="field count" type="number" min="0" step="1" placeholder="600"></div>
           <div class="grow"><label class="lbl" for="tkSaleUrl">チケット販売サイトのURL</label><input id="tkSaleUrl" class="field" placeholder="https://…"></div>
         </div>
+        <div id="tkFeeRow">
+          <div class="row" style="flex-wrap:wrap;gap:6px">
+            <div class="grow"><label class="lbl" for="tkFeeSite">手数料のサイト</label>
+              <select id="tkFeeSite" class="field"><option value="">（販売URLから自動判定）</option></select></div>
+            <div><label class="lbl" for="tkFeeAmount">手数料の手修正（合計・円）</label><input id="tkFeeAmount" class="field count" type="number" min="0" step="1" placeholder="空欄なら自動"></div>
+          </div>
+          <p class="hint" id="tkFeeAuto" style="margin:4px 0 0"></p>
+          <div id="tkFeeReg" hidden>
+            <div class="row" style="flex-wrap:wrap;gap:6px;align-items:end">
+              <div class="grow"><label class="lbl" for="tkFeeRegName">このサイトを手数料に登録（サイト名）</label><input id="tkFeeRegName" class="field" placeholder="例：LivePocket"></div>
+              <div><label class="lbl" for="tkFeeRegPerTicket">1枚ごと（円）</label><input id="tkFeeRegPerTicket" class="field count" type="number" min="0" step="1" placeholder="0"></div>
+              <div><label class="lbl" for="tkFeeRegPerOrder">1注文ごと（円）</label><input id="tkFeeRegPerOrder" class="field count" type="number" min="0" step="1" placeholder="0"></div>
+              <button type="button" id="tkFeeRegBtn" class="btn sm">登録する</button>
+            </div>
+          </div>
+        </div>
         <p class="hint" id="tkHint" style="margin:4px 0 0"></p>
         <p id="tkSaleLink" style="margin:4px 0 0"></p>
         <div class="actions" style="margin-top:6px"><button type="button" id="tkSiteBtn" class="btn">販売サイトから読み込む</button></div>
@@ -1243,7 +1261,7 @@ body.look-mode:not(.look-filters-open) #filterPanel h2 { font-size: 1rem; }
 
       <div class="panel inset" id="moneyPanel">
         <h3>お金</h3>
-        <p class="hint">表示するかどうかは「候補の管理」の表示設定で選べます（消してもデータは残ります）。この記録で使ったお金です（自分だけの記録。共有スペースのほかの人には見えません）。空欄は「未入力」として集計から除きます。かかっていないものは0を入れてください。チケ代・ドリ代はチケット欄から、グッズ代はグッズ欄から自動で入ります（手修正もできます）。交通費はライブ単位で入れます。同じ日に複数ライブへ行った日は、交通費はどれか1件にだけ入れてください（全部に入れると二重に数えます）。</p>
+        <p class="hint">表示するかどうかは「候補の管理」の表示設定で選べます（消してもデータは残ります）。この記録で使ったお金です（自分だけの記録。共有スペースのほかの人には見えません）。空欄は「未入力」として集計から除きます。かかっていないものは0を入れてください。チケ代・手数料・ドリ代はチケット欄から、グッズ代はグッズ欄から自動で入ります（手修正もできます。手数料は「お金」タブでサイトごとに登録できます）。交通費はライブ単位で入れます。同じ日に複数ライブへ行った日は、交通費はどれか1件にだけ入れてください（全部に入れると二重に数えます）。</p>
         <div class="mn-grid">
           <div><label class="lbl" for="mnChekiUnit">チェキ単価（1枚・円）</label><input id="mnChekiUnit" class="field" type="number" min="0" step="1" placeholder="例: 1000">
             <p class="mn-auto" id="mnChekiAuto"></p></div>
@@ -1620,7 +1638,7 @@ body.look-mode:not(.look-filters-open) #filterPanel h2 { font-size: 1rem; }
     <div class="panel">
       <h2>お金</h2>
       <label class="hint" style="display:block;margin:4px 0"><input type="checkbox" class="mn-show-toggle" checked> お金を表示する（外すと「お金」タブと記録フォームのお金欄を隠します。データは消えず、「候補の管理」の表示設定から戻せます）</label>
-      <p class="hint">行ったライブ・チェキ会・オンラインチェキとグッズ購入で使ったお金の合計と内訳です（自分だけ。共有スペースのほかの人には見えません）。空欄（未入力）の項目は0円とは区別して集計から除き、除いた件数を出します。チェキ代は枚数×単価（単価はグループごとの既定値。記録ごとに手修正も可）、チケ代・ドリ代はチケット欄、グッズ代はグッズ記録から自動で入ります。交通費はライブ単位なので、同じ日に複数ライブへ行った日はどれか1件にだけ入れてください。</p>
+      <p class="hint">行ったライブ・チェキ会・オンラインチェキとグッズ購入で使ったお金の合計と内訳です（自分だけ。共有スペースのほかの人には見えません）。空欄（未入力）の項目は0円とは区別して集計から除き、除いた件数を出します。チェキ代は枚数×単価（単価はグループごとの既定値。記録ごとに手修正も可）、チケ代・手数料・ドリ代はチケット欄、グッズ代はグッズ記録から自動で入ります（手数料は下の「チケットサイトの手数料」で登録した額を販売URLから判定して当てます）。交通費はライブ単位なので、同じ日に複数ライブへ行った日はどれか1件にだけ入れてください。</p>
       <div class="row" style="flex-wrap:wrap;gap:6px;align-items:center">
         <button type="button" class="btn sm" data-mn-preset="year">今年</button>
         <button type="button" class="btn sm" data-mn-preset="month">今月</button>
@@ -1640,6 +1658,12 @@ body.look-mode:not(.look-filters-open) #filterPanel h2 { font-size: 1rem; }
       <p class="hint">ここで決めた単価が、そのグループの記録のチェキ代（枚数×単価）に使われます。記録ごとに単価が入っている記録は、そちらが優先されます。記録フォームで単価を入れて保存すると、そのグループの既定値としても覚えます。空欄にして保存すると既定値を消します。</p>
       <div id="mnUnitBox"></div>
       <div class="actions"><button type="button" id="mnUnitSave" class="btn primary">単価の既定値を保存</button></div>
+    </div>
+    <div class="panel">
+      <h3>チケットサイトの手数料</h3>
+      <p class="hint">サイトごとに手数料を登録すると、チケット欄の販売URL（ドメイン）から自動判定して、チケ代とは別の「手数料」としてお金の計算・集計に自動で入ります。手数料は「1枚ごと」と「1注文ごと」の両方を登録でき（どちらかだけでも可）、計算は 1枚ごと×枚数＋1注文ごと です。ライブごとにサイトの選択・手修正・0円化もできます。未登録のサイトは手数料なしとして扱います。登録は自分だけの設定で、共有スペースのほかの人には見えません。ドメインは販売URLから判定する部分で、URLを貼ってもドメインだけを取り出します（サブドメインも当たります）。</p>
+      <div id="mnFeeBox"></div>
+      <div class="actions"><button type="button" id="mnFeeAdd" class="btn">＋サイトを追加</button><button type="button" id="mnFeeSave" class="btn primary">手数料を保存</button></div>
     </div>
     <div class="panel">
       <h3>ご飯の写真</h3>
@@ -2314,7 +2338,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // 自分が買った種類の選択だけ個人記録 ticket に保存する（共有スペースのほかの人には見えない）:
   //   { name, price（1枚の価格・円。未入力は null）, qty（枚数）,
   //     drinkType: ''（未入力）|'separate'（別途必須）|'included'（込み）|'none'（なし）,
-  //     drinkPrice（円。未入力は null）, saleUrl, source: 'timetree'|'site'|'manual' }
+  //     drinkPrice（円。未入力は null）, saleUrl, source: 'timetree'|'site'|'manual',
+  //     site（手数料のサイト選択。ver 5.24.0〜。''＝販売URLから自動判定、'__none__'＝手数料なし、それ以外は登録サイトのキー〈ドメイン、なければ 'name:サイト名'〉） }
   // price・qty・drinkType・drinkPrice は、お金計算（Issue #58）で機械的に読める形にしておく。
   const ticketYen = n => '¥' + Number(n || 0).toLocaleString('ja-JP');
   function ticketNorm(x) {
@@ -2328,8 +2353,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       drinkPrice: num(x.drinkPrice),
       saleUrl: /^https?:\/\/\S+$/.test(String(x.saleUrl || '').trim()) ? String(x.saleUrl).trim() : '',
       source: ['timetree', 'site'].includes(x.source) ? x.source : 'manual',
+      site: String(x.site || '').trim().slice(0, 120),
     };
-    return (t.name || t.price != null || t.drinkType || t.drinkPrice != null || t.saleUrl) ? t : null;
+    return (t.name || t.price != null || t.drinkType || t.drinkPrice != null || t.saleUrl || t.site) ? t : null;
   }
   const ticketAmount = t => { t = ticketNorm(t); return (t && t.price != null) ? t.price * t.qty : null; };
   const drinkText = t => {
@@ -2471,40 +2497,93 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const t = ticketNorm(d && d.ticket);
     if (!t) return '';
     const amt = ticketAmount(t);
-    const bits = [t.name || 'チケット', t.price != null ? ticketYen(t.price) + (t.qty > 1 ? `×${t.qty} = ${ticketYen(amt)}` : '') : '価格未入力', drinkText(t)].filter(Boolean);
+    const fee = (typeof moneyShown === 'function' && moneyShown() && typeof ticketFeeCalc === 'function')
+      ? ticketFeeCalc(t, moneyNorm(d && d.money)) : null;
+    const bits = [t.name || 'チケット', t.price != null ? ticketYen(t.price) + (t.qty > 1 ? `×${t.qty} = ${ticketYen(amt)}` : '') : '価格未入力',
+      fee && fee.amount > 0 ? `手数料 ${ticketYen(fee.amount)}${fee.site ? `（${fee.site.name || fee.site.host}）` : ''}` : '', drinkText(t)].filter(Boolean);
     return `<span class="sub">チケット: ${esc(bits.join(' ／ '))}${t.saleUrl ? ` <a href="${esc(t.saleUrl)}" target="_blank" rel="noopener">販売サイト</a>` : ''}</span>`;
   }
   // ================= お金（ver 5.22.0〜。Issue #58） =================
   // 金額はすべて個人記録 money（共有スペースのほかの人には見えない。ticket と同じ分離）:
   //   { chekiUnit（この記録のチェキ単価・円。未入力は null＝グループ既定値を使う）,
   //     chekiAmount（チェキ代の手修正合計。null＝枚数×単価で自動計算）,
-  //     ticketAmount（チケ代の手修正。null＝ticket の price×qty）, drinkAmount（ドリ代の手修正。null＝ticket の drinkType/drinkPrice）,
+  //     ticketAmount（チケ代の手修正。null＝ticket の price×qty）, ticketFeeAmount（手数料の手修正合計。null＝登録サイトから自動計算。ver 5.24.0〜）,
+  //     drinkAmount（ドリ代の手修正。null＝ticket の drinkType/drinkPrice）,
   //     transport（交通費）, food（飯代）, foodMemo, other（その他）, otherMemo, hasFoodImage（ご飯の写真があるか） }
   // 金額欄はすべて「未入力は null、0は0円」で、null は集計から除いて件数を出す（0円と区別する）。
   // グッズ代は money に持たず、グッズ記録（users/自分のID/goods）の price×qty から集計する（編集はグッズ側）。
-  // チェキ単価のグループ別既定値は users/自分のID/meta/moneyPrefs の { chekiUnitByGroup: { グループ名: 単価 }, at }
+  // チェキ単価のグループ別既定値とチケットサイトの手数料は users/自分のID/meta/moneyPrefs の
+  // { chekiUnitByGroup: { グループ名: 単価 }, ticketFees: [{ name, host, perTicket（1枚ごと）, perOrder（1注文ごと） }], showMoney, at }（ver 5.24.0〜手数料を追加）
   // （推しメン・ベストと同じく端末 localStorage とアカウントの両方に保存し、新しいほうを使う）。
   // ご飯の写真はチェキ・グッズ画像と同じ方式で users/自分のID/foodThumbs/{ライブID}・foodFull/{ライブID} に分ける（1件に1枚）。
   // users/{uid}/** の既存ルールで読めるので firestore.rules の変更・再公開は不要。
   // 交通費はライブ単位（1日単位にすると日付だけの別記録が要り、ライブ記録と二重管理になるため）。
   // 同じ日に複数ライブへ行った日は、どれか1件にだけ入れる運用とし、フォームで同じ日の入力済み交通費を警告する。
-  const MONEY_CATS = [['cheki', 'チェキ代'], ['ticket', 'チケ代'], ['drink', 'ドリ代'], ['transport', '交通費'], ['food', '飯代'], ['goods', 'グッズ代'], ['other', 'その他']];
+  const MONEY_CATS = [['cheki', 'チェキ代'], ['ticket', 'チケ代'], ['fee', '手数料'], ['drink', 'ドリ代'], ['transport', '交通費'], ['food', '飯代'], ['goods', 'グッズ代'], ['other', 'その他']];
   const moneyNum = v => (v == null || v === '' || !isFinite(+v)) ? null : Math.max(0, Math.round(+v));
   function moneyNorm(x) {
     if (!x || typeof x !== 'object') return null;
     const m = {
       chekiUnit: moneyNum(x.chekiUnit), chekiAmount: moneyNum(x.chekiAmount),
-      ticketAmount: moneyNum(x.ticketAmount), drinkAmount: moneyNum(x.drinkAmount),
+      ticketAmount: moneyNum(x.ticketAmount), ticketFeeAmount: moneyNum(x.ticketFeeAmount), drinkAmount: moneyNum(x.drinkAmount),
       transport: moneyNum(x.transport), food: moneyNum(x.food), other: moneyNum(x.other),
       foodMemo: String(x.foodMemo || '').trim().slice(0, 200),
       otherMemo: String(x.otherMemo || '').trim().slice(0, 200),
       hasFoodImage: !!x.hasFoodImage,
     };
-    const empty = ['chekiUnit', 'chekiAmount', 'ticketAmount', 'drinkAmount', 'transport', 'food', 'other'].every(k => m[k] == null)
+    const empty = ['chekiUnit', 'chekiAmount', 'ticketAmount', 'ticketFeeAmount', 'drinkAmount', 'transport', 'food', 'other'].every(k => m[k] == null)
       && !m.foodMemo && !m.otherMemo && !m.hasFoodImage;
     return empty ? null : m;
   }
-  var moneyPrefsData = { chekiUnitByGroup: {}, showMoney: true, at: 0 }, moneyPrefsKey = 'setori-money-prefs:guest';
+  // ================= チケットサイトの手数料（ver 5.24.0〜。Issue #64） =================
+  // 登録は個人設定 moneyPrefs.ticketFees（共有スペースのほかの人には見えない）:
+  //   [{ name（サイト名）, host（ドメイン。空でも可）, perTicket（1枚ごとの手数料・円）, perOrder（1注文ごとの手数料・円） }]
+  // 1枚ごと・1注文ごとの両方を持つ理由: システム利用料は1枚ごと、決済・発券手数料は1注文ごと、と
+  // サイトによって単位が混ざるため。計算は perTicket×枚数＋perOrder。複数公演のまとめ買いは
+  // 1つの記録に手数料が全部乗らないよう、ライブごとの手修正（money.ticketFeeAmount）で直す運用。
+  // サイト判定は販売URLのドメイン（サブドメインも当てる。いちばん長く当たった登録を優先）。
+  // ticket.site で手で選んだ場合はそちらを優先し、'__none__' は手数料なし。未登録サイトは手数料なし（0円）。
+  // 集計ではチケ代に混ぜず「手数料」の別行にする（内訳が分かるように）。
+  const ticketFeeHost = v => {
+    let h = String(v || '').trim().toLowerCase();
+    if (!h) return '';
+    try { if (/^https?:\/\//.test(h)) h = new URL(h).hostname; } catch (e) { return ''; }
+    h = h.replace(/^www\./, '').replace(/[\/?#].*$/, '').replace(/:\d+$/, '').replace(/\.$/, '');
+    return /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(h) ? h : '';
+  };
+  function ticketFeeNormList(list) {
+    const out = [], seen = new Set();
+    (Array.isArray(list) ? list : []).forEach(x => {
+      if (!x || typeof x !== 'object') return;
+      const name = String(x.name || '').trim().slice(0, 60), host = ticketFeeHost(x.host);
+      if (!name && !host) return;
+      const e = { name: name || host, host, perTicket: moneyNum(x.perTicket) || 0, perOrder: moneyNum(x.perOrder) || 0 };
+      const k = ticketFeeSiteKey(e);
+      if (seen.has(k)) return;
+      seen.add(k); out.push(e);
+    });
+    return out.slice(0, 50);
+  }
+  const ticketFeeSiteKey = e => e.host || ('name:' + e.name);
+  const ticketFeeList = prefs => ticketFeeNormList((prefs || moneyPrefsData).ticketFees);
+  function ticketFeeMatch(ticket, prefs) {
+    const t = ticketNorm(ticket);
+    if (!t || t.site === '__none__') return null;
+    const list = ticketFeeList(prefs);
+    if (t.site) return list.find(e => ticketFeeSiteKey(e) === t.site) || null; // 手で選んだサイト（登録が消えていたら手数料なし）
+    const host = ticketFeeHost(t.saleUrl);
+    if (!host) return null;
+    return list.filter(e => e.host && (host === e.host || host.endsWith('.' + e.host)))
+      .sort((a, b) => b.host.length - a.host.length)[0] || null;
+  }
+  // この記録の手数料。{ amount（合計・円）, auto（自動計算の額）, site（当たった登録 or null）, manual（手修正か） }
+  function ticketFeeCalc(ticket, money, prefs) {
+    const t = ticketNorm(ticket), m = moneyNorm(money) || {};
+    const site = ticketFeeMatch(t, prefs);
+    const auto = site ? site.perTicket * (t ? t.qty : 1) + site.perOrder : 0;
+    return { amount: m.ticketFeeAmount != null ? m.ticketFeeAmount : auto, auto, site, manual: m.ticketFeeAmount != null };
+  }
+  var moneyPrefsData = { chekiUnitByGroup: {}, ticketFees: [], showMoney: true, at: 0 }, moneyPrefsKey = 'setori-money-prefs:guest';
   const moneyShown = () => moneyPrefsData.showMoney !== false; // お金の表示あり／なし（ver 5.22.1〜。既定は表示）
   const moneyUnitDefault = (group, prefs) => moneyNum(((prefs || moneyPrefsData).chekiUnitByGroup || {})[String(group || '').trim()]);
   const moneyChekiCount = d => partsOf(d || {}).reduce((n, p) => n + (p.chekiDetails || []).reduce((a, c) => a + (parseInt(c.count, 10) || 0), 0), 0);
@@ -2527,6 +2606,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     if (m.ticketAmount != null) ticket = cat(m.ticketAmount);
     else if (kind !== 'live') ticket = cat(0, 0, true);
     else { const a = ticketAmount(t); ticket = a != null ? cat(a) : cat(null, 1); }
+    const feeCalc = ticketFeeCalc(t, m, opts.prefs);
+    const fee = kind !== 'live' && m.ticketFeeAmount == null ? cat(0, 0, true) : cat(feeCalc.amount);
     if (m.drinkAmount != null) drink = cat(m.drinkAmount);
     else if (kind !== 'live') drink = cat(0, 0, true);
     else if (t && (t.drinkType === 'included' || t.drinkType === 'none')) drink = cat(0);
@@ -2538,10 +2619,10 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const other = manual(m.other, false);
     const glist = opts.goodsList || (d.id ? goodsOfLive(d.id) : []);
     const goods = { amount: goodsTotal(glist), unknown: glist.filter(x => goodsAmount(x) == null).length, na: false };
-    const cats = { cheki, ticket, drink, transport, food, goods, other };
+    const cats = { cheki, ticket, fee, drink, transport, food, goods, other };
     const total = MONEY_CATS.reduce((a, [k]) => a + (cats[k].amount || 0), 0);
     const unknownCats = MONEY_CATS.filter(([k]) => cats[k].unknown > 0).map(([k]) => k);
-    return { cats, total, unknownCats, chekiCount: count, unit, money: m };
+    return { cats, total, unknownCats, chekiCount: count, unit, money: m, fee: feeCalc };
   }
   // メンバー別のチェキ代（この記録の分）。手修正合計があるときは枚数で按分する（端数は大きい余り順）
   function moneyMemberCheki(d, opts = {}) {
@@ -2640,6 +2721,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       chekiUnit: units.length === 1 ? units[0] : null,
       chekiAmount: (ms.some(m => m.chekiAmount != null) || units.length > 1) ? resolved('cheki') : null,
       ticketAmount: (ms.some(m => m.ticketAmount != null) || tickets.length > 1) ? resolved('ticket') : null,
+      ticketFeeAmount: (ms.some(m => m.ticketFeeAmount != null) || tickets.length > 1) ? resolved('fee') : null,
       drinkAmount: (ms.some(m => m.drinkAmount != null) || tickets.length > 1) ? resolved('drink') : null,
       transport: sumField('transport'), food: sumField('food'), other: sumField('other'),
       foodMemo: [...new Set(ms.map(m => m.foodMemo).filter(Boolean))].join('／'),
@@ -2666,6 +2748,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       chekiUnit: m.chekiUnit,
       chekiAmount: shares ? shares[i] : (i === 0 ? m.chekiAmount : null),
       ticketAmount: i === 0 ? m.ticketAmount : null,
+      ticketFeeAmount: i === 0 ? m.ticketFeeAmount : null,
       drinkAmount: i === 0 ? m.drinkAmount : null,
       transport: i === 0 ? m.transport : null,
       food: i === 0 ? m.food : null,
@@ -2691,44 +2774,51 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       + (thumb ? `<div class="ck-thumbs"><img class="gd-thumb" src="${esc(thumb)}" alt="ご飯の写真" data-foodview="${esc(d.id)}" loading="lazy"></div>` : '');
   }
   // チェキ単価の既定値（自分だけの設定。users/自分のID/meta/moneyPrefs）
-  function moneyPrefsLocal() { try { const o = JSON.parse(localStorage.getItem(moneyPrefsKey) || 'null'); return o && (o.chekiUnitByGroup || o.showMoney !== undefined) ? o : null; } catch (e) { return null; } }
+  function moneyPrefsLocal() { try { const o = JSON.parse(localStorage.getItem(moneyPrefsKey) || 'null'); return o && (o.chekiUnitByGroup || o.ticketFees || o.showMoney !== undefined) ? o : null; } catch (e) { return null; } }
   function moneyPrefsApply(o) {
     const clean = {};
     Object.entries((o && o.chekiUnitByGroup) || {}).forEach(([g, v]) => {
       const n = moneyNum(v);
       if (String(g).trim() && n != null) clean[String(g).trim()] = n;
     });
-    moneyPrefsData = { chekiUnitByGroup: clean, showMoney: !o || o.showMoney !== false, at: (o && o.at) || 0 };
+    moneyPrefsData = { chekiUnitByGroup: clean, ticketFees: ticketFeeNormList(o && o.ticketFees), showMoney: !o || o.showMoney !== false, at: (o && o.at) || 0 };
     try { localStorage.setItem(moneyPrefsKey, JSON.stringify(moneyPrefsData)); } catch (e) { }
     applyMoneyVisibility();
     drawPart('money', renderMoney); drawPart('ranking', renderSummary); tabDirty.add('list');
+    if (typeof renderTicketFeeForm === 'function') renderTicketFeeForm();
     if (typeof renderMoneyForm === 'function') renderMoneyForm();
   }
-  function moneyPrefsUser(uid) { moneyPrefsKey = 'setori-money-prefs:' + (uid || 'guest'); moneyPrefsApply(moneyPrefsLocal() || { chekiUnitByGroup: {}, showMoney: true, at: 0 }); }
+  function moneyPrefsUser(uid) { moneyPrefsKey = 'setori-money-prefs:' + (uid || 'guest'); moneyPrefsApply(moneyPrefsLocal() || { chekiUnitByGroup: {}, ticketFees: [], showMoney: true, at: 0 }); }
   function moneyPrefsRemote(r) {
     const local = moneyPrefsLocal();
     if (r && (r.at || 0) >= (local ? local.at : 0)) {
-      if (JSON.stringify(r.chekiUnitByGroup || {}) !== JSON.stringify(moneyPrefsData.chekiUnitByGroup) || (r.showMoney !== false) !== moneyShown()) moneyPrefsApply(r);
+      if (JSON.stringify(r.chekiUnitByGroup || {}) !== JSON.stringify(moneyPrefsData.chekiUnitByGroup) || JSON.stringify(ticketFeeNormList(r.ticketFees)) !== JSON.stringify(moneyPrefsData.ticketFees) || (r.showMoney !== false) !== moneyShown()) moneyPrefsApply(r);
     } else if (local && local.at) Store.saveMoneyPrefs(local);
   }
   function setChekiUnitDefault(group, unit) {
     group = String(group || '').trim(); if (!group) return;
     const map = { ...moneyPrefsData.chekiUnitByGroup }, n = moneyNum(unit);
     if (n == null) delete map[group]; else map[group] = n;
-    const o = { chekiUnitByGroup: map, showMoney: moneyShown(), at: Date.now() };
+    const o = { chekiUnitByGroup: map, ticketFees: moneyPrefsData.ticketFees, showMoney: moneyShown(), at: Date.now() };
     moneyPrefsApply(o); Store.saveMoneyPrefs(o);
+  }
+  // チケットサイトの手数料の登録（自分だけの設定。ver 5.24.0〜）
+  function setTicketFees(list) {
+    const o = { chekiUnitByGroup: { ...moneyPrefsData.chekiUnitByGroup }, ticketFees: ticketFeeNormList(list), showMoney: moneyShown(), at: Date.now() };
+    moneyPrefsApply(o); Store.saveMoneyPrefs(o);
+    return o.ticketFees;
   }
   // お金の表示あり／なし（ver 5.22.1〜）。隠しても金額データは消さない。戻す場所は「候補の管理」の表示設定
   function applyMoneyVisibility() {
     const on = moneyShown();
     document.querySelectorAll('[data-tab="money"], [data-menu="money"]').forEach(el => { el.hidden = !on; });
-    ['moneyPanel', 'ckMoneyRow', 'gdFormTotal'].forEach(id => { const el = document.getElementById(id); if (el) el.hidden = !on; });
+    ['moneyPanel', 'ckMoneyRow', 'gdFormTotal', 'tkFeeRow'].forEach(id => { const el = document.getElementById(id); if (el) el.hidden = !on; });
     document.querySelectorAll('.mn-show-toggle').forEach(el => { el.checked = on; });
     if (!on && typeof currentTab !== 'undefined' && currentTab === 'money' && typeof showTab === 'function') showTab('menu');
     if (typeof tabDirty !== 'undefined') { tabDirty.add('list'); tabDirty.add('ranking'); }
   }
   function setMoneyShow(on) {
-    const o = { chekiUnitByGroup: { ...moneyPrefsData.chekiUnitByGroup }, showMoney: !!on, at: Date.now() };
+    const o = { chekiUnitByGroup: { ...moneyPrefsData.chekiUnitByGroup }, ticketFees: moneyPrefsData.ticketFees, showMoney: !!on, at: Date.now() };
     moneyPrefsApply(o); Store.saveMoneyPrefs(o);
     toast(on ? 'お金を表示します' : 'お金を隠しました（データは残っています。「候補の管理」の表示設定から戻せます）');
   }
@@ -4554,6 +4644,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= お金タブ（ver 5.22.0〜。自分だけの記録） =================
   var mnF = { from: todayStr().slice(0, 4) + '-01-01', to: '', group: 'all', future: false }; // 最初は今年
   var mnUnitSig = '';
+  var mnFeeSig = '', mnFeeDraft = null; // 手数料の登録欄（保存前の下書き。null＝登録済みを表示）
   const mnUnknownText = cats => {
     const parts = MONEY_CATS.filter(([k]) => cats[k].unknown > 0)
       .map(([k, label]) => `${label}未入力${cats[k].unknown}件`);
@@ -4601,6 +4692,21 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         ? `<div class="mn-grid">${groups.map(g => `<div><label class="lbl">${esc(g)}（1枚・円）</label><input class="field" type="number" min="0" step="1" data-mn-unit="${esc(g)}" value="${moneyPrefsData.chekiUnitByGroup[g] == null ? '' : esc(moneyPrefsData.chekiUnitByGroup[g])}" placeholder="未設定"></div>`).join('')}</div>`
         : '<p class="empty">グループがまだありません。ライブを記録するとここに出ます。</p>';
     }
+    // チケットサイトの手数料（入力中は作り直さない）
+    const feeList = mnFeeDraft || moneyPrefsData.ticketFees;
+    const feeSig = JSON.stringify(feeList);
+    if (feeSig !== mnFeeSig) {
+      mnFeeSig = feeSig;
+      $('mnFeeBox').innerHTML = feeList.length
+        ? feeList.map((e, i) => `<div class="mn-fee-row" data-fee-row="${i}">
+            <div><label class="lbl">サイト名</label><input class="field" data-fee="name" value="${esc(e.name)}" placeholder="例：LivePocket"></div>
+            <div><label class="lbl">ドメイン</label><input class="field" data-fee="host" value="${esc(e.host)}" placeholder="例：livepocket.jp"></div>
+            <div><label class="lbl">1枚ごと（円）</label><input class="field" type="number" min="0" step="1" data-fee="perTicket" value="${esc(e.perTicket)}"></div>
+            <div><label class="lbl">1注文ごと（円）</label><input class="field" type="number" min="0" step="1" data-fee="perOrder" value="${esc(e.perOrder)}"></div>
+            <button type="button" class="btn sm danger" data-fee-del="${i}">消す</button>
+          </div>`).join('')
+        : '<p class="empty">まだ登録がありません。「＋サイトを追加」から登録するか、ライブ記録のチケット欄で販売URLを入れると、その場で登録できます。</p>';
+    }
     // ご飯の写真（お金タブを開いているときだけサムネを読む）
     const foodLives = liveData.filter(d => moneyNorm(d.money) && moneyNorm(d.money).hasFoodImage)
       .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
@@ -4635,9 +4741,38 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       map[inp.dataset.mnUnit] = Math.round(+v);
     });
     if (bad) return toast(`「${bad}」の単価は0以上の数字で入力してください`, 'error');
-    const o = { chekiUnitByGroup: map, showMoney: moneyShown(), at: Date.now() };
+    const o = { chekiUnitByGroup: map, ticketFees: moneyPrefsData.ticketFees, showMoney: moneyShown(), at: Date.now() };
     moneyPrefsApply(o); Store.saveMoneyPrefs(o);
     toast('チェキ単価の既定値を保存しました');
+  });
+  const readFeeRows = () => [...document.querySelectorAll('[data-fee-row]')].map(row => {
+    const v = k => row.querySelector(`[data-fee="${k}"]`).value.trim();
+    return { name: v('name'), host: v('host'), perTicket: v('perTicket'), perOrder: v('perOrder') };
+  });
+  $('mnFeeAdd').addEventListener('click', () => {
+    mnFeeDraft = [...readFeeRows(), { name: '', host: '', perTicket: 0, perOrder: 0 }];
+    mnFeeSig = ''; renderMoney();
+  });
+  $('mnFeeBox').addEventListener('click', e => {
+    const del = e.target.closest('[data-fee-del]');
+    if (!del) return;
+    mnFeeDraft = readFeeRows().filter((_, i) => i !== +del.dataset.feeDel);
+    mnFeeSig = ''; renderMoney();
+  });
+  $('mnFeeSave').addEventListener('click', () => {
+    const rows = readFeeRows().filter(r => r.name || r.host || (+r.perTicket || 0) > 0 || (+r.perOrder || 0) > 0);
+    for (const r of rows) {
+      if (!r.name && !ticketFeeHost(r.host)) return toast('手数料はサイト名かドメインのどちらかを入力してください', 'error');
+      if (r.host && !ticketFeeHost(r.host)) return toast(`「${r.name || r.host}」のドメインが正しくありません（例：livepocket.jp）`, 'error');
+      for (const k of ['perTicket', 'perOrder']) {
+        if (r[k] !== '' && (!isFinite(+r[k]) || +r[k] < 0)) return toast(`「${r.name || r.host}」の手数料は0以上の数字で入力してください`, 'error');
+      }
+    }
+    const list = ticketFeeNormList(rows);
+    if (list.length !== rows.length) return toast('同じサイト（ドメイン）が重なっています。1つにまとめてください', 'error');
+    mnFeeDraft = null; mnFeeSig = '';
+    setTicketFees(list);
+    toast('チケットサイトの手数料を保存しました');
   });
   document.querySelectorAll('.mn-show-toggle').forEach(el => el.addEventListener('change', e => setMoneyShow(e.target.checked)));
   // ================= ベストセトリ・ベストライブ（年×グループごと、自分だけの設定。users/自分のID/meta/yearBest） =================
@@ -5046,7 +5181,25 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   let formTicketInfo = { types: [], drink: { type: '', price: null }, urls: [], saleUrl: '' };
   let formTicketSiteTypes = []; // 販売サイト由来の候補（保存しない）
   let formTicketSource = '';
-  let formTicketCand = []; // 候補から選んだ出典（'timetree'|'site'|''）
+  let formTicketCand = []; // 候補から選んだ出典（'timetree'|'site'|'')
+  let formTicketFeeSite = ''; // 手数料のサイト選択（''＝販売URLから自動判定。ver 5.24.0〜）
+  // 手数料のサイト選択と、その場登録の欄を今の登録・販売URLに合わせる（ver 5.24.0〜）
+  function renderTicketFeeForm() {
+    const sel = $('tkFeeSite'); if (!sel) return;
+    const list = moneyPrefsData.ticketFees;
+    const opts = [['', '（販売URLから自動判定）'], ['__none__', '手数料なし'],
+      ...list.map(e => [ticketFeeSiteKey(e), `${e.name}${e.host && e.name !== e.host ? `（${e.host}）` : ''}：1枚ごと${ticketYen(e.perTicket)}／1注文ごと${ticketYen(e.perOrder)}`])];
+    if (formTicketFeeSite && !opts.some(([v]) => v === formTicketFeeSite))
+      opts.push([formTicketFeeSite, `${formTicketFeeSite.replace(/^name:/, '')}（登録なし・手数料は付きません）`]);
+    sel.innerHTML = opts.map(([v, label]) => `<option value="${esc(v)}">${esc(label)}</option>`).join('');
+    sel.value = formTicketFeeSite;
+    // 販売URLのドメインが未登録なら、その場で登録できる欄を出す
+    const host = ticketFeeHost($('tkSaleUrl').value);
+    const unregistered = host && !list.some(e => host === e.host || host.endsWith('.' + e.host));
+    $('tkFeeReg').hidden = !unregistered;
+    if (unregistered && document.activeElement !== $('tkFeeRegName') && !$('tkFeeRegName').value)
+      $('tkFeeRegName').value = host;
+  }
   function renderTicketForm() {
     const desc = formTT && formTT.block ? ttBlockParts(splitTTMemo(formTT.block) || { info: formTT.block }).desc : '';
     formTicketInfo = ticketInfoFromText(desc);
@@ -5073,6 +5226,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     $('tkHint').textContent = hints.join('　');
     const u = $('tkSaleUrl').value.trim();
     $('tkSaleLink').innerHTML = /^https?:\/\/\S+$/.test(u) ? `<a href="${esc(u)}" target="_blank" rel="noopener">チケット販売サイトを開く</a>` : '';
+    renderTicketFeeForm();
   }
   function fillTicketForm(t) {
     t = ticketNorm(t);
@@ -5082,7 +5236,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     $('tkDrinkType').value = t ? t.drinkType : '';
     $('tkDrinkPrice').value = t && t.drinkPrice != null ? t.drinkPrice : '';
     $('tkSaleUrl').value = t ? t.saleUrl : '';
-    formTicketSiteTypes = []; formTicketSource = t ? t.source : '';
+    formTicketSiteTypes = []; formTicketSource = t ? t.source : ''; formTicketFeeSite = t ? t.site : '';
+    $('tkFeeRegName').value = ''; $('tkFeeRegPerTicket').value = ''; $('tkFeeRegPerOrder').value = '';
     $('tkSiteMsg').textContent = ''; $('tkPasteRow').hidden = true; $('tkPaste').value = '';
     renderTicketForm();
   }
@@ -5093,6 +5248,21 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   });
   ['tkName', 'tkPrice'].forEach(id => $(id).addEventListener('input', () => { formTicketSource = ''; }));
   $('tkSaleUrl').addEventListener('input', renderTicketForm);
+  $('tkFeeSite').addEventListener('change', () => { formTicketFeeSite = $('tkFeeSite').value; renderMoneyForm(); });
+  $('tkFeeRegBtn').addEventListener('click', () => {
+    const host = ticketFeeHost($('tkSaleUrl').value);
+    if (!host) return toast('販売サイトのURLを入れてから登録してください', 'error');
+    const perTicket = $('tkFeeRegPerTicket').value, perOrder = $('tkFeeRegPerOrder').value;
+    for (const v of [perTicket, perOrder]) {
+      if (v !== '' && (!isFinite(+v) || +v < 0)) return toast('手数料は0以上の数字で入力してください', 'error');
+    }
+    const name = $('tkFeeRegName').value.trim() || host;
+    const list = setTicketFees([...moneyPrefsData.ticketFees.filter(e => e.host !== host),
+      { name, host, perTicket: perTicket === '' ? 0 : +perTicket, perOrder: perOrder === '' ? 0 : +perOrder }]);
+    formTicketFeeSite = host;
+    renderTicketFeeForm(); renderMoneyForm();
+    toast(`「${name}」の手数料を登録しました（登録${list.length}件）`);
+  });
   $('tkSiteBtn').addEventListener('click', async () => {
     const url = $('tkSaleUrl').value.trim() || formTicketInfo.saleUrl;
     if (!url) { $('tkSiteMsg').textContent = '販売サイトのURLがありません。URLを入れるか、下に文字を貼り付けてください。'; $('tkPasteRow').hidden = false; return; }
@@ -5129,7 +5299,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   function readTicketForm() {
     const name = $('tkName').value.trim(), price = $('tkPrice').value, qty = $('tkQty').value;
     const drinkType = $('tkDrinkType').value, drinkPrice = $('tkDrinkPrice').value, saleUrl = $('tkSaleUrl').value.trim();
-    if (!name && price === '' && !drinkType && drinkPrice === '' && !saleUrl) return null;
+    if (!name && price === '' && !drinkType && drinkPrice === '' && !saleUrl && !formTicketFeeSite) return null;
     if (price !== '' && (!isFinite(+price) || +price < 0)) return { error: 'チケットの価格は0以上の数字で入力してください' };
     if (drinkPrice !== '' && (!isFinite(+drinkPrice) || +drinkPrice < 0)) return { error: 'ドリンク代は0以上の数字で入力してください' };
     if (qty !== '' && (!isFinite(+qty) || +qty < 1)) return { error: 'チケットの枚数は1以上で入力してください' };
@@ -5138,13 +5308,13 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const source = (formTicketSource && match(formTicketSource)) ? formTicketSource
       : match('site') ? 'site' : match('timetree') ? 'timetree' : 'manual';
     return ticketNorm({ name, price: price === '' ? null : +price, qty: qty === '' ? 1 : +qty,
-      drinkType, drinkPrice: drinkPrice === '' ? null : +drinkPrice, saleUrl, source });
+      drinkType, drinkPrice: drinkPrice === '' ? null : +drinkPrice, saleUrl, source, site: formTicketFeeSite });
   }
 
   // ----- お金欄（個人記録 money。ver 5.22.0〜） -----
   var foodForm = { thumb: '', full: '', del: false, saved: false }; // ご飯の写真（保存するまで端末だけ）
   var mnUnitAuto = ''; // グループ既定値から自動で入れた単価（グループを変えたら入れ替える）
-  const MN_FIELDS = [['mnChekiUnit', 'チェキ単価'], ['mnChekiAmount', 'チェキ代の手修正'], ['mnTicketAmount', 'チケ代の手修正'],
+  const MN_FIELDS = [['mnChekiUnit', 'チェキ単価'], ['mnChekiAmount', 'チェキ代の手修正'], ['mnTicketAmount', 'チケ代の手修正'], ['tkFeeAmount', '手数料の手修正'],
     ['mnDrinkAmount', 'ドリ代の手修正'], ['mnTransport', '交通費'], ['mnFood', '飯代'], ['mnOther', 'その他']];
   function fillMoneyForm(money, group) {
     const m = moneyNorm(money);
@@ -5154,6 +5324,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     mnUnitAuto = m && m.chekiUnit != null ? '' : (def == null ? '' : String(def));
     $('mnChekiAmount').value = m && m.chekiAmount != null ? m.chekiAmount : '';
     $('mnTicketAmount').value = m && m.ticketAmount != null ? m.ticketAmount : '';
+    $('tkFeeAmount').value = m && m.ticketFeeAmount != null ? m.ticketFeeAmount : '';
     $('mnDrinkAmount').value = m && m.drinkAmount != null ? m.drinkAmount : '';
     $('mnTransport').value = m && m.transport != null ? m.transport : '';
     $('mnFood').value = m && m.food != null ? m.food : '';
@@ -5177,7 +5348,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       ticket: tk && !tk.error ? tk : null,
       money: {
         chekiUnit: numOrNull('mnChekiUnit'), chekiAmount: numOrNull('mnChekiAmount'),
-        ticketAmount: numOrNull('mnTicketAmount'), drinkAmount: numOrNull('mnDrinkAmount'),
+        ticketAmount: numOrNull('mnTicketAmount'), ticketFeeAmount: numOrNull('tkFeeAmount'), drinkAmount: numOrNull('mnDrinkAmount'),
         transport: numOrNull('mnTransport'), food: numOrNull('mnFood'), other: numOrNull('mnOther'),
         foodMemo: $('mnFoodMemo').value, otherMemo: $('mnOtherMemo').value,
         hasFoodImage: !!(foodForm.thumb || (foodForm.saved && !foodForm.del)),
@@ -5203,6 +5374,15 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     $('mnTicketAuto').textContent = getKind() !== 'live' ? 'ライブのときだけ（チケット欄と連携）'
       : t && t.price != null ? `チケット欄から: ${t.name || 'チケット'} ${yen(t.price)}${t.qty > 1 ? `×${t.qty}` : ''} = ${yen(ticketAmount(t))}`
       : 'チケット欄が未入力です（手修正欄に入れても計算できます）';
+    if ($('tkFeeAuto')) {
+      const fc = r.fee;
+      $('tkFeeAuto').textContent = getKind() !== 'live' ? ''
+        : fc.manual ? `手数料（手修正）: ${yen(fc.amount)}（自動なら${yen(fc.auto)}${fc.site ? `・${fc.site.name}` : ''}。空欄に戻すと自動計算）`
+        : fc.site ? `手数料（自動）: ${fc.site.name} 1枚ごと${yen(fc.site.perTicket)}${t && t.qty > 1 ? `×${t.qty}` : ''}＋1注文ごと${yen(fc.site.perOrder)} = ${yen(fc.amount)}`
+          + (t && t.price != null ? `（チケ代${yen(ticketAmount(t))}＋手数料${yen(fc.amount)} = ${yen(ticketAmount(t) + fc.amount)}）` : '')
+        : formTicketFeeSite === '__none__' ? '手数料なし（0円）'
+        : '手数料: 未登録のサイトなので0円として計算します（下の欄か「お金」タブで登録できます）';
+    }
     $('mnDrinkAuto').textContent = getKind() !== 'live' ? 'ライブのときだけ（チケット欄と連携）'
       : t && t.drinkType ? `チケット欄から: ${drinkText(t) || 'ドリンク代未入力'}`
       : 'チケット欄のドリンク代が未入力です';
@@ -5235,7 +5415,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const num = id => $(id).value === '' ? null : Math.round(+$(id).value);
     return moneyNorm({
       chekiUnit: num('mnChekiUnit'), chekiAmount: num('mnChekiAmount'),
-      ticketAmount: num('mnTicketAmount'), drinkAmount: num('mnDrinkAmount'),
+      ticketAmount: num('mnTicketAmount'), ticketFeeAmount: num('tkFeeAmount'), drinkAmount: num('mnDrinkAmount'),
       transport: num('mnTransport'), food: num('mnFood'), other: num('mnOther'),
       foodMemo: $('mnFoodMemo').value, otherMemo: $('mnOtherMemo').value,
       hasFoodImage: !!(foodForm.thumb || (foodForm.saved && !foodForm.del)),
@@ -9001,6 +9181,11 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.24.0', date: '2026/12/25', items: [
+      'チケットサイトごとの手数料を登録できるようにした（Issue #64）：「お金」タブの「チケットサイトの手数料」で、サイト名・ドメインと手数料（1枚ごと・1注文ごとの両方）を登録できる。登録は自分だけの設定で、共有スペースのほかの人には見えない',
+      'チケット欄の販売URL（ドメイン）からサイトを自動判定して手数料を自動で加える（サイトを手で選ぶ・手数料なし・ライブごとに手修正や0円化もできる）。未登録のサイトは手数料なしとして扱い、チケット欄からその場で登録できる',
+      'お金の集計では手数料をチケ代とは別の行で出す（内訳が分かるように）。お金の表示なしのときは手数料の欄・金額も隠れ、データは消えない',
+    ] },
     { v: '5.23.0', date: '2026/12/25', items: [
       'チケット販売サイトから種類・価格を読み込めるようにした（Issue #63）：チケット欄の「販売サイトから読み込む」で、TimeTreeの説明文の候補と統合して出典つきで候補に出す。選んだ種類だけ自分だけの記録に保存し、候補そのものは保存しない',
       '自動取得は規約・ログイン要否を確認できたサイトだけに限る。確認時点では許可できるサイトがないため（LivePocket・TIGETは規約でボット等の自動化手段が禁止、その他は自動取得可否を確認できていない）、現状は理由を表示してリンク＋貼り付け／手入力に倒す。販売サイトの種類・価格の文字を貼り付けると候補を作れる',
