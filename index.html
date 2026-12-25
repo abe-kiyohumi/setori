@@ -936,6 +936,26 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
         <input type="file" id="goodsImgFile" accept="image/*" hidden>
       </div>
 
+      <div class="panel inset live-only" id="ticketPanel">
+        <h3>チケット</h3>
+        <p class="hint">自分が買ったチケットの種類です（自分だけの記録。共有スペースのほかの人には見えません）。TimeTreeの説明文に種類と価格が書かれていれば候補に出ます。販売サイトのURLがあるときはリンクだけ出します（サイトから自動では読み込みません。開いて確かめて、手で入れてください）。</p>
+        <div id="tkCandRow" hidden><label class="lbl" for="tkCand">候補から選ぶ（TimeTreeの説明文から）</label>
+          <select id="tkCand" class="field"><option value="">（候補から選ぶ）</option></select></div>
+        <div class="row" style="flex-wrap:wrap;gap:6px">
+          <div class="grow"><label class="lbl" for="tkName">チケットの種類</label><input id="tkName" class="field" placeholder="例：前方／一般／女性限定／当日券"></div>
+          <div><label class="lbl" for="tkPrice">価格（1枚・円）</label><input id="tkPrice" class="field count" type="number" min="0" step="1" placeholder="3000"></div>
+          <div><label class="lbl" for="tkQty">枚数</label><input id="tkQty" class="field count" type="number" min="1" step="1" value="1"></div>
+        </div>
+        <div class="row" style="flex-wrap:wrap;gap:6px">
+          <div><label class="lbl" for="tkDrinkType">ドリンク代</label>
+            <select id="tkDrinkType" class="field"><option value="">未入力</option><option value="separate">別途必須</option><option value="included">込み</option><option value="none">なし</option></select></div>
+          <div><label class="lbl" for="tkDrinkPrice">ドリンク代（円）</label><input id="tkDrinkPrice" class="field count" type="number" min="0" step="1" placeholder="600"></div>
+          <div class="grow"><label class="lbl" for="tkSaleUrl">チケット販売サイトのURL</label><input id="tkSaleUrl" class="field" placeholder="https://…"></div>
+        </div>
+        <p class="hint" id="tkHint" style="margin:4px 0 0"></p>
+        <p id="tkSaleLink" style="margin:4px 0 0"></p>
+      </div>
+
       <div class="live-only">
         <label class="lbl req" for="liveSetlist" id="setlistLabel">セットリスト（1行に1曲）</label>
         <textarea id="liveSetlist" class="field" rows="7" placeholder="曲A&#10;曲B&#10;曲C"></textarea>
@@ -1920,7 +1940,113 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ----- 共有スペース：みんなで共有する記録と、人ごとの「行った・チェキ・メモ」を分けて保存する -----
   // 共有：spaces/{スペースID}/lives・meta/candidates・pending・costumeThumbs・costumeFull・notes（公開したメモ・チェキ）・members・invites
   // 個人：users/{自分のID}/personal/{ライブID}（行った・自分のメモ・チェキ・公開するか）、users/{ID}/lives（チェキ会のみ・オンラインチェキの記録）
-  const PERSONAL_TOP = ['attended', 'partsAttended', 'memo', 'chekiDetails', 'chekiTweets', 'shareMemo', 'shareCheki', 'personalOnly', 'info', 'noCheki', 'goods']; // goods は個人の別コレクション（users/自分のID/goods）。共有の記録には入れない（ver 5.19.0〜）
+
+  // ================= チケット種類（ver 5.21.0〜。Issue #57） =================
+  // 候補（種類名＋価格・ドリンク代・販売サイトURL）は保存せず、共有のTimeTree説明文
+  // （memoのTimeTreeブロック）から表示・編集のたびに抽出する。誤抽出が共有データを汚さず、
+  // 説明文が更新されれば候補も追従するため。販売サイトからの自動取得はしない（規約・ログイン
+  // 要否を確認できないため。URLはリンク表示＋手入力に倒す）。
+  // 自分が買った種類の選択だけ個人記録 ticket に保存する（共有スペースのほかの人には見えない）:
+  //   { name, price（1枚の価格・円。未入力は null）, qty（枚数）,
+  //     drinkType: ''（未入力）|'separate'（別途必須）|'included'（込み）|'none'（なし）,
+  //     drinkPrice（円。未入力は null）, saleUrl, source: 'timetree'|'manual' }
+  // price・qty・drinkType・drinkPrice は、お金計算（Issue #58）で機械的に読める形にしておく。
+  const ticketYen = n => '¥' + Number(n || 0).toLocaleString('ja-JP');
+  function ticketNorm(x) {
+    if (!x || typeof x !== 'object') return null;
+    const num = v => (v == null || v === '' || !isFinite(+v)) ? null : Math.max(0, Math.round(+v));
+    const t = {
+      name: String(x.name || '').trim().slice(0, 60),
+      price: num(x.price),
+      qty: Math.max(1, parseInt(x.qty, 10) || 1),
+      drinkType: ['separate', 'included', 'none'].includes(x.drinkType) ? x.drinkType : '',
+      drinkPrice: num(x.drinkPrice),
+      saleUrl: /^https?:\/\/\S+$/.test(String(x.saleUrl || '').trim()) ? String(x.saleUrl).trim() : '',
+      source: x.source === 'timetree' ? 'timetree' : 'manual',
+    };
+    return (t.name || t.price != null || t.drinkType || t.drinkPrice != null || t.saleUrl) ? t : null;
+  }
+  const ticketAmount = t => { t = ticketNorm(t); return (t && t.price != null) ? t.price * t.qty : null; };
+  const drinkText = t => {
+    if (!t || !t.drinkType) return '';
+    if (t.drinkType === 'included') return 'ドリンク代込み';
+    if (t.drinkType === 'none') return 'ドリンク代なし';
+    return 'ドリンク代別途' + (t.drinkPrice != null ? ' ' + ticketYen(t.drinkPrice) : '');
+  };
+  // TimeTreeの説明文からチケット種類・価格・ドリンク代・販売サイトURLの候補を抽出する
+  function ticketInfoFromText(text) {
+    const raw = String(text || '');
+    const norm = raw.replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
+      .replace(/￥/g, '¥').replace(/，/g, ',').replace(/：/g, ':');
+    const urls = [...new Set((raw.match(/https?:\/\/[^\s<>"'）】]+/g) || [])
+      .map(u => u.replace(/[、。.,)）】]+$/, ''))
+      .filter(u => !/timetr\.ee|timetreeapp\.com/.test(u)))];
+    const saleUrl = urls.find(u => /eplus|pia\.|l-tike|ticket|tiget|livepocket|zaiko|passmarket|peatix|rakuten|confetti|cnplayguide/i.test(u)) || urls[0] || '';
+    // ドリンク代（別途必須／込み。読める範囲で価格も）
+    let drink = { type: '', price: null };
+    const drinkPriceOf = s => {
+      const m = s.match(/(?:ドリンク(?:代)?|1\s*D(?:RINK)?|ワンドリンク)[^¥\d]{0,8}(?:¥\s*([\d,]+)|([\d,]+)\s*円)/i)
+        || s.match(/(?:¥\s*([\d,]+)|([\d,]+)\s*円)\s*(?:の)?ドリンク/);
+      return m ? parseInt((m[1] || m[2]).replace(/,/g, ''), 10) : null;
+    };
+    if (/ドリンク(?:代)?\s*(?:込み|含む|付き)|1\s*ドリンク付き|ワンドリンク付き/i.test(norm)) drink = { type: 'included', price: null };
+    else if (/ドリンク(?:代)?\s*(?:別途|別|必要)|別途\s*(?:ドリンク|1\s*D)|1\s*ドリンク制|ワンドリンク制|＋\s*1\s*D|\+1D|ドリンク代が?かか/i.test(norm))
+      drink = { type: 'separate', price: drinkPriceOf(norm) };
+    else if (/ドリンク/.test(norm)) { const p = drinkPriceOf(norm); if (p != null) drink = { type: 'separate', price: p }; }
+    // 種類名＋価格（行ごと、／・、区切りでも分ける）
+    const cleanName = s => {
+      let n = String(s || '').replace(/https?:\/\/\S+/g, ' ')
+        .replace(/（[^）]*(?:ドリンク|税込|手数料)[^）]*）/g, ' ').replace(/\([^)]*(?:ドリンク|税込)[^)]*\)/g, ' ');
+      n = n.replace(/^[\s■●○・\-*※【\[]+/, '').replace(/^[^】\]]*[】\]]\s*/, '');
+      n = n.replace(/^(?:チケット(?:料金|代)?|料金|価格|入場料|ticket)\s*[:\-]?\s*/i, '');
+      n = n.replace(/[\s:：\-—~〜+＋]+$/, '').replace(/\s+/g, ' ').trim();
+      if (/^(?:入場料|チケット代|チケット料金)$/.test(n)) n = '一般';
+      return n;
+    };
+    const badName = n => !n || n.length > 24
+      || /ドリンク|チェキ|物販|グッズ|送料|手数料|特典会|開場|開演|終演|物販開始/.test(n)
+      || !/[ぁ-んァ-ヶ一-龠A-Za-z]/.test(n) || /^\d/.test(n);
+    const types = [], seen = new Set();
+    const add = (name, price) => {
+      const n = cleanName(name);
+      if (badName(n) || price == null || price < 0 || price > 100000 || (price > 0 && price < 100)) return;
+      const k = n + '|' + price;
+      if (!seen.has(k)) { seen.add(k); types.push({ name: n, price }); }
+    };
+    norm.split(/\n/).forEach(line => {
+      line.split(/[／/｜|、]/).forEach(seg => {
+        const prices = [...seg.matchAll(/(?:¥\s*([\d,]+)|([\d,]+)\s*円|[:\s](\d{1,3}(?:,\d{3})+)(?![\d,]))/g)];
+        let from = 0;
+        prices.forEach(m => {
+          const price = parseInt((m[1] || m[2] || m[3]).replace(/,/g, ''), 10);
+          let name = seg.slice(from, m.index);
+          if (!cleanName(name)) { // 「¥3,000（一般）」の形
+            const after = seg.slice(m.index + m[0].length).match(/^[（(]([^）)]{1,24})[）)]/);
+            if (after) name = after[1];
+          }
+          add(name, price);
+          from = m.index + m[0].length;
+        });
+        const free = seg.match(/^(.{1,24}?)[\s:：]*無料/);
+        if (free && !prices.length) add(free[1], 0);
+      });
+    });
+    return { types: types.slice(0, 12), drink, urls, saleUrl };
+  }
+  const ticketInfoOfLive = d => {
+    const m = splitTTMemo(d && d.memo);
+    return ticketInfoFromText(m ? ttBlockParts(m).desc : '');
+  };
+  const ticketCandText = info => info.types.map(t => `${t.name} ${ticketYen(t.price)}`).join('／');
+  // ライブ一覧に出す自分のチケットの行（個人記録なので自分の画面にだけ出る）
+  function ticketLineHTML(d) {
+    const t = ticketNorm(d && d.ticket);
+    if (!t) return '';
+    const amt = ticketAmount(t);
+    const bits = [t.name || 'チケット', t.price != null ? ticketYen(t.price) + (t.qty > 1 ? `×${t.qty} = ${ticketYen(amt)}` : '') : '価格未入力', drinkText(t)].filter(Boolean);
+    return `<span class="sub">チケット: ${esc(bits.join(' ／ '))}${t.saleUrl ? ` <a href="${esc(t.saleUrl)}" target="_blank" rel="noopener">販売サイト</a>` : ''}</span>`;
+  }
+  const PERSONAL_TOP = ['attended', 'partsAttended', 'memo', 'chekiDetails', 'chekiTweets', 'shareMemo', 'shareCheki', 'personalOnly', 'info', 'noCheki', 'goods', 'ticket']; // ticket は自分が買ったチケットの種類（個人記録。ver 5.21.0〜） // goods は個人の別コレクション（users/自分のID/goods）。共有の記録には入れない（ver 5.19.0〜）
   // メモのうち、TimeTreeの情報と「元ツイート」の行はみんなで共有、それ以外は自分のメモ
   function splitSharedMemo(memo) {
     const tt = splitTTMemo(memo);
@@ -1942,6 +2068,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const personal = {
       attended: e.attended !== false, ...(e.partsAttended && Array.isArray(e.parts) && e.parts.length > 1 ? { partsAttended: e.partsAttended } : {}), memo: m.mine, shareMemo: !!e.shareMemo, shareCheki: !!e.shareCheki, noCheki: !!e.noCheki, updatedAt: Date.now(),
       cheki: partsOf(e).map(x => ({ chekiDetails: x.chekiDetails || [], chekiTweets: x.chekiTweets || [] })),
+      ...(ticketNorm(e.ticket) ? { ticket: ticketNorm(e.ticket) } : {}),
     };
     return { shared: JSON.parse(JSON.stringify(shared)), personal: JSON.parse(JSON.stringify(personal)) };
   }
@@ -1951,7 +2078,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       return { ...x, chekiDetails: c.chekiDetails || [], chekiTweets: c.chekiTweets || [] };
     });
     const memo = [sh.info || '', (pe && pe.memo) || ''].filter(Boolean).join('\n');
-    return withParts({ ...sh, attended: pe ? pe.attended !== false : false, ...(pe && pe.partsAttended ? { partsAttended: pe.partsAttended } : {}), memo, shareMemo: !!(pe && pe.shareMemo), shareCheki: !!(pe && pe.shareCheki), noCheki: !!(pe && pe.noCheki) }, parts);
+    return withParts({ ...sh, ...(pe && ticketNorm(pe.ticket) ? { ticket: ticketNorm(pe.ticket) } : {}), attended: pe ? pe.attended !== false : false, ...(pe && pe.partsAttended ? { partsAttended: pe.partsAttended } : {}), memo, shareMemo: !!(pe && pe.shareMemo), shareCheki: !!(pe && pe.shareCheki), noCheki: !!(pe && pe.noCheki) }, parts);
   }
   const sharedSig = x => { const { updatedAt, updatedBy, updatedByName, ...r } = x || {}; return JSON.stringify(r, Object.keys(r).sort()); };
 
@@ -4061,6 +4188,59 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     loadPartToForm(Math.min(activePart, formParts.length - 1));
   });
 
+
+  // ----- チケット欄（候補はTimeTreeの説明文から。選択は個人記録 ticket。ver 5.21.0〜） -----
+  let formTicketInfo = { types: [], drink: { type: '', price: null }, urls: [], saleUrl: '' };
+  function renderTicketForm() {
+    const desc = formTT && formTT.block ? ttBlockParts(splitTTMemo(formTT.block) || { info: formTT.block }).desc : '';
+    formTicketInfo = ticketInfoFromText(desc);
+    const info = formTicketInfo;
+    $('tkCandRow').hidden = !info.types.length;
+    $('tkCand').innerHTML = '<option value="">（候補から選ぶ）</option>'
+      + info.types.map((t, i) => `<option value="${i}">${esc(t.name)} ${esc(ticketYen(t.price))}</option>`).join('');
+    // ドリンク代・販売URLは、まだ入っていなければ説明文から補う（手で入れた値は上書きしない）
+    if (info.drink.type && !$('tkDrinkType').value) {
+      $('tkDrinkType').value = info.drink.type;
+      if (info.drink.price != null && !$('tkDrinkPrice').value) $('tkDrinkPrice').value = info.drink.price;
+    }
+    if (info.saleUrl && !$('tkSaleUrl').value) $('tkSaleUrl').value = info.saleUrl;
+    const hints = [];
+    if (info.types.length) hints.push('候補：' + ticketCandText(info));
+    if (info.drink.type) hints.push('説明文のドリンク代：' + drinkText({ drinkType: info.drink.type, drinkPrice: info.drink.price }));
+    $('tkHint').textContent = hints.join('　');
+    const u = $('tkSaleUrl').value.trim();
+    $('tkSaleLink').innerHTML = /^https?:\/\/\S+$/.test(u) ? `<a href="${esc(u)}" target="_blank" rel="noopener">チケット販売サイトを開く</a>` : '';
+  }
+  function fillTicketForm(t) {
+    t = ticketNorm(t);
+    $('tkName').value = t ? t.name : '';
+    $('tkPrice').value = t && t.price != null ? t.price : '';
+    $('tkQty').value = t ? t.qty : 1;
+    $('tkDrinkType').value = t ? t.drinkType : '';
+    $('tkDrinkPrice').value = t && t.drinkPrice != null ? t.drinkPrice : '';
+    $('tkSaleUrl').value = t ? t.saleUrl : '';
+    renderTicketForm();
+  }
+  $('tkCand').addEventListener('change', () => {
+    const t = formTicketInfo.types[+$('tkCand').value];
+    if (!t) return;
+    $('tkName').value = t.name; $('tkPrice').value = t.price;
+  });
+  $('tkSaleUrl').addEventListener('input', renderTicketForm);
+  // フォームのチケット欄を読む。入力がおかしければ { error }、何もなければ null
+  function readTicketForm() {
+    const name = $('tkName').value.trim(), price = $('tkPrice').value, qty = $('tkQty').value;
+    const drinkType = $('tkDrinkType').value, drinkPrice = $('tkDrinkPrice').value, saleUrl = $('tkSaleUrl').value.trim();
+    if (!name && price === '' && !drinkType && drinkPrice === '' && !saleUrl) return null;
+    if (price !== '' && (!isFinite(+price) || +price < 0)) return { error: 'チケットの価格は0以上の数字で入力してください' };
+    if (drinkPrice !== '' && (!isFinite(+drinkPrice) || +drinkPrice < 0)) return { error: 'ドリンク代は0以上の数字で入力してください' };
+    if (qty !== '' && (!isFinite(+qty) || +qty < 1)) return { error: 'チケットの枚数は1以上で入力してください' };
+    if (saleUrl && !/^https?:\/\/\S+$/.test(saleUrl)) return { error: 'チケット販売サイトのURLは https:// から入力してください' };
+    const fromTT = formTicketInfo.types.some(t => t.name === name && price !== '' && t.price === Math.round(+price));
+    return ticketNorm({ name, price: price === '' ? null : +price, qty: qty === '' ? 1 : +qty,
+      drinkType, drinkPrice: drinkPrice === '' ? null : +drinkPrice, saleUrl, source: fromTT ? 'timetree' : 'manual' });
+  }
+
   // ================= 保存・編集 =================
   $('liveEntryForm').addEventListener('submit', async e => {
     e.preventDefault();
@@ -4108,6 +4288,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       gdRows.push({ g, pi, label: p.label || '' });
     }); });
     if (gdErr) { toast(gdErr, 'error'); return; }
+    const tk = live ? readTicketForm() : null; // チケットの種類（個人記録。ver 5.21.0〜）
+    if (tk && tk.error) { toast(tk.error, 'error'); return; }
+    if (tk) entry.ticket = tk; else delete entry.ticket;
     if (gdRows.length && !Store.uid) { toast('グッズはログインしているときだけ保存できます', 'error'); return; }
     const wasEdit = !!editingId;
     const donePending = pendingEditId, donePendingData = pendingEditData;
@@ -4173,6 +4356,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     tweetAccount = ''; lastFetched = ''; currentHints = []; renderHints([]); $('parseResult').hidden = true; $('tweetUrl').value = ''; $('tweetText').value = '';
     loadedTweets = []; if (typeof renderLoaded === 'function') renderLoaded();
     formParts = [emptyPartSafe()]; activePart = 0; currentGoods = []; formGoodsDeleted = new Set(); renderPartTabs(); renderGoodsFormList();
+    fillTicketForm(null); // チケット欄（ver 5.21.0〜）
     setKind('live');
     $('liveAttended').checked = scope === 'mine'; applyAttend();
     renderCheki(); refreshLineupSelect(false);
@@ -4199,6 +4383,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     formTT = tm ? { block: tm.block, id: d.timetreeId || ttIdFromUrl(tm.url), cal: d.timetreeCal || '' } : (d.timetreeId ? { block: '', id: d.timetreeId, cal: d.timetreeCal || '' } : null);
     F.memo.value = tm ? tm.rest : (d.memo || '');
     showFormTT();
+    fillTicketForm(d.ticket); // チケット欄（候補はTimeTreeの説明文から。ver 5.21.0〜）
     if (typeof showLiveSourcePanel === 'function') showLiveSourcePanel(d);
     currentMembers = [...(d.members || [])]; chekiRemoved = new Set();
     $('noCheki').checked = !!d.noCheki;
@@ -4266,6 +4451,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         ${memberLine(d)}
         ${ps.map((p, i) => `<div class="part-block"><span class="plabel">${esc(partName(p, i))}${isLive(d) ? (partAtt(d, p, i, ps) ? '<span class="tag att">行った</span>' : '<span class="tag noatt">行っていない</span>') : ''}${p.costume ? `<span class="note" style="font-weight:400;color:var(--muted)"> ／ 衣装: ${esc(p.costume)}</span>` : ''}</span>${partHTML(d, p, deleted, false)}${goodsLineHTML(d, i)}${deleted ? '' : `<div><button type="button" class="btn sm" data-act="cheki-part" data-id="${esc(d.id)}" data-part="${i}">＋このステージのチェキを追加</button></div>`}</div>`).join('')}
         ${goodsLineHTML(d, null)}
+        ${deleted ? '' : ticketLineHTML(d)}
         ${deleted ? '' : memoHTML(d) + spaceNotesHTML(d)}
       </div>
       <div class="btns">${btns}</div>
@@ -4302,6 +4488,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         ${memberLine(d)}
         ${cheki ? `<span class="sub">チェキ: ${cheki}</span>` : d.noCheki ? '<span class="sub">チェキ: とらなかった</span>' : ''}
         ${goodsLineHTML(d)}
+        ${deleted ? '' : ticketLineHTML(d)}
         ${!deleted && d.chekiTweets && d.chekiTweets.length ? `<details class="tweets"><summary>チェキツイート（${d.chekiTweets.length}件）</summary><div class="tweet-embeds">${d.chekiTweets.map(t => `<a href="${esc(t.url)}" target="_blank" rel="noopener" data-tweet="${esc(tweetId(t.url))}">${esc(t.text ? (t.text.length > 60 ? t.text.slice(0, 60) + '…' : t.text) : t.url)}</a>`).join('')}</div></details>` : ''}
         ${deleted ? '' : `<details><summary>セットリスト（${songs.length}曲）</summary><ol>${songs.map(s => `<li>${esc(s)}</li>`).join('')}</ol></details>`}
         ${deleted ? '' : memoHTML(d) + spaceNotesHTML(d)}
@@ -4331,8 +4518,13 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const url = m ? m.url : (d.timetreeId && d.timetreeCal ? `https://timetr.ee/p/${d.timetreeCal}/${d.timetreeId}` : '');
     if (!url) return '';
     const p = ttBlockParts(m), time = d.startTime || p.time;
+    const tk = ticketInfoFromText(p.desc); // チケット候補・販売サイト（説明文から抽出。保存はしない。ver 5.21.0〜）
+    const tkLine = (tk.types.length || tk.drink.type)
+      ? `<div class="sub">チケット候補: ${esc([ticketCandText(tk), drinkText({ drinkType: tk.drink.type, drinkPrice: tk.drink.price })].filter(Boolean).join(' ／ '))}</div>` : '';
     return `<details class="ttinfo"${open ? ' open' : ''}><summary>TimeTreeの情報</summary>${time ? `<div class="sub">開演 ${esc(time)}</div>` : ''}`
       + (p.desc ? `<div class="memo">${linkify(p.desc)}</div>` : '<div class="memo tt-none">くわしい情報はまだありません</div>')
+      + tkLine
+      + (tk.saleUrl ? `<a href="${esc(tk.saleUrl)}" target="_blank" rel="noopener">チケット販売サイト</a>　` : '')
       + `<a href="${esc(url)}" target="_blank" rel="noopener">TimeTreeで開く</a></details>`;
   }
   // 今日以降のライブは TimeTree の情報を最初から開いておく（過去のライブはたたむ）
@@ -7651,7 +7843,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       d.liveType ? `<span class="tag">${esc(d.liveType)}</span>` : '', k !== 'live' ? `<span class="tag kind-${k}">${KIND_LABEL[k]}</span>` : '', ps.length > 1 ? `<span class="tag parts">${ps.length}ステージ</span>` : '',
       k === 'live' && !songs.length && ds <= todayStr() ? '<span class="tag nosl">セトリ未記入</span>' : ''].join('');
     const gd = goodsOfLive(d.id);
-    const sub = [d.venue, costumes.length ? '衣装: ' + costumes.join('／') : '', ck ? `チェキ ${ck}枚` : (d.noCheki ? 'チェキなし' : ''), gd.length ? `グッズ ${gd.length}件 ${yen(goodsTotal(gd))}` : ''].filter(Boolean).map(esc).join(' ・ ');
+    const tkd = ticketNorm(d.ticket);
+    const sub = [d.venue, costumes.length ? '衣装: ' + costumes.join('／') : '', ck ? `チェキ ${ck}枚` : (d.noCheki ? 'チェキなし' : ''), gd.length ? `グッズ ${gd.length}件 ${yen(goodsTotal(gd))}` : '', tkd ? `チケット ${tkd.name || ''}${tkd.price != null ? ' ' + ticketYen(tkd.price) : ''}`.trim() : ''].filter(Boolean).map(esc).join(' ・ ');
     return `<article class="oc-item${scope === 'all' && !attended(d) ? ' noatt' : ''}" style="${gStyle(d.group)}">
       <div class="row" style="align-items:center;gap:6px;flex-wrap:wrap"><span class="oc-g"><i></i>${esc(d.group || '—')}</span>${tags}</div>
       <div class="oc-name">${esc(d.liveName || d.liveType || KIND_LABEL[k])}</div>
@@ -7774,6 +7967,11 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.21.0', date: '2026/12/25', items: [
+      'チケットの種類を選べるようにした（Issue #57）：ライブ記録に「チケット」欄を追加。TimeTreeの説明文に「前方 ¥5,000」「一般 ¥3,000」のように種類と価格が書かれていれば候補に出て、選ぶと種類名と価格が入る。候補にないものは手で入力・修正できる（種類名・価格・枚数）',
+      'ドリンク代（別途必須／込み／なしと金額）も説明文から読める範囲で候補に入れ、手で直せる。説明文にチケット販売サイトのURLがあるときはリンクを出す（サイトから自動では読み込まない。開いて確かめて手で入れる）',
+      '自分が買った種類の選択は自分だけの記録（共有スペースのほかの人には見えない）。候補そのものは保存せず、TimeTreeの説明文からそのつど読み取る。ライブ一覧・カレンダーのその日の詳細・TimeTreeの情報にもチケット候補と自分の選択を出す',
+    ] },
     { v: '5.20.0', date: '2026/12/25', items: [
       '画像からセトリを読み込めるようにした（Issue #56）：記録フォームのセトリ欄で「画像からセトリを読み込む」からセトリの画像・スクショを選ぶ（貼り付けも可）と、ブラウザ内OCRで曲名の候補を順番付きで出す。確認待ちの「フォームで確認・修正」でも同じフォームなので使える',
       '候補は自動でセトリ欄に入れない。チェック・修正・並べ替え・削除をしてから「置き換え」か「末尾に追加」で反映し、保存は今までどおり手で押す。曲マスタに当たる候補は登録表記に寄せて「登録済み」、当たらないものは「未登録」のまま候補に出す（近い登録曲があれば「もしかして」を出すが、自動では置き換えない）',
@@ -8643,6 +8841,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const urls = pendTweetMemo(p, F.memo.value);
     if (urls.length) F.memo.value = [F.memo.value, ...urls].filter(Boolean).join('\n');
     pendingEditId = p.id; pendingEditData = p;
+    renderTicketForm(); // チケット候補（TimeTreeの説明文から。ver 5.21.0〜）
     showSourcePanel(p);
     if (t.live) ocrShowInSrcPanel(t.live.id); // セトリの元の画像（自分だけ。ver 5.20.0〜）
     $('formTitle').textContent = `確認待ちを修正中: ${p.date} ${p.group}`;
