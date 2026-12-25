@@ -919,6 +919,27 @@ body.look-mode:not(.look-filters-open) #filterPanel h2 { font-size: 1rem; }
   /* 日付を押したときに、その日のライブの先頭が上のヘッダーに隠れないように */
   #ocDay { scroll-margin-top: 124px; }
 }
+/* ===== 推しメンタブ（ver 5.15.0〜） ===== */
+/* 「ライブ」「チェキ」の欄：最初は見出しと件数だけ。見出しを押すと開く・閉じる */
+.od-fold > summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 4px; border-bottom: 1px solid var(--line); cursor: pointer; list-style: none; }
+.od-fold > summary::-webkit-details-marker { display: none; }
+.od-fold > summary h3 { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.od-fold > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
+.od-fold-mk { flex: none; font-size: .78rem; font-weight: 700; color: var(--accent); white-space: nowrap; }
+.od-fold-mk::after { content: "開く ▼"; }
+.od-fold[open] > summary .od-fold-mk::after { content: "閉じる ▲"; }
+.od-fold-b { padding-top: 4px; }
+/* 「推し」のラベルを1行に（推しの選択は残りの幅に収める） */
+.oshi-sw { max-width: 100%; min-width: 0; white-space: nowrap; }
+.oshi-sw select { flex: 0 1 auto; min-width: 0; max-width: 100%; text-overflow: ellipsis; }
+/* 概要の数字：数字と単位を1かたまりにして、3つを横に並べる（推しの期間は1行ぜんぶ） */
+.od-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.od-stats .stat { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-width: 0; padding: 6px 8px; border-radius: 10px; background: var(--surface-2); }
+.od-stats .stat.od-st-wide { grid-column: 1 / -1; }
+.od-stats .stat b { display: block; margin: 0; font-size: 1.05rem; line-height: 1.25; white-space: nowrap; }
+.od-stats .stat.od-st-wide b { white-space: normal; overflow-wrap: anywhere; }
+.od-stats .stat b i { font-style: normal; font-size: .72em; margin-left: 2px; }
+.od-stats .stat small { font-size: .72rem; color: var(--muted); line-height: 1.3; }
 </style>
 </head>
 <body class="signed-out">
@@ -2872,6 +2893,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     if (entryBack) { const t = ENTRY_BACK_LABEL[entryBack.tab] || 'もとの画面'; $('entryBackBtn').textContent = `‹ ${t}にもどる`; $('entryBackHint').textContent = `保存すると、${t}にもどります`; }
   }
   function showTab(name) {
+    // 推しメンタブを開き直したら、折りたたんだ欄（ライブ・チェキ）は閉じた状態にもどす
+    if (name === 'oshi' && currentTab !== 'oshi') { oshiFoldOpen().clear(); document.querySelectorAll('#odInfo details.od-fold[open]').forEach(d => { d.open = false; }); }
     currentTab = name;
     if (name !== 'entry' && entryBack) { entryBack = null; renderEntryBack(); }
     document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === name)));
@@ -3199,6 +3222,10 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   const oshiLiveRow = (x, showWho) => `<button type="button" class="os-row" data-os-live="${esc(x.d.id)}"><span class="os-d">${esc(fmtDate(x.d.date))}</span><span class="os-n">${oshiLiveTitle(x.d)}${x.d.venue ? `<small> ・ ${esc(x.d.venue)}</small>` : ''}${showWho ? `<small> ・ ${esc(x.who.join('、'))}</small>` : ''}</span><span class="os-go" aria-hidden="true">›</span></button>`;
   const oshiChekiRow = (x, showWho) => `<button type="button" class="os-row" data-os-live="${esc(x.d.id)}"><span class="os-d">${esc(fmtDate(x.d.date))}</span><span class="os-n">${showWho ? `<b>${esc(x.name)}</b> ・ ` : ''}${oshiLiveTitle(x.d)}</span><span class="os-c">${x.count}枚</span><span class="os-go" aria-hidden="true">›</span></button><div class="ck-thumbs os-ck" data-ck-live="${esc(x.d.id)}" data-ck-name="${esc(norm(x.name))}" data-ck-who="${esc(((x.d.group || '').trim()) + '\t' + norm(x.name))}"></div>`;
   const oshiSec = (id, title, body, extra = '') => `<div class="od-sec" id="${id}"><div class="row" style="justify-content:space-between;align-items:center"><h3>${title}</h3>${extra}</div>${body}</div>`;
+  // 折りたためる欄（ver 5.15.0〜。推しメンタブの「ライブ」「チェキ」）。最初は閉じていて、見出しを押すと開く
+  // 開いた欄はデータが届いて描き直しても開いたまま。推しメンタブを開き直すと閉じた状態にもどる（showTab）
+  function oshiFoldOpen() { return oshiFoldOpen.s || (oshiFoldOpen.s = new Set()); }
+  const oshiFold = (id, title, body) => `<details class="od-sec od-fold" id="${id}"${oshiFoldOpen().has(id) ? ' open' : ''}><summary><h3>${title}</h3><span class="od-fold-mk" aria-hidden="true"></span></summary><div class="od-fold-b">${body}</div></details>`;
   // 推しの期間の「いつから・何日目」
   function oshiSinceText(g, n) {
     const ps = oshiPeriods(g, n), cur = ps.find(p => p.to === null), today = todayStr();
@@ -3247,8 +3274,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       const others = diaryShared.filter(x => oshiPairHas(list, x.group, x.name) && x.uid !== Store.uid).sort(byNewest);
       const evs = oshiHist.events.slice().sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.at || 0) - (a.at || 0));
       box.innerHTML = oshiSec('osSum', `概要（推しメン${list.length}人）`, `<div class="os-cards">${cards}</div><p class="hint">押すと、その人だけの画面になります。</p>`)
-        + oshiSec('osLive', `ライブ（${lives.length}件）`, oshiRowsHTML(lives, x => oshiLiveRow(x, true), '推しメンが出たライブで、行ったものはまだありません。'))
-        + oshiSec('osCheki', `チェキ（${chekis.reduce((a, x) => a + x.count, 0)}枚）`, oshiRowsHTML(chekis, x => oshiChekiRow(x, true), 'チェキの記録はまだありません。'))
+        + oshiFold('osLive', `ライブ（${lives.length}件）`, oshiRowsHTML(lives, x => oshiLiveRow(x, true), '推しメンが出たライブで、行ったものはまだありません。'))
+        + oshiFold('osCheki', `チェキ（${chekis.reduce((a, x) => a + x.count, 0)}枚）`, oshiRowsHTML(chekis, x => oshiChekiRow(x, true), 'チェキの記録はまだありません。'))
         + oshiSec('osDiary', `日記（自分 ${mine.length}件）`, (mine.length ? mine.map(x => diaryItemHTML(x, true)).join('') : '<p class="empty">まだ日記はありません。</p>') + share(others, 'まだありません。'), newBtn)
         + oshiSec('osHist', '遍歴', evs.length ? `<ul class="od-hist">${evs.map(e => `<li><b>${e.date ? esc(fmtDate(e.date)) : '日付不明'}</b> ${esc(e.name)}（${esc(e.group)}）を${e.type === 'add' ? '★ 推しメンにした' : '推しメンから外した'}${e.manual ? '<span class="hint">（手で入れた日）</span>' : ''}</li>`).join('')}</ul>` : '<p class="empty">まだ記録はありません（★を付けた・外した日がここに残ります）。</p>');
       fillCkThumbs(box);
@@ -3266,9 +3293,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const mine = diaryItems.filter(x => x.group === gg && norm(x.name) === norm(n)).sort(byNewest);
     const others = diaryShared.filter(x => x.group === gg && norm(x.name) === norm(n) && x.uid !== Store.uid).sort(byNewest);
     box.innerHTML = oshiSec('osSum', `${isOshi(gg, n) ? '★ ' : ''}${esc(n)}<span class="hint">（${esc(gg)}）</span>`,
-        `<div class="od-stats"><span class="stat"><b>${esc(oshiSinceText(gg, n))}</b>推しの期間</span><span class="stat"><b>${st.first ? esc(fmtDate(st.first)) : '—'}</b>最初に会った日</span><span class="stat"><b>${st.lives}</b>回（行ったライブ）</span><span class="stat"><b>${st.cheki}</b>枚（チェキ）</span></div>`)
-      + oshiSec('osLive', `ライブ（${lives.length}件）`, oshiRowsHTML(lives, x => oshiLiveRow(x, false), 'この人が出たライブで、行ったものはまだありません（体制・メンバーにこの人が入っているライブが対象です）。'))
-      + oshiSec('osCheki', `チェキ（${st.cheki}枚）`, oshiRowsHTML(chekis, x => oshiChekiRow(x, false), 'チェキの記録はまだありません。'))
+        `<div class="od-stats"><span class="stat od-st-wide"><b>${esc(oshiSinceText(gg, n))}</b><small>推しの期間</small></span><span class="stat"><b>${st.first ? esc(fmtDate(st.first)) : '—'}</b><small>最初に会った日</small></span><span class="stat"><b>${st.lives}<i>回</i></b><small>行ったライブ</small></span><span class="stat"><b>${st.cheki}<i>枚</i></b><small>チェキ</small></span></div>`)
+      + oshiFold('osLive', `ライブ（${lives.length}件）`, oshiRowsHTML(lives, x => oshiLiveRow(x, false), 'この人が出たライブで、行ったものはまだありません（体制・メンバーにこの人が入っているライブが対象です）。'))
+      + oshiFold('osCheki', `チェキ（${st.cheki}枚）`, oshiRowsHTML(chekis, x => oshiChekiRow(x, false), 'チェキの記録はまだありません。'))
       + oshiSec('osDiary', `日記（自分 ${mine.length}件）`, (mine.length ? mine.map(x => diaryItemHTML(x, true)).join('') : '<p class="empty">まだ日記はありません。</p>') + share(others, 'まだありません。'), newBtn)
       + oshiSec('osHist', '遍歴', `<ul class="od-per">${per}</ul>
         ${gaps.length ? `<p class="hint">推しをやめていた期間：${esc(gaps.join('、'))}</p>` : ''}
@@ -3364,7 +3391,13 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     if (diaryForm && !diaryForm.id) { diaryFormRead(); if (!String(diaryForm.text || '').trim()) { diaryForm = null; renderDiaryForm(); } }
     renderOshiDiary();
   });
-  $('oshiNav').addEventListener('click', e => { const b = e.target.closest('[data-os-jump]'); if (b && $(b.dataset.osJump)) $(b.dataset.osJump).scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+  $('oshiNav').addEventListener('click', e => {
+    const b = e.target.closest('[data-os-jump]'), el = b && $(b.dataset.osJump); if (!el) return;
+    if (el.tagName === 'DETAILS') el.open = true; // 折りたたんだ欄（ライブ・チェキ）は開いてから移動
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+  // 折りたたんだ欄の開閉を覚える（toggle は外へ伝わらないので capture で受ける）
+  $('odInfo').addEventListener('toggle', e => { const d = e.target; if (!d.classList || !d.classList.contains('od-fold')) return; if (d.open) oshiFoldOpen().add(d.id); else oshiFoldOpen().delete(d.id); }, true);
   // 推しメンの設定（候補の管理の推しメン欄）を開く
   function oshiGoManage() { showTab('manage'); setTimeout(() => $('oshiManage').scrollIntoView({ behavior: 'smooth', block: 'start' }), 30); }
   $('oshiGoTab').addEventListener('click', () => showTab('oshi'));
