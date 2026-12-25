@@ -1341,7 +1341,7 @@ body.look-mode:not(.look-filters-open) #filterPanel h2 { font-size: 1rem; }
           <label class="hint"><input type="checkbox" id="shareMemo"> このメモをみんなに公開する</label>
           <label class="hint"><input type="checkbox" id="shareCheki"> このライブのチェキをみんなに公開する</label>
         </div>
-        <details id="ttFormInfo" class="ttinfo" hidden><summary>TimeTreeの情報（保存してもそのまま残ります）</summary><div class="memo" id="ttFormInfoText"></div></details></div>
+        <details id="ttFormInfo" class="ttinfo" hidden><summary>TimeTreeの情報（保存してもそのまま残ります）</summary><div class="memo" id="ttFormInfoText"></div><div id="ttFormNoteFetch"></div></details></div>
 
       <div class="actions">
         <button type="submit" id="submitButton" class="btn primary">保存する</button>
@@ -5728,8 +5728,46 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
 
   function showFormTT() {
     const box = $('ttFormInfo');
-    box.hidden = !(formTT && formTT.block); box.open = false;
-    $('ttFormInfoText').textContent = formTT ? formTT.block : '';
+    box.hidden = !(formTT && (formTT.block || formTT.url || formTT.id)); box.open = false;
+    $('ttFormInfoText').textContent = formTT ? (formTT.block || formTT.note || '') : '';
+    renderFormTTNoteFetch();
+  }
+  // 記録フォームで説明文が空のとき、TimeTreeのURLから本文を読み込むボタン（ver 5.29.0〜。Issue #79）
+  function renderFormTTNoteFetch(msg) {
+    const el = $('ttFormNoteFetch'); if (!el) return;
+    const hasNote = !!(formTT && (formTT.note || (formTT.block && ttBlockParts(splitTTMemo(formTT.block) || { info: formTT.block }).desc)));
+    const canFetch = !!(formTT && (formTT.url || (formTT.id && formTT.cal)));
+    el.innerHTML = (msg ? `<div class="hint">${esc(msg)}</div>` : '')
+      + (!hasNote && canFetch ? '<button type="button" class="btn sm" id="ttFormNoteBtn">本文を読み込む</button>' : '');
+    const b = $('ttFormNoteBtn');
+    if (b) b.addEventListener('click', fetchFormTTNote);
+  }
+  async function fetchFormTTNote() {
+    if (!formTT) return;
+    const url = formTT.url || `https://timetr.ee/p/${formTT.cal}/${formTT.id}`;
+    renderFormTTNoteFetch('TimeTreeから本文を読み込んでいます…');
+    try {
+      const r = await ttFetchNoteByUrl(url, F.date.value);
+      formTT.note = r.note;
+      formTT.id = formTT.id || r.id; formTT.cal = formTT.cal || r.cal; formTT.url = url;
+      const time = (formTT.block && ttBlockParts(splitTTMemo(formTT.block) || { info: formTT.block }).time) || r.time || '';
+      formTT.block = ttBlockBuild(time, r.note, url);
+      let msg = '本文を読み込みました。チケット候補にも使います。';
+      // 既存ライブの編集中は、その場で保存もする（フォームの未保存の変更は巻き込まない）。
+      // 権限がない・保存できないときは、表示と候補だけに使い、保存はフォーム保存時に任せる旨を出す
+      const d = editingId ? liveData.find(x => x.id === editingId) : null;
+      if (d) {
+        const saved = await ttSaveFetchedNote(d, r);
+        if (saved.ok) msg += '記録にも保存しました。';
+        else if (saved.reason === 'no-permission') msg += 'この記録を変更できるのは作った人と管理者だけなので、記録への保存はしていません（表示と候補だけに使います）。';
+        else msg += '記録への保存はできませんでした（表示と候補だけに使います）。';
+      }
+      showFormTT(); $('ttFormInfo').open = true;
+      renderFormTTNoteFetch(msg);
+      renderTicketForm();
+    } catch (e) {
+      renderFormTTNoteFetch(ttNoteFetchErrText(e));
+    }
   }
   const ttIdFromUrl = u => { const m = String(u || '').match(/timetr\.ee\/p\/[^/\s]+\/([^/?#\s]+)/); return m ? m[1] : ''; };
   function resetForm() {
@@ -5764,8 +5802,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     F.date.value = d.date || ''; F.type.value = d.liveType || ''; F.name.value = d.liveName || '';
     F.venue.value = d.venue || ''; F.group.value = d.group || '';
     const tm = splitTTMemo(d.memo), ttNote = ttNoteOfLive(d);
-    formTT = tm ? { block: tm.block, id: d.timetreeId || ttIdFromUrl(tm.url), cal: d.timetreeCal || '', note: ttNote }
-      : ((d.timetreeId || ttNote) ? { block: '', id: d.timetreeId || '', cal: d.timetreeCal || '', note: ttNote } : null);
+    formTT = tm ? { block: tm.block, id: d.timetreeId || ttIdFromUrl(tm.url), cal: d.timetreeCal || '', note: ttNote, url: tm.url }
+      : ((d.timetreeId || ttNote || (d.src && d.src.timetree && d.src.timetree.url)) ? { block: '', id: d.timetreeId || '', cal: d.timetreeCal || '', note: ttNote, url: (d.src && d.src.timetree && d.src.timetree.url) || '' } : null);
     F.memo.value = tm ? tm.rest : (d.memo || '');
     showFormTT();
     fillTicketForm(d.ticket); // チケット欄（候補はTimeTreeの説明文から。ver 5.21.0〜）
@@ -6090,16 +6128,119 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     if (desc) return desc;
     const srcNote = d.src && d.src.timetree ? String(d.src.timetree.note || '').trim() : '';
     if (srcNote) return srcNote;
-    return String((d.autoInfo && d.autoInfo.values && d.autoInfo.values.ttNote) || '').trim();
+    const autoNote = String((d.autoInfo && d.autoInfo.values && d.autoInfo.values.ttNote) || '').trim();
+    if (autoNote) return autoNote;
+    // URLから読み込んだが保存できなかった分（権限なし等）は、この画面を開いている間だけ表示・候補に使う（ver 5.29.0〜。Issue #79）
+    return ttFetchedNotes.get(d.id) || '';
   }
+  // ----- TimeTreeのURLから本文（説明文）を読み込む（ver 5.29.0〜。Issue #79） -----
+  // 保存済み説明文がどこにもない記録（取り込み時に空だった／あとからTimeTree側に追加された等）は、
+  // メモ等にあるURLからカレンダー名・予定IDを取り出し、既存の中継サーバーでその日前後を取得してID照合する。
+  // 過去ライブも対象（未来予定更新の past-date 制限とは分ける）。手動で1件ずつだけ読み込む。
+  const ttFetchedNotes = new Map();   // liveId → 読み込んだ本文（保存できなかった分の表示用。端末だけ）
+  const ttNoteFetchState = new Map(); // liveId → { status: 'loading'|'error'|'empty'|'nosave', msg }
+  const ttParseUrl = u => {
+    const m = String(u || '').match(/timetr\.ee\/p\/([^/?#\s]+)\/([^/?#\s]+)/);
+    if (!m) return null;
+    let cal = m[1], id = m[2];
+    try { cal = decodeURIComponent(cal); id = decodeURIComponent(id); } catch (e) { /* そのまま使う */ }
+    return /^[A-Za-z0-9_-]{1,64}$/.test(cal) && id ? { cal, id } : null;
+  };
+  function ttUrlOfLive(d) {
+    const m = splitTTMemo(d && d.memo);
+    if (m && m.url) return m.url;
+    const srcUrl = d && d.src && d.src.timetree ? String(d.src.timetree.url || '') : '';
+    if (/^https?:\/\/(?:timetr\.ee|timetreeapp\.com)\S*$/.test(srcUrl)) return srcUrl;
+    return d && d.timetreeId && d.timetreeCal ? `https://timetr.ee/p/${d.timetreeCal}/${d.timetreeId}` : '';
+  }
+  const ttBlockBuild = (time, note, url) => [time ? `開演 ${time}` : '', String(note || '').trim(), `TimeTree: ${url}`].filter(Boolean).join('\n');
+  const ttNoteFetchErr = (reason, msg) => Object.assign(new Error(msg), { ttReason: reason });
+  function ttNoteFetchErrText(e) {
+    return (e && e.message) || '本文を読み込めませんでした。通信を確かめて、もう一度お試しください。';
+  }
+  // URLとライブ日付から本文を取得する。成功: { note, id, cal, url, time, title, venue }
+  // 失敗は理由つき例外（no-worker／bad-url／no-date／not-found／empty-note／fetch-failed）
+  async function ttFetchNoteByUrl(url, date) {
+    const p = ttParseUrl(url);
+    if (!p) throw ttNoteFetchErr('bad-url', 'TimeTreeのURLからカレンダーと予定を読み取れませんでした。「TimeTreeで開く」から内容を確認してください。');
+    if (!(cand.timetree && cand.timetree.worker))
+      throw ttNoteFetchErr('no-worker', '中継サーバーのURLが未設定のため読み込めません。「候補の管理」のTimeTree設定で中継サーバーのURLを保存してください。');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date || ''))
+      throw ttNoteFetchErr('no-date', 'ライブの日付が入っていないため、TimeTreeの予定を探せません。日付を入れてからお試しください。');
+    const day = 86400000, t = Date.parse(date + 'T00:00:00Z');
+    const from = new Date(t - day).toISOString().slice(0, 10), to = new Date(t + day).toISOString().slice(0, 10);
+    let j;
+    try { j = await ttFetchCal(p.cal, from, to); }
+    catch (e) { throw ttNoteFetchErr('fetch-failed', 'TimeTreeから読み込めませんでした（通信または中継サーバーの問題）。少し待ってからもう一度お試しください。'); }
+    const ev = (j.public_events || []).find(x => String(x.id) === String(p.id));
+    if (!ev) throw ttNoteFetchErr('not-found', 'TimeTreeでこの予定が見つかりませんでした（予定が消えた・日付が変わった可能性があります）。「TimeTreeで開く」から確認してください。');
+    const note = String(ev.note || '').trim();
+    if (!note) throw ttNoteFetchErr('empty-note', 'TimeTreeの予定に説明文（本文）が入っていませんでした。');
+    return { note, id: p.id, cal: p.cal, url, time: cleanTime(ttStartTime(ev)) || '', title: ttTitle(ev.title), venue: ttVenueOne(ev) };
+  }
+  // 読み込んだ本文を記録へ保存する（メモのTimeTreeブロックへ補完＋src.timetree.note）。
+  // 自分のメモ（ブロックの後ろ）はそのまま残す。権限がない場合は保存せず { ok:false, reason:'no-permission' }
+  async function ttSaveFetchedNote(d, r) {
+    if (!Store.canEdit(d)) return { ok: false, reason: 'no-permission' };
+    const tm = splitTTMemo(d.memo);
+    const time = (tm ? ttBlockParts(tm).time : '') || d.startTime || r.time || '';
+    const block = ttBlockBuild(time, r.note, r.url);
+    const entry = { ...d, memo: [block, tm ? tm.rest : String(d.memo || '')].filter(Boolean).join('\n'),
+      timetreeId: d.timetreeId || r.id, timetreeCal: d.timetreeCal || r.cal, updatedAt: Date.now() };
+    const oldSrc = d.src || {}, oldTT = oldSrc.timetree || {};
+    entry.src = { ...oldSrc, timetree: { title: oldTT.title || r.title || '', venue: oldTT.venue || r.venue || '',
+      time: oldTT.time || time, note: r.note.slice(0, 2000), url: r.url, id: r.id, alias: r.cal } };
+    if (d.autoInfo) {
+      // 自動で入れた値として記録し直す（手で直した印は付けない。次回のTimeTree更新でも説明文を保てるように）
+      const values = { ...(d.autoInfo.values || {}), ttBlock: block, ttNote: r.note };
+      entry.autoInfo = { values, manual: (d.autoInfo.manual || []).filter(f => f !== 'ttBlock') };
+    }
+    try { await Store.commitLive(entry, { auto: true }); return { ok: true }; }
+    catch (e) {
+      console.warn('TimeTreeの本文を保存できませんでした', e);
+      return { ok: false, reason: (e && e.autoReason) || 'write-failed' };
+    }
+  }
+  // 一覧・カレンダーの「本文を読み込む」ボタンと状態表示
+  function ttNoteFetchHTML(d, desc) {
+    const st = ttNoteFetchState.get(d.id);
+    if (desc) return st && st.msg ? `<div class="hint">${esc(st.msg)}</div>` : '';
+    if (st && st.status === 'loading') return '<div class="hint">TimeTreeから本文を読み込んでいます…</div>';
+    const btn = `<button type="button" class="btn sm" data-ttnote="${esc(d.id)}">本文を読み込む</button>`;
+    if (st && st.msg) return `<div class="hint">${esc(st.msg)}</div>${btn}`;
+    return btn;
+  }
+  document.addEventListener('click', async e => {
+    const b = e.target.closest('[data-ttnote]');
+    if (!b) return;
+    e.preventDefault();
+    const id = b.dataset.ttnote;
+    const d = liveData.find(x => x.id === id) || deletedLiveData.find(x => x.id === id);
+    if (!d || (ttNoteFetchState.get(id) || {}).status === 'loading') return;
+    const reopen = () => document.querySelectorAll(`details.ttinfo[data-ttinfo-live="${CSS.escape(id)}"]`).forEach(el => { el.open = true; });
+    ttNoteFetchState.set(id, { status: 'loading', msg: '' });
+    renderView(); reopen();
+    try {
+      const r = await ttFetchNoteByUrl(ttUrlOfLive(d), d.date);
+      ttFetchedNotes.set(id, r.note);
+      const cur = liveData.find(x => x.id === id) || d;
+      const saved = await ttSaveFetchedNote(cur, r);
+      if (saved.ok) ttNoteFetchState.set(id, { status: 'saved', msg: '本文を読み込んで保存しました。チケット候補にも使います。' });
+      else if (saved.reason === 'no-permission')
+        ttNoteFetchState.set(id, { status: 'nosave', msg: '本文を読み込みました。この記録を変更できるのは作った人と管理者だけなので、記録への保存はしていません（この画面を開いている間、表示とチケット候補だけに使います）。' });
+      else ttNoteFetchState.set(id, { status: 'nosave', msg: '本文を読み込みましたが、記録へ保存できませんでした（この画面を開いている間、表示とチケット候補だけに使います）。' });
+    } catch (err) {
+      ttNoteFetchState.set(id, { status: err && err.ttReason === 'empty-note' ? 'empty' : 'error', msg: ttNoteFetchErrText(err) });
+    }
+    renderView(); reopen();
+  });
   // TimeTreeの情報（開演時刻・説明文・「TimeTreeで開く」）。リスト・カレンダーで共通。自分のメモは出さない。
   // 最初は常に閉じた状態で出し、タップで開閉する（ver 5.25.2〜。Issue #71）。開閉状態は覚えず、
   // 再描画・再訪時は閉じた状態に戻る（details の既定動作のまま。localStorage 等には保存しない）
   function ttInfoHTML(d) {
     const m = splitTTMemo(d.memo);
     const srcTT = (d.src && d.src.timetree) || {};
-    const srcUrl = /^https?:\/\/(?:timetr\.ee|timetreeapp\.com)\S*$/.test(String(srcTT.url || '')) ? String(srcTT.url) : '';
-    const url = m ? m.url : (d.timetreeId && d.timetreeCal ? `https://timetr.ee/p/${d.timetreeCal}/${d.timetreeId}` : srcUrl);
+    const url = ttUrlOfLive(d);
     if (!url) return '';
     const p = ttBlockParts(m), desc = ttNoteOfLive(d);
     const srcTime = /^(\d{1,2}):(\d{2})$/.test(String(srcTT.time || '').trim()) ? String(srcTT.time).trim().replace(/^(\d):/, '0$1:') : '';
@@ -6107,8 +6248,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const tk = ticketInfoFromText(desc); // チケット候補・販売サイト（説明文から抽出。保存はしない。ver 5.21.0〜）
     const tkLine = (tk.types.length || tk.drink.type)
       ? `<div class="sub">チケット候補: ${esc([ticketCandText(tk), drinkText({ drinkType: tk.drink.type, drinkPrice: tk.drink.price })].filter(Boolean).join(' ／ '))}</div>` : '';
-    return `<details class="ttinfo"><summary>TimeTreeの情報</summary>${time ? `<div class="sub">開演 ${esc(time)}</div>` : ''}`
+    return `<details class="ttinfo" data-ttinfo-live="${esc(d.id)}"><summary>TimeTreeの情報</summary>${time ? `<div class="sub">開演 ${esc(time)}</div>` : ''}`
       + (desc ? `<div class="memo">${linkify(desc)}</div>` : '<div class="memo tt-none">くわしい情報はまだありません</div>')
+      + ttNoteFetchHTML(d, desc)
       + tkLine
       + (tk.saleUrl ? `<a href="${esc(tk.saleUrl)}" target="_blank" rel="noopener">チケット販売サイト</a>　` : '')
       + `<a href="${esc(url)}" target="_blank" rel="noopener">TimeTreeで開く</a></details>`;
@@ -9542,6 +9684,11 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.29.0', date: '2026/12/25', items: [
+      'TimeTreeのURLから本文（説明文）を読み込めるようにした（Issue #79）：メモにTimeTreeのURLがあるのに説明文が保存されていないライブは、「TimeTreeの情報」を開くと「本文を読み込む」ボタンが出る。押すとURLのカレンダーと予定から本文を取得して表示し、チケット候補（種類・価格・ドリンク代・販売サイト）の抽出にも使う。過去のライブも対象で、記録フォームのTimeTreeの情報からも読み込める',
+      '読み込んだ本文は記録に保存して次回からそのまま表示する（自分のメモは上書きしない）。共有スペースで変更権限がない記録は保存せず、画面を開いている間だけ表示と候補に使い、その旨を表示する',
+      '読み込めないときは理由を分けて表示する（中継サーバー未設定・予定が見つからない・説明文が本当に空・通信失敗）。「TimeTreeで開く」リンクは今までどおり残る。既存記録の一括補完はせず、1件ずつ手動で読み込む',
+    ] },
     { v: '5.28.0', date: '2026/12/25', items: [
       'ライブ一覧の削除を分かりやすく・安全にした（Issue #74）：一覧のカードと、カードをタップして開く詳細の中に削除ボタンを置き、削除前に日付・グループ・ライブ名・会場と、消える内容（セットリスト・衣装などの共有の内容）を出す確認ダイアログを必須にした',
       '自分の個人記録（行った・チェキ・チケット・お金・メモ・グッズ紐付け）が付いている場合は、確認ダイアログでその旨を警告する。削除しても個人記録自体は消えず、ライブと一緒に隠れて一覧・集計から外れ、復元すると戻る（ゴミ箱方式。「最近削除したライブ」から復元できる）',
@@ -10449,7 +10596,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       // ブロック・保存済み説明文がない既存ライブでも、確認待ちのTimeTree説明文からチケット候補を出す（ver 5.25.1〜。Issue #66。候補抽出だけに使い、保存内容は変えない）
       const pendNote = String((p.timetree && p.timetree.note) || '').trim();
       if (pendNote && !(formTT && formTT.note))
-        formTT = { block: (formTT && formTT.block) || '', id: (formTT && formTT.id) || '', cal: (formTT && formTT.cal) || '', note: pendNote };
+        formTT = { block: (formTT && formTT.block) || '', id: (formTT && formTT.id) || '', cal: (formTT && formTT.cal) || '', note: pendNote, url: (formTT && formTT.url) || '' };
     } else {
       resetForm();
       setKind('live');
@@ -10461,7 +10608,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       $('liveAttended').checked = false; applyAttend();
       lineupManual = false; refreshLineupSelect(true);
       if ((p.members || []).length) { currentMembers = [...p.members]; renderMembers(); }
-      formTT = tt ? { block: pendTTMemo(tt), id: String(tt.id || ''), cal: tt.alias || '', note: String(tt.note || '').trim() } : null;
+      formTT = tt ? { block: pendTTMemo(tt), id: String(tt.id || ''), cal: tt.alias || '', note: String(tt.note || '').trim(), url: tt.url || '' } : null;
       showFormTT();
       formParts = parts; loadPartToForm(0);
     }
