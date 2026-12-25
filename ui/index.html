@@ -1249,7 +1249,7 @@ body.look-mode:not(.look-filters-open) #filterPanel h2 { font-size: 1rem; }
           <div><label class="lbl" for="tkDrinkType">ドリンク代</label>
             <select id="tkDrinkType" class="field"><option value="">未入力</option><option value="separate">別途必須</option><option value="included">込み</option><option value="none">なし</option></select></div>
           <div><label class="lbl" for="tkDrinkPrice">ドリンク代（円）</label><input id="tkDrinkPrice" class="field count" type="number" min="0" step="1" placeholder="600"></div>
-          <div class="grow"><label class="lbl" for="tkSaleUrl">チケット販売サイトのURL</label><input id="tkSaleUrl" class="field" placeholder="https://…"></div>
+          <div class="grow"><label class="lbl" for="tkSaleUrl">チケット販売サイトのURL</label><input id="tkSaleUrl" class="field" placeholder="https://…（t-dv.com/nagoya_04 の形でも可）"></div>
         </div>
         <div id="tkFeeRow">
           <div class="row" style="flex-wrap:wrap;gap:6px">
@@ -2361,6 +2361,26 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   //     site（手数料のサイト選択。ver 5.24.0〜。''＝販売URLから自動判定、'__none__'＝手数料なし、それ以外は登録サイトのキー〈ドメイン、なければ 'name:サイト名'〉） }
   // price・qty・drinkType・drinkPrice は、お金計算（Issue #58）で機械的に読める形にしておく。
   const ticketYen = n => '¥' + Number(n || 0).toLocaleString('ja-JP');
+  // 販売サイトURLの正規化（ver 5.29.1〜。Issue #81）。https:// がなくても
+  // ドメイン形式（例 t-dv.com/nagoya_04）なら https:// を補ってURLとして扱う。
+  // 抽出・手入力保存・保存値の正規化・販売サイト判定・リンク表示は全部これを通す
+  // （既存の保存値がスキームなしでも、表示・判定のときに補われる。一括書き換えはしない）。
+  // ドメイン形式でない文字列・メール形式・数字だけの並び（日付・バージョン等）は ''。
+  function ticketSaleUrlNorm(v) {
+    let u = String(v || '').trim().replace(/[、。.,)）】\]]+$/, '');
+    if (!u || /\s/.test(u) || u.includes('@')) return '';
+    if (u.startsWith('//')) u = 'https:' + u;
+    const bare = !/^https?:\/\//i.test(u);
+    if (bare && /^[a-z][a-z0-9+.-]*:/i.test(u)) return ''; // https? 以外のスキームは受けない
+    const full = bare ? 'https://' + u : u;
+    let parsed; try { parsed = new URL(full); } catch (e) { return ''; }
+    if (!/^https?:$/.test(parsed.protocol)) return '';
+    const labels = parsed.hostname.split('.');
+    // ラベル2つ以上・TLDは英字2文字以上（2026.12.25 や 5.29.0 のような数字の並びを除く）
+    if (labels.length < 2 || !/^[a-z]{2,}$/i.test(labels[labels.length - 1])) return '';
+    if (labels.some(l => !/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i.test(l))) return '';
+    return full;
+  }
   function ticketNorm(x) {
     if (!x || typeof x !== 'object') return null;
     const num = v => (v == null || v === '' || !isFinite(+v)) ? null : Math.max(0, Math.round(+v));
@@ -2370,7 +2390,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       qty: Math.max(1, parseInt(x.qty, 10) || 1),
       drinkType: ['separate', 'included', 'none'].includes(x.drinkType) ? x.drinkType : '',
       drinkPrice: num(x.drinkPrice),
-      saleUrl: /^https?:\/\/\S+$/.test(String(x.saleUrl || '').trim()) ? String(x.saleUrl).trim() : '',
+      saleUrl: ticketSaleUrlNorm(x.saleUrl),
       source: ['timetree', 'site'].includes(x.source) ? x.source : 'manual',
       site: String(x.site || '').trim().slice(0, 120),
     };
@@ -2388,8 +2408,24 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const raw = String(text || '');
     const norm = raw.replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
       .replace(/￥/g, '¥').replace(/，/g, ',').replace(/：/g, ':');
-    const urls = [...new Set((raw.match(/https?:\/\/[^\s<>"'）】]+/g) || [])
-      .map(u => u.replace(/[、。.,)）】]+$/, ''))
+    const schemeUrls = (raw.match(/https?:\/\/[^\s<>"'）】]+/g) || []).map(u => ticketSaleUrlNorm(u));
+    // スキームなしのドメイン形式（例 t-dv.com/nagoya_04）も拾う（ver 5.29.1〜。Issue #81）。
+    // 誤検出対策：パス付き、または既知の販売サイトらしいドメイン、または前後に
+    // チケット・販売・予約・購入・申込・URL の文脈がある場合だけ。メール形式や
+    // 単語の一部（前が英数字・@・ドット・スラッシュ等で続く）は拾わない。
+    const bareUrls = [];
+    for (const m of raw.matchAll(/(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,}(?:[/?#][^\s<>"'）】]*)?/g)) {
+      const prev = m.index > 0 ? raw[m.index - 1] : '';
+      if (/[A-Za-z0-9@._\/-]/.test(prev)) continue;
+      const cand = m[0].replace(/[、。.,)）】]+$/, '');
+      const host = cand.split(/[/?#]/)[0];
+      const hasPath = /[/?#]/.test(cand);
+      const known = /eplus|pia\.|l-tike|ticket|tiget|livepocket|zaiko|passmarket|peatix|rakuten|confetti|cnplayguide/i.test(host);
+      const ctx = raw.slice(Math.max(0, m.index - 30), m.index) + raw.slice(m.index + m[0].length, m.index + m[0].length + 30);
+      if (!hasPath && !known && !/チケット|販売|予約|購入|申込|URL/i.test(ctx)) continue;
+      bareUrls.push(ticketSaleUrlNorm(cand));
+    }
+    const urls = [...new Set([...schemeUrls, ...bareUrls].filter(Boolean)
       .filter(u => !/timetr\.ee|timetreeapp\.com/.test(u)))];
     const saleUrl = urls.find(u => /eplus|pia\.|l-tike|ticket|tiget|livepocket|zaiko|passmarket|peatix|rakuten|confetti|cnplayguide/i.test(u)) || urls[0] || '';
     // ドリンク代（別途必須／込み。読める範囲で価格も）
@@ -2405,7 +2441,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     else if (/ドリンク/.test(norm)) { const p = drinkPriceOf(norm); if (p != null) drink = { type: 'separate', price: p }; }
     // 種類名＋価格（行ごと、／・、区切りでも分ける）
     const cleanName = s => {
-      let n = String(s || '').replace(/https?:\/\/\S+/g, ' ')
+      let n = String(s || '').replace(/https?:\/\/\S+/g, ' ').replace(/(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,}(?:\/\S*)?/g, ' ')
         .replace(/（[^）]*(?:ドリンク|税込|手数料)[^）]*）/g, ' ').replace(/\([^)]*(?:ドリンク|税込)[^)]*\)/g, ' ');
       n = n.replace(/^[\s■●○・\-*※【\[]+/, '').replace(/^[^】\]]*[】\]]\s*/, '');
       n = n.replace(/^(?:チケット(?:料金|代)?|料金|価格|入場料|ticket)\s*[:\-]?\s*/i, '');
@@ -2489,8 +2525,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     { re: /(^|\.)tiget\.net$/, reason: 'TIGETは規約でBOT等による利用が禁止されているため、自動取得しません' },
   ];
   function ticketSitePolicy(url) {
-    let u; try { u = new URL(String(url || '').trim()); } catch (e) { return { ok: false, reason: '販売サイトのURLが正しくありません' }; }
-    if (!/^https?:$/.test(u.protocol)) return { ok: false, reason: '販売サイトのURLは https:// から入力してください' };
+    const normUrl = ticketSaleUrlNorm(url); // スキームなしのドメイン形式も https:// を補って判定する（ver 5.29.1〜）
+    if (!normUrl) return { ok: false, reason: '販売サイトのURLが正しくありません' };
+    const u = new URL(normUrl);
     const blocked = TICKET_SITE_BLOCKED.find(b => b.re.test(u.hostname));
     if (blocked) return { ok: false, reason: blocked.reason };
     if (TICKET_SITE_ALLOW.some(a => a.host === u.hostname)) return { ok: true, url: u.href };
@@ -5368,8 +5405,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     if (formTicketSiteTypes.length) hints.push('販売サイトの候補：' + formTicketSiteTypes.map(t => `${t.name} ${ticketYen(t.price)}`).join('／'));
     if (info.drink.type) hints.push('説明文のドリンク代：' + drinkText({ drinkType: info.drink.type, drinkPrice: info.drink.price }));
     $('tkHint').textContent = hints.join('　');
-    const u = $('tkSaleUrl').value.trim();
-    $('tkSaleLink').innerHTML = /^https?:\/\/\S+$/.test(u) ? `<a href="${esc(u)}" target="_blank" rel="noopener">チケット販売サイトを開く</a>` : '';
+    const u = ticketSaleUrlNorm($('tkSaleUrl').value);
+    $('tkSaleLink').innerHTML = u ? `<a href="${esc(u)}" target="_blank" rel="noopener">チケット販売サイトを開く</a>` : '';
     renderTicketFeeForm();
   }
   function fillTicketForm(t) {
@@ -5412,7 +5449,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     toast(`「${name}」の手数料を登録しました（登録${list.length}件）`);
   });
   $('tkSiteBtn').addEventListener('click', async () => {
-    const url = $('tkSaleUrl').value.trim() || formTicketInfo.saleUrl;
+    const url = ticketSaleUrlNorm($('tkSaleUrl').value) || formTicketInfo.saleUrl;
     if (!url) { $('tkSiteMsg').textContent = '販売サイトのURLがありません。URLを入れるか、下に文字を貼り付けてください。'; $('tkPasteRow').hidden = false; return; }
     $('tkSaleUrl').value = url;
     $('tkSiteMsg').textContent = '販売サイトを読み込んでいます…';
@@ -5453,7 +5490,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     if (price !== '' && (!isFinite(+price) || +price < 0)) return { error: 'チケットの価格は0以上の数字で入力してください' };
     if (drinkPrice !== '' && (!isFinite(+drinkPrice) || +drinkPrice < 0)) return { error: 'ドリンク代は0以上の数字で入力してください' };
     if (qty !== '' && (!isFinite(+qty) || +qty < 1)) return { error: 'チケットの枚数は1以上で入力してください' };
-    if (saleUrl && !/^https?:\/\/\S+$/.test(saleUrl)) return { error: 'チケット販売サイトのURLは https:// から入力してください' };
+    if (saleUrl && !ticketSaleUrlNorm(saleUrl)) return { error: 'チケット販売サイトのURLが正しくありません（例：https://… または t-dv.com/nagoya_04）' };
     const match = src => formTicketCand.some(t => t.src === src && t.name === name && price !== '' && t.price === Math.round(+price));
     const source = (formTicketSource && match(formTicketSource)) ? formTicketSource
       : match('site') ? 'site' : match('timetree') ? 'timetree' : 'manual';
@@ -9684,6 +9721,11 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.29.1', date: '2026/12/25', items: [
+      'チケット販売サイトのURLが https:// から始まっていなくても登録できるようにした（Issue #81）：TimeTreeの説明文に t-dv.com/nagoya_04 のような形で貼られていても販売サイト候補として拾い、チケット欄への手入力もその形で保存できる（保存時に https:// を補う）。販売サイトを開くリンク・手数料のサイト判定・販売サイト読み込みも同じ形で動く',
+      '日付（2026.12.25）やバージョン表記（5.29.0）のような数字だけの並び、メールアドレス形式はURLとして拾わない。パスなしのドメインだけの場合は、既知の販売サイトらしい名前か、近くにチケット・販売・予約などの言葉がある場合だけ候補にする',
+      '既存の保存値を一括で書き換えはせず、スキームなしで保存されていた値は表示・判定のときに https:// を補う',
+    ] },
     { v: '5.29.0', date: '2026/12/25', items: [
       'TimeTreeのURLから本文（説明文）を読み込めるようにした（Issue #79）：メモにTimeTreeのURLがあるのに説明文が保存されていないライブは、「TimeTreeの情報」を開くと「本文を読み込む」ボタンが出る。押すとURLのカレンダーと予定から本文を取得して表示し、チケット候補（種類・価格・ドリンク代・販売サイト）の抽出にも使う。過去のライブも対象で、記録フォームのTimeTreeの情報からも読み込める',
       '読み込んだ本文は記録に保存して次回からそのまま表示する（自分のメモは上書きしない）。共有スペースで変更権限がない記録は保存せず、画面を開いている間だけ表示と候補に使い、その旨を表示する',
