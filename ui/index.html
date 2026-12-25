@@ -564,6 +564,19 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
   .os-row .os-n small { color: var(--muted); }
   .os-row .os-c { flex: 0 0 auto; color: var(--accent); font-weight: 700; }
   .os-row .os-go { flex: 0 0 auto; color: var(--muted); }
+
+  /* ===== チェキの画像（ver 5.13.0〜） ===== */
+  .ck-img-box { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--line); display: flex; flex-direction: column; gap: 6px; }
+  .ck-paste { width: 13em; min-height: 2.3em; height: 2.3em; resize: none; overflow: hidden; font-size: .82rem; }
+  .ck-thumbs { display: flex; flex-wrap: wrap; gap: 6px; }
+  .ck-thumbs:empty { display: none; }
+  .ck-thumbs img { width: 64px; height: 64px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); cursor: zoom-in; background: var(--surface-2); }
+  .ck-fig { position: relative; margin: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: .72rem; color: var(--muted); max-width: 72px; }
+  .ck-fig small { max-width: 72px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ck-fig .ck-x { position: absolute; top: -6px; right: -6px; width: 22px; height: 22px; border-radius: 50%; border: 0; background: var(--danger); color: #fff; font-weight: 700; line-height: 1; cursor: pointer; }
+  .ck-fig.new img { border: 2px dashed var(--accent); }
+  .ck-warn { color: var(--warn); font-weight: 700; }
+  .os-ck { padding: 0 2px 6px; }
   .os-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
   .os-card { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface-2); font: inherit; color: var(--ink); text-align: left; cursor: pointer; }
   .os-card b { font-size: 1.02rem; overflow-wrap: anywhere; }
@@ -1026,6 +1039,17 @@ body.look-mode:not(.look-filters-open) #filterPanel h2 { font-size: 1rem; }
           <div class="grow"><input id="chekiPartnerInput" class="field" placeholder="チェキ相手（一部で候補表示）"></div>
           <input id="chekiCountInput" class="field count" type="number" min="1" value="1" aria-label="枚数">
           <button type="button" id="addChekiBtn" class="btn">追加</button>
+        </div>
+        <div id="ckImgBox" class="ck-img-box">
+          <div class="row" style="flex-wrap:wrap;align-items:center;gap:6px">
+            <span class="lbl" style="margin:0">チェキの画像</span>
+            <select id="ckImgWho" class="field" style="max-width:12em;width:auto" aria-label="画像のチェキ相手"></select>
+            <button type="button" id="ckImgAdd" class="btn sm">画像を追加</button>
+            <textarea id="ckImgPaste" class="field ck-paste" rows="1" placeholder="ここに画像を貼り付け" aria-label="チェキの画像を貼り付ける"></textarea>
+          </div>
+          <input type="file" id="ckImgFile" accept="image/*" multiple hidden>
+          <div id="ckImgList" class="ck-thumbs"></div>
+          <p id="ckImgInfo" class="hint" style="margin:0"></p>
         </div>
         <h4>チェキツイート</h4>
         <div class="row">
@@ -1553,7 +1577,7 @@ body.look-mode:not(.look-filters-open) #filterPanel h2 { font-size: 1rem; }
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.0.0/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, onAuthStateChanged, signOut, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js";
-import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, setDoc, getDoc, deleteDoc, onSnapshot, writeBatch, runTransaction, getDocs, updateDoc, query, where, documentId } from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, setDoc, getDoc, deleteDoc, onSnapshot, writeBatch, runTransaction, getDocs, updateDoc, query, where, documentId, getAggregateFromServer, count as fsCount, sum as fsSum } from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
 
 // ▼ Firebase の設定（Firebaseコンソール → プロジェクトの設定 → マイアプリ でコピーしたもの）
 const firebaseConfig = {
@@ -1993,7 +2017,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         // ユーザーが変わったら、前の人の「読み込み終わった」を残さない（新しい人の startData が終わるまで ready() を false にする）
         this.dataGen++; this.logs = []; this.seenLogs = {}; this.autoCheck = {}; this.autoCheckLoaded = false;
         this.loaded = { lives: false, cand: false, pending: false, personal: false, logs: false };
-        showAuth(user);
+        showAuth(user); ChekiImg.reset(user && user.uid); ckStage = []; ckSaved = []; ckSavedFor = ''; // チェキの画像：前の人の分を残さない
         if (!user) { this.uid = null; this.mode = 'signedout'; setSync(); devMemoUser(null); oshiUser(null); diaryUser(null); yearBestUser(null); renderAll(); Object.keys(TAB_DRAW).forEach(drawTab); return; } // ログアウトしたら、開いていないタブにも前の人の内容を残さない
         this.uid = user.uid; this.mode = 'cloud'; setSync();
         // 改善メモ（自分だけ。users/自分のID/meta/devMemo）
@@ -2594,6 +2618,76 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     });
   }
 
+  // ================= チェキの画像（ver 5.13.0〜。自分だけ：users/自分のID/chekiThumbs・chekiFull） =================
+  // 画像の読み書きはこのオブジェクトだけで行う（あとで Cloudflare R2 などへ移すときは、ここの中身だけを差し替える）
+  // ・サムネ chekiThumbs/{画像ID}：{ liveId, name, nameKey, group, date, thumb（長辺240px・JPEG の data URL）, bytes（サムネ＋原寸のおおよその大きさ）, createdAt }
+  // ・原寸 chekiFull/{画像ID}：{ data（長辺1200px・JPEG 品質0.7を目安。1MiB 未満）, liveId }
+  // ・共有スペースに入っていても、いつも個人の場所（users/自分のID/）に書く。notes・shareCheki など共有の経路には入れない
+  // ・起動時には読まない。サムネはその日・その人・そのライブの分だけ、画面で必要になったときに読む（同じ条件は覚えて読み直さない）。原寸は開いたときだけ
+  // ・書き込みは1枚につき2回（原寸とサムネ）。消すときも2回
+  const ChekiImg = {
+    uid: null, cache: new Map(), items: new Map(), gone: new Set(), stats: null,
+    reset(uid) { this.uid = uid || null; this.cache = new Map(); this.items = new Map(); this.gone = new Set(); this.stats = null; },
+    match(m, f) { return f.every(([k, v]) => m[k] === v); },
+    peek(f) { const v = this.cache.get(JSON.stringify(f)); return Array.isArray(v) ? v : null; },
+    // f：[['date', '2026-01-01']] のような等しい条件の並び
+    async list(f) {
+      const uid = this.uid; if (!uid) return [];
+      const key = JSON.stringify(f), had = this.cache.get(key);
+      if (had) return had; // 読み終わった結果（配列）か、読んでいる途中の Promise
+      const p = (async () => {
+        const s = await getDocs(query(collection(fs, 'users', uid, 'chekiThumbs'), ...f.map(([k, v]) => where(k, '==', v))));
+        if (uid !== this.uid) return [];
+        // 読んでいる間に保存・削除した画像も反映する
+        const out = s.docs.map(d => ({ ...d.data(), id: d.id })).filter(m => !this.gone.has(m.id)), ids = new Set(out.map(m => m.id));
+        out.forEach(m => this.items.set(m.id, m));
+        this.items.forEach(m => { if (!ids.has(m.id) && this.match(m, f)) out.push(m); });
+        out.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+        if (this.cache.get(key) === p) this.cache.set(key, out);
+        return out;
+      })();
+      this.cache.set(key, p);
+      try { return await p; } catch (e) { if (this.cache.get(key) === p) this.cache.delete(key); throw e; }
+    },
+    async put(info, thumb, full) {
+      const uid = this.uid; if (!uid) throw new Error('signed-out');
+      const id = genId();
+      const m = { liveId: info.liveId, name: info.name, nameKey: norm(info.name), group: info.group || '', date: info.date || '', thumb, bytes: thumb.length + full.length, createdAt: Date.now() };
+      await setDoc(doc(fs, 'users', uid, 'chekiFull', id), { data: full, liveId: info.liveId });
+      await setDoc(doc(fs, 'users', uid, 'chekiThumbs', id), m);
+      if (uid !== this.uid) return null;
+      const x = { ...m, id };
+      this.items.set(id, x);
+      this.cache.forEach((v, k) => { if (Array.isArray(v) && this.match(x, JSON.parse(k))) v.push(x); });
+      if (this.stats) { this.stats.n++; this.stats.bytes += m.bytes; }
+      return x;
+    },
+    async del(id) {
+      const uid = this.uid; if (!uid) throw new Error('signed-out');
+      const m = this.items.get(id);
+      await deleteDoc(doc(fs, 'users', uid, 'chekiThumbs', id));
+      await deleteDoc(doc(fs, 'users', uid, 'chekiFull', id));
+      if (uid !== this.uid) return;
+      this.items.delete(id); this.gone.add(id);
+      this.cache.forEach(v => { if (Array.isArray(v)) { const i = v.findIndex(x => x.id === id); if (i >= 0) v.splice(i, 1); } });
+      if (this.stats && m) { this.stats.n = Math.max(0, this.stats.n - 1); this.stats.bytes = Math.max(0, this.stats.bytes - (m.bytes || 0)); }
+    },
+    async getFull(id) {
+      if (!this.uid) return '';
+      const s = await getDoc(doc(fs, 'users', this.uid, 'chekiFull', id));
+      return s.exists() ? s.data().data : '';
+    },
+    // 保存済みの枚数とおおよその容量（集計の読み取り1回。画像を追加するときだけ）
+    async loadStats() {
+      if (this.stats) return this.stats;
+      const uid = this.uid; if (!uid) return { n: 0, bytes: 0 };
+      const s = await getAggregateFromServer(collection(fs, 'users', uid, 'chekiThumbs'), { n: fsCount(), b: fsSum('bytes') });
+      if (uid !== this.uid) return { n: 0, bytes: 0 };
+      this.stats = { n: s.data().n || 0, bytes: s.data().b || 0 };
+      return this.stats;
+    },
+  };
+
   // ================= タブ =================
   document.querySelectorAll('.tabs button, .btabs button').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
   // 絞り込みは「ライブ一覧」「ランキング」「振り返り」の3画面で別々に覚える（どれを変えても他に影響しない。初回は「すべて」から）
@@ -2952,7 +3046,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   }
   const oshiLiveTitle = d => esc(d.liveName || d.liveType || KIND_LABEL[kindOf(d)] || 'ライブ');
   const oshiLiveRow = (x, showWho) => `<button type="button" class="os-row" data-os-live="${esc(x.d.id)}"><span class="os-d">${esc(fmtDate(x.d.date))}</span><span class="os-n">${oshiLiveTitle(x.d)}${x.d.venue ? `<small> ・ ${esc(x.d.venue)}</small>` : ''}${showWho ? `<small> ・ ${esc(x.who.join('、'))}</small>` : ''}</span><span class="os-go" aria-hidden="true">›</span></button>`;
-  const oshiChekiRow = (x, showWho) => `<button type="button" class="os-row" data-os-live="${esc(x.d.id)}"><span class="os-d">${esc(fmtDate(x.d.date))}</span><span class="os-n">${showWho ? `<b>${esc(x.name)}</b> ・ ` : ''}${oshiLiveTitle(x.d)}</span><span class="os-c">${x.count}枚</span><span class="os-go" aria-hidden="true">›</span></button>`;
+  const oshiChekiRow = (x, showWho) => `<button type="button" class="os-row" data-os-live="${esc(x.d.id)}"><span class="os-d">${esc(fmtDate(x.d.date))}</span><span class="os-n">${showWho ? `<b>${esc(x.name)}</b> ・ ` : ''}${oshiLiveTitle(x.d)}</span><span class="os-c">${x.count}枚</span><span class="os-go" aria-hidden="true">›</span></button><div class="ck-thumbs os-ck" data-ck-live="${esc(x.d.id)}" data-ck-name="${esc(norm(x.name))}" data-ck-who="${esc(((x.d.group || '').trim()) + '\t' + norm(x.name))}"></div>`;
   const oshiSec = (id, title, body, extra = '') => `<div class="od-sec" id="${id}"><div class="row" style="justify-content:space-between;align-items:center"><h3>${title}</h3>${extra}</div>${body}</div>`;
   // 推しの期間の「いつから・何日目」
   function oshiSinceText(g, n) {
@@ -3006,6 +3100,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         + oshiSec('osCheki', `チェキ（${chekis.reduce((a, x) => a + x.count, 0)}枚）`, oshiRowsHTML(chekis, x => oshiChekiRow(x, true), 'チェキの記録はまだありません。'))
         + oshiSec('osDiary', `日記（自分 ${mine.length}件）`, (mine.length ? mine.map(x => diaryItemHTML(x, true)).join('') : '<p class="empty">まだ日記はありません。</p>') + share(others, 'まだありません。'), newBtn)
         + oshiSec('osHist', '遍歴', evs.length ? `<ul class="od-hist">${evs.map(e => `<li><b>${e.date ? esc(fmtDate(e.date)) : '日付不明'}</b> ${esc(e.name)}（${esc(e.group)}）を${e.type === 'add' ? '★ 推しメンにした' : '推しメンから外した'}${e.manual ? '<span class="hint">（手で入れた日）</span>' : ''}</li>`).join('')}</ul>` : '<p class="empty">まだ記録はありません（★を付けた・外した日がここに残ります）。</p>');
+      fillCkThumbs(box);
       return;
     }
     const n = curP.n, gg = curP.g, pair = [curP];
@@ -3028,6 +3123,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         ${gaps.length ? `<p class="hint">推しをやめていた期間：${esc(gaps.join('、'))}</p>` : ''}
         ${evs.length ? `<ul class="od-hist">${evs.map(e => `<li><b>${e.date ? esc(fmtDate(e.date)) : '日付不明'}</b> ${e.type === 'add' ? '★ 推しメンにした' : '推しメンから外した'}${e.manual ? '<span class="hint">（手で入れた日）</span>' : ''}</li>`).join('')}</ul>` : ''}
         ${ps.length ? `<div class="row" style="flex-wrap:wrap;gap:6px;align-items:flex-end;margin-top:8px"><div><label class="lbl" for="odStart">${unknownStart ? '推し始めた日を入れる（わかれば）' : '推し始めた日を直す'}</label><input type="date" id="odStart" class="field" value="${esc(ps[0].from || '')}" max="${today}"></div><button type="button" class="btn sm" id="odStartSave">この日にする</button></div>` : ''}`);
+    fillCkThumbs(box);
   }
   // 日記の入力画面（開いた・閉じたときだけ描く。入力中にほかのデータが届いても消えないように）
   function openDiaryForm(f) {
@@ -3243,6 +3339,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
           + `<span class="ck-u">枚</span><button type="button" class="ck-del" data-ck-del="${i}" aria-label="${esc(c.name)}を外す">×</button></div>`;
       }).join('')
       : '<p class="empty">チェキなし</p>';
+    if (typeof renderCkImgs === 'function') renderCkImgs();
     $('chekiOshiHint').textContent = !g ? '' : oshiOf(g).length
       ? '★は推しメンです。枚数を入れるだけで記録できます（0枚のままなら保存されません）。'
       : '「候補の管理」で推しメンを設定すると、ここに最初から入るようになります。';
@@ -3585,6 +3682,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const wasEdit = !!editingId;
     const donePending = pendingEditId, donePendingData = pendingEditData;
     const back = entryBack;
+    const ckToSave = ckStage.slice(), ckInfo = { liveId: entry.id, group: entry.group, date: entry.date };
     let learned = '';
     if (tweetAccount && entry.group && !groupOfAccount(tweetAccount)) {
       cand.accounts[tweetAccount] = entry.group; Store.saveCandidates();
@@ -3601,6 +3699,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     resetForm();
     const saved = Store.putLive(entry);
     if (saved) toast((wasEdit ? '更新しました' : '保存しました') + learned);
+    if (ckToSave.length) { if (saved) ckUpload(ckToSave, ckInfo); else toast('記録を保存できなかったため、チェキの画像も保存していません', 'error'); }
     // 「ライブ記録」などから開いたときは、保存したら戻って、いま保存したライブを見せる（確認待ちから開いたときは今までどおり確認待ちへ）
     if (back && !donePending) { entryBack = null; renderEntryBack(); if (back.tab === 'list' && saved) focusLive(entry.id); else showTab(back.tab); }
     if (donePending) {
@@ -3642,6 +3741,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     $('cancelEditButton').hidden = true; $('editFloats').hidden = true;
     $('chekiCountInput').value = '1';
     costumeAuto = ''; typeAuto = ''; $('costumeHint').textContent = '';
+    ckStage = []; ckSaved = []; ckSavedFor = ''; renderCkImgs();
   }
   // 修正フォームを開いた時点の中身（「もどる」で、何も変えていなければ編集をそのまま閉じるため）
   let editSnapshot = '';
@@ -3666,6 +3766,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     currentLineup = liveLineup.get(d.id) || ''; lineupManual = true;
     renderCheki(); refreshLineupSelect(false);
     editingId = id;
+    ckStage = []; ckLoadSaved(id);
     $('submitButton').textContent = '更新する';
     $('formTitle').textContent = `編集中: ${d.date} ${d.liveName || d.liveType || KIND_LABEL[kindOf(d)]}`;
     $('cancelEditButton').hidden = false; $('editFloats').hidden = false;
@@ -5968,6 +6069,131 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       img.src = url;
     });
   }
+  // ================= チェキの画像（記録フォームのチェキ欄・ライブ詳細・推しメンタブ。ver 5.13.0〜） =================
+  const CK_FREE = 1024 * 1024 * 1024, CK_WARN = 0.8; // 無料枠の目安（1GiB。Firestore 全体の容量）。8割を超えたら警告
+  var ckStage = [], ckSaved = [], ckSavedFor = '', ckBusy = false; // 保存前の画像・修正中のライブに保存済みの画像
+  var ckArmed = false; // 画面を触るまでは読まない（起動しただけで読み取りを増やさない）
+  const ckMB = b => (b / 1048576).toFixed(b < 10485760 ? 1 : 0);
+  const ckSrc = t => (typeof t === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(t) ? t : '');
+  const ckThumbHTML = m => `<img src="${esc(ckSrc(m.thumb))}" alt="${esc(m.name)}のチェキ" data-ckview="${esc(m.id)}" loading="lazy">`;
+  function ckWhoList() {
+    const names = new Map();
+    currentCheki.filter(c => (+c.count || 0) > 0).forEach(c => names.set(norm(c.name), c.name));
+    currentCheki.forEach(c => { if (!names.has(norm(c.name))) names.set(norm(c.name), c.name); });
+    return [...names.values()];
+  }
+  function renderCkImgs() {
+    const sel = $('ckImgWho'); if (!sel) return;
+    const who = ckWhoList(), keep = sel.value;
+    sel.innerHTML = who.length ? who.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('') : '<option value="">（先にチェキ相手を追加）</option>';
+    if (who.includes(keep)) sel.value = keep;
+    const can = !!Store.uid && who.length > 0;
+    $('ckImgAdd').disabled = !can || ckBusy; $('ckImgPaste').disabled = !can || ckBusy; sel.disabled = !who.length;
+    const fig = (m, isNew) => `<figure class="ck-fig${isNew ? ' new' : ''}">${isNew ? `<img src="${esc(ckSrc(m.thumb))}" alt="${esc(m.name)}のチェキ（未保存）">` : ckThumbHTML(m)}<small>${esc(m.name)}${isNew ? '・未保存' : ''}</small><button type="button" class="ck-x" ${isNew ? `data-ck-unstage="${esc(m.tmp)}"` : `data-ck-imgdel="${esc(m.id)}"`} aria-label="この画像を消す">×</button></figure>`;
+    $('ckImgList').innerHTML = ckSaved.map(m => fig(m, false)).join('') + ckStage.map(m => fig(m, true)).join('');
+    const st = ChekiImg.stats, add = ckStage.reduce((a, m) => a + m.bytes, 0);
+    const lines = [];
+    if (!Store.uid) lines.push('画像はログインしているときだけ保存できます。');
+    else if (!who.length) lines.push('チェキ相手と枚数を入れると、その人とのチェキの画像を付けられます（自分だけの記録。共有スペースのほかの人には見えません。「チェキを公開」にしても画像は公開されません）。');
+    if (ckStage.length) lines.push(`保存待ち ${ckStage.length}枚（約${ckMB(add)}MB）：「${$('submitButton').textContent}」を押すと保存します。`);
+    if (st) {
+      const total = st.bytes + add, over = total > CK_FREE * CK_WARN;
+      lines.push(`保存済みのチェキ画像 ${st.n}枚・約${ckMB(st.bytes)}MB（無料枠の目安 1GiB は記録全体の容量です）`);
+      if (over) lines.push(`<span class="ck-warn">⚠ 画像の容量が無料枠の目安（1GiB）の${Math.round(total / CK_FREE * 100)}%になります。古い画像を消すか、保存する枚数を減らしてください。</span>`);
+    }
+    $('ckImgInfo').innerHTML = lines.map(x => x.startsWith('<span') ? x : esc(x)).join('<br>');
+  }
+  async function ckLoadSaved(liveId) {
+    ckSaved = []; ckSavedFor = liveId || ''; renderCkImgs();
+    if (!liveId || !Store.uid) return;
+    try { const r = await ChekiImg.list([['liveId', liveId]]); if (ckSavedFor === liveId) { ckSaved = r.slice(); renderCkImgs(); } }
+    catch (e) { console.warn('チェキの画像を読めませんでした', e); }
+  }
+  async function ckAddFiles(files) {
+    files = [...files].filter(f => f && /^image\//.test(f.type || ''));
+    const name = $('ckImgWho').value;
+    if (!files.length) return toast('画像のファイルを選んでください', 'error');
+    if (!name) return toast('先にチェキ相手を追加してください', 'error');
+    if (!Store.uid) return toast('画像はログインしているときだけ保存できます', 'error');
+    ckBusy = true; renderCkImgs();
+    let ng = 0;
+    for (const f of files) {
+      try {
+        const full = await shrinkImage(f, 1200, 0.7, 900000), thumb = await shrinkImage(f, 240, 0.7, 60000);
+        if (!full || !thumb) throw new Error('size');
+        ckStage.push({ tmp: genId(), name, thumb, full, bytes: thumb.length + full.length });
+      } catch (e) { ng++; }
+    }
+    ckBusy = false;
+    try { await ChekiImg.loadStats(); } catch (e) { console.warn('画像の枚数を数えられませんでした', e); }
+    renderCkImgs();
+    if (ng) toast(`${ng}枚は読み込めませんでした（JPEG・PNG の画像を選んでください）`, 'error');
+  }
+  $('ckImgAdd').addEventListener('click', () => $('ckImgFile').click());
+  $('ckImgFile').addEventListener('change', e => { const fs0 = [...e.target.files]; e.target.value = ''; ckAddFiles(fs0); });
+  $('ckImgPaste').addEventListener('paste', e => {
+    const files = [...((e.clipboardData && e.clipboardData.files) || [])];
+    const items = [...((e.clipboardData && e.clipboardData.items) || [])].filter(i => i.kind === 'file').map(i => i.getAsFile()).filter(Boolean);
+    const list = files.length ? files : items;
+    e.preventDefault();
+    if (!list.length) return toast('貼り付けたものに画像がありませんでした', 'error');
+    ckAddFiles(list);
+  });
+  $('ckImgPaste').addEventListener('input', e => { e.target.value = ''; });
+  $('ckImgList').addEventListener('click', async e => {
+    const un = e.target.closest('[data-ck-unstage]');
+    if (un) { if (!await confirmBox('まだ保存していないこの画像を外しますか？')) return; ckStage = ckStage.filter(m => m.tmp !== un.dataset.ckUnstage); return renderCkImgs(); }
+    const del = e.target.closest('[data-ck-imgdel]');
+    if (del) {
+      if (!await confirmBox('このチェキの画像を削除しますか？元に戻せません。')) return;
+      try { await ChekiImg.del(del.dataset.ckImgdel); ckSaved = ckSaved.filter(m => m.id !== del.dataset.ckImgdel); renderCkImgs(); scheduleRender(); toast('画像を削除しました'); }
+      catch (err) { console.warn(err); toast('画像を削除できませんでした（時間をおいてもう一度お試しください）', 'error'); }
+    }
+  });
+  // フォームの保存のあと：記録本体を保存してから、画像を1枚ずつ保存する（失敗しても記録は残し、画像だけ失敗と出す）
+  async function ckUpload(stage, info) {
+    if (!stage.length) return;
+    let ok = 0, ng = 0;
+    for (const m of stage) {
+      try { await ChekiImg.put({ ...info, name: m.name }, m.thumb, m.full); ok++; }
+      catch (e) { ng++; console.warn('チェキの画像を保存できませんでした', e); }
+    }
+    scheduleRender();
+    if (ng) toast(`記録は保存しました。チェキの画像 ${ng}枚は保存できませんでした${ok ? `（${ok}枚は保存）` : ''}。時間をおいて、修正から追加し直してください`, 'error');
+    else toast(`チェキの画像を${ok}枚保存しました`);
+  }
+  // ライブ詳細・推しメンタブのサムネ（[data-ck-live] の置き場所に、サムネだけを読んで入れる）
+  async function fillCkThumbs(root) {
+    if (!ckArmed || !Store.uid) return;
+    const slots = [...(root || document).querySelectorAll('[data-ck-live]')].filter(el => !el.closest('section.tab[hidden]'));
+    const groups = new Map();
+    slots.forEach(el => {
+      const f = el.dataset.ckWho ? (() => { const i = el.dataset.ckWho.indexOf('\t'); return [['group', el.dataset.ckWho.slice(0, i)], ['nameKey', el.dataset.ckWho.slice(i + 1)]]; })() : [['liveId', el.dataset.ckLive]];
+      const k = JSON.stringify(f); if (!groups.has(k)) groups.set(k, { f, els: [] }); groups.get(k).els.push(el);
+    });
+    for (const { f, els } of groups.values()) {
+      let list;
+      try { list = ChekiImg.peek(f) || await ChekiImg.list(f); } catch (e) { console.warn('チェキの画像を読めませんでした', e); continue; }
+      els.forEach(el => {
+        const mine = list.filter(m => m.liveId === el.dataset.ckLive && (!el.dataset.ckName || m.nameKey === el.dataset.ckName));
+        const html = mine.map(ckThumbHTML).join('');
+        if (el.innerHTML !== html) el.innerHTML = html;
+      });
+    }
+  }
+  const ckArm = () => { if (ckArmed) return; ckArmed = true; setTimeout(() => fillCkThumbs(), 0); };
+  document.addEventListener('pointerdown', ckArm, true);
+  document.addEventListener('keydown', ckArm, true);
+  // サムネを押すと原寸（開いたときだけ読む）
+  document.addEventListener('click', async e => {
+    const el = e.target.closest('[data-ckview]'); if (!el) return;
+    e.preventDefault(); e.stopPropagation();
+    const m = ChekiImg.items.get(el.dataset.ckview); if (!m) return;
+    const cap = `${m.name}とのチェキ${m.date ? `（${fmtDate(m.date)}）` : ''}`;
+    $('lightImg').src = ckSrc(m.thumb); $('lightCap').textContent = cap + '　読み込み中…'; $('lightbox').hidden = false;
+    try { const full = await ChekiImg.getFull(m.id); if (ckSrc(full) && !$('lightbox').hidden) $('lightImg').src = full; } catch (err) { console.warn(err); }
+    $('lightCap').textContent = cap;
+  }, true);
   let imgTarget = null; // { group, costume }
   function openImgModal(group, costume) {
     imgTarget = { group, costume };
@@ -6559,6 +6785,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       ${sub ? `<div class="oc-sub">${sub}</div>` : ''}
       ${ps.length > 1 ? `<div class="oc-parts">${ps.map((p, i) => { const n = splitSongs(p.setlist).length; return `<div><b>${esc(partName(p, i))}</b>${k === 'live' ? (partAtt(d, p, i, ps) ? '<span class="tag att">行った</span>' : '<span class="tag noatt">行っていない</span>') : ''}${p.costume ? ` ・ 衣装: ${esc(p.costume)}` : ''}${n ? `<details><summary>セットリスト（${n}曲）</summary><ol>${splitSongs(p.setlist).map(x => `<li>${esc(x)}</li>`).join('')}</ol></details>` : ''}</div>`; }).join('')}</div>`
         : songs.length ? `<details><summary>セットリスト（${songs.length}曲）</summary><ol>${songs.map(x => `<li>${esc(x)}</li>`).join('')}</ol></details>` : ''}
+      ${ck ? `<div class="ck-thumbs" data-ck-live="${esc(d.id)}"></div>` : ''}
       ${ttInfoHTML(d, ds >= todayStr())}
       <div class="oc-ops"><button type="button" class="btn sm primary" data-act="edit" data-id="${esc(d.id)}">${k === 'live' && !songs.length ? '記録する' : '編集・記録'}</button><button type="button" class="btn sm" data-act="cheki-part" data-id="${esc(d.id)}" data-part="0">＋チェキ</button>${diaryBtnsHTML(d)}${isLive(d) ? `<a class="btn sm" href="${esc(xSearchURL(d.group, d.date))}" target="_blank" rel="noopener">Xでセトリを探す</a>` : ''}</div>
     </article>`;
@@ -6570,6 +6797,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     box.innerHTML = `<div class="oc-day-head"><b>${+ocSel.slice(5, 7)}月${+ocSel.slice(8, 10)}日（${wdOf(ocSel)}）</b><span class="hint">${list.length}件</span>${n > 0 ? `<span class="cdn">あと${n}日</span>` : n === 0 ? '<span class="cdn">今日</span>' : ''}</div>`
       + (list.length ? list.map(d => ocItem(d, ocSel)).join('') : '<p class="oc-empty">この日のライブはありません。</p>')
       + `<button type="button" class="btn primary block oc-add" data-oc-add="${ocSel}">＋ この日のライブを記録する</button>`;
+    fillCkThumbs(box);
   }
   $('calMoreBtn').addEventListener('click', () => {
     const open = document.body.classList.toggle('cal-filters-open');
@@ -6673,6 +6901,11 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.13.0', date: '2026/12/25', items: [
+      '記録のチェキ欄で、チェキの写真を付けられるようにした（「画像を追加」でファイルを選ぶか、「ここに画像を貼り付け」に貼り付け）。チェキ相手ごとに何枚でも付けられ、修正フォームでも追加・削除できる（削除の前に確認）。画像は「保存する」「更新する」を押したときに保存し、失敗しても記録は残して画像だけ失敗と出す',
+      'チェキの画像は自分だけの記録（共有スペースのほかの人には見えない。「チェキを公開」にしても画像は公開しない）。ライブ記録のその日の詳細と、推しメンタブのチェキにサムネを出し、押すと大きく表示する。サムネはそのライブ・その人の分だけ、大きい画像は開いたときだけ読む（開いただけでは読まない）',
+      '画像を追加するときに、保存済みの枚数とおおよその容量を出し、無料枠の目安（1GiB）の8割を超えそうなら警告する',
+    ] },
     { v: '5.12.0', date: '2026/12/25', items: [
       'スマホ幅（幅700px以下）では、画面の下に5つのタブを置いた：記録する・推しメン・ライブ記録（真ん中の大きな丸）・ランキング・メニュー。開いたときはライブ記録（引っぱって更新など、同じ画面での読み込み直しは前のタブのまま）。iPhone のホームバーに隠れないよう、下の余白をとる。PCなど広い画面は今までどおり上のタブ',
       'ライブ記録の右上に「＋」を置いた。押すと記録フォーム（「記録する」と同じもの）が開き、保存するとライブ記録にもどって、いま保存したライブ（その日のカレンダー／リストの位置）を見せる。一覧から開いた修正も、保存・「編集をやめる」・上の「もどる」でライブ記録にもどる',
