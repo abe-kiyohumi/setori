@@ -82,6 +82,16 @@ service cloud.firestore {
         allow delete: if isMember() && resource.data.uid == request.auth.uid;
       }
 
+      // みんなに公開した推しメンの日記（ver 5.11.0〜）：書けるのは本人だけ。個人の日記・遍歴は users/自分のID/ の下にあり、ここには公開用のコピーだけを置く
+      match /diaryShared/{id} {
+        allow read: if isMember();
+        // 作る：自分の uid で書くときだけ。直す・消す：元の書いた人が本人のときだけ（他人の公開日記は上書きできない）
+        allow create: if isMember() && request.resource.data.uid == request.auth.uid;
+        allow update: if isMember() && resource.data.uid == request.auth.uid
+                      && request.resource.data.uid == request.auth.uid;
+        allow delete: if isMember() && resource.data.uid == request.auth.uid;
+      }
+
       // 衣装の写真：参加者はだれでも追加できる。変更・削除は載せた本人と管理者・共同管理者だけ
       match /costumeThumbs/{id} {
         allow read: if isMember();

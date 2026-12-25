@@ -216,6 +216,20 @@ h4 { margin: 0; font-size: 0.88rem; color: var(--muted); letter-spacing: 0.03em;
 .part-now { font-size: 0.85rem; color: var(--accent); font-weight: 700; }
 .part-block { border-left: 3px solid var(--accent-soft); padding-left: 10px; display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
 .part-block .plabel { font-weight: 700; font-size: 0.92rem; }
+.part-block .plabel .tag { margin-left: 6px; font-weight: 500; }
+.od-sec { margin-top: 12px; }
+.od-sec h3 { margin: 0 0 6px; }
+.od-per { margin: 0 0 6px; padding-left: 1.2em; }
+.od-stats { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.od-stats .stat b { display: block; font-size: 1.1rem; }
+.od-item { border-left: 3px solid var(--accent-soft); padding: 4px 0 4px 10px; margin: 8px 0; display: flex; flex-direction: column; gap: 4px; }
+.od-item .tag { margin-left: 6px; }
+.od-form { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.part-att { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 6px; }
+.part-att label { display: inline-flex; align-items: center; gap: 4px; font-size: 0.92rem; }
+.oc-parts { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; font-size: 0.88rem; }
+.oc-parts .tag { margin-left: 4px; }
+.oc-ev .oc-pn { font-size: 0.8em; opacity: .85; }
 .tag.parts { background: var(--accent-soft); color: var(--accent); }
 .mergebox { display: flex; flex-direction: column; gap: 8px; }
 .mergebox .mrow { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 0; border-top: 1px solid var(--line); font-size: 0.9rem; }
@@ -286,8 +300,8 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
 @media (prefers-reduced-motion: no-preference) { .toast { transition: opacity .2s; } }
 @media (max-width: 520px) {
   .live { grid-template-columns: 1fr; }
-  .live .btns { flex-direction: row; }
-  .live .btns .btn { flex: 1; }
+  .live .btns { flex-direction: row; flex-wrap: wrap; } /* ボタンが多いとき（「日記を書く」など）は折り返す */
+  .live .btns .btn { flex: 1 1 auto; }
 }
   .tt-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
   .tt-item { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); cursor: pointer; }
@@ -311,6 +325,8 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
   .tt-offer label { display: flex; gap: 6px; align-items: flex-start; overflow-wrap: anywhere; cursor: pointer; }
   .tt-offer label input { margin-top: 3px; }
   .tt-tag.upd { background: var(--accent-soft); color: var(--accent); }
+  .tt-tools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
+  .tt-tools select.field { width: auto; }
   .oc-ttsync { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
   .tt-sync-res { width: 100%; box-sizing: border-box; font-size: .9rem; overflow-wrap: anywhere; }
   .tt-sync-res h3 { margin: 0 0 6px; font-size: 1rem; }
@@ -481,6 +497,10 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
   .src-panel .src-item h4 { margin: 0 0 4px; font-size: .85rem; color: var(--muted); }
   .src-panel .src-text { white-space: pre-wrap; font-size: .88rem; line-height: 1.55; max-height: 260px; overflow: auto; padding: 8px 10px; background: var(--surface); border-radius: 8px; border: 1px solid var(--line); }
   .src-panel .src-pick { margin-left: 6px; }
+  .src-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+  .src-chips button { border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); border-radius: 999px; padding: 3px 10px; font: inherit; font-size: .85rem; cursor: pointer; max-width: 100%; overflow-wrap: anywhere; text-align: left; }
+  .src-chips button small { color: var(--muted); margin-left: 4px; }
+  .src-picker .kindbar { margin: 4px 0; }
   .pend .guess { font-size: .78rem; color: var(--muted); }
   .space-badge { font-size: .75rem; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-weight: 600; }
   .share-opts { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 6px; }
@@ -614,6 +634,13 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
         <label class="hint"><input type="checkbox" id="ttAttended"> 行ったライブとして取り込む（新しい予定だけ。更新では「行った」を変えません）</label>
         <button type="button" id="ttImport" class="btn primary">選んだ予定を取り込む</button>
       </div>
+      <div id="ttTools" class="tt-tools" hidden>
+        <label class="hint" for="ttFilter">表示</label>
+        <select id="ttFilter" class="field sm"><option value="all">すべて</option><option value="new">新規</option><option value="upd">更新あり（内容の変更あり）</option><option value="same">変更なし</option></select>
+        <button type="button" id="ttSelAll" class="btn sm">表示中をすべて選ぶ</button>
+        <button type="button" id="ttSelNone" class="btn sm">表示中の選択をすべて外す</button>
+        <span id="ttShown" class="hint"></span>
+      </div>
       <div id="ttList" class="tt-list"></div>
       <details style="margin-top:10px">
         <summary class="hint" style="cursor:pointer">中継サーバーの設定</summary>
@@ -669,6 +696,7 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
         </div>
         <p class="hint" id="partHint">同じ日にステージや時間が分かれたライブは「＋ステージ・部を追加」で分けて記録できます。衣装・チェキ・セットリストはステージごとに入力します。</p>
         <div id="partTabs" class="parttabs" role="tablist" hidden></div>
+        <div id="partAttRow" hidden><span class="hint">ステージごとに「行った」を選べます（1つでも行ったら「このライブに行った」になります）</span><div id="partAttList" class="part-att"></div></div>
         <div id="partLabelRow" hidden>
           <label class="lbl" for="partLabel">ステージ名・部（例: UMIステージ ／ 1部 ／ 14:00〜）</label>
           <div class="row">
@@ -830,7 +858,7 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
       </div>
       <div class="oc-groups" id="ocGroups" role="group" aria-label="表示するグループ"></div>
       <div class="oc-ttsync" id="ttSyncBox" hidden>
-        <button type="button" id="ttSyncBtn" class="btn sm">TimeTreeで予定を更新</button>
+        <div class="row" style="flex-wrap:wrap;gap:6px"><button type="button" id="ttSyncBtn" class="btn sm">TimeTreeで予定を更新</button><button type="button" id="ttOpenImport" class="btn sm">TimeTreeから予定を読み込む</button></div>
         <div id="ttSyncRes" class="panel tt-sync-res" hidden></div>
       </div>
     </div>
@@ -1011,6 +1039,13 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
         <div id="oshiPick" class="chips oshi-pick"></div>
         <div class="row" style="margin-top:10px"><div class="grow"><input id="oshiInput" class="field" placeholder="メンバーにいない人は名前を入力して追加"></div><button type="button" id="oshiAdd" class="btn">追加</button></div>
       </div>
+    </div>
+    <div class="panel" id="oshiDiaryPanel">
+      <h2>推しメンの日記・遍歴</h2>
+      <p class="hint">推しメン（★）を付けた日・外した日を自動で記録します（遍歴）。日記は自分だけの記録です。「みんなに公開する」にした日記だけが、共有スペースのほかの参加者に見えます。</p>
+      <div class="grid2"><div><label class="lbl" for="odGroup">グループ</label><select id="odGroup" class="field"></select></div><div><label class="lbl" for="odMember">メンバー</label><select id="odMember" class="field"></select></div></div>
+      <div id="odInfo"></div>
+      <div id="odFormBox"></div>
     </div>
     <div class="panel" id="lineupManage">
       <h2>グループ・体制・メンバー</h2>
@@ -1219,7 +1254,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   let view = emptyCandidates();      // 保存候補 ＋ ライブデータから集めた候補（表示用）
   let currentCheki = [], currentMembers = [], currentChekiTweets = [];
   let formParts = [emptyPartSafe()], activePart = 0;
-  function emptyPartSafe() { return { label: '', costume: '', setlist: '', chekiDetails: [], chekiTweets: [] }; }
+  function emptyPartSafe() { return { pid: genId(), label: '', costume: '', setlist: '', chekiDetails: [], chekiTweets: [] }; }
   let tweetPostDate = ''; // URLから読み込んだツイートの投稿日
   let pendingData = [];   // 確認待ち（自動で見つけたセトリ）
   let pendingEditId = ''; // フォームで確認中の確認待ちID
@@ -1317,28 +1352,60 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ライブ1件に複数のステージ（部）があるときは d.parts に入れる。1つだけなら従来どおり上の項目に入れる
   const emptyPart = () => ({ label: '', costume: '', setlist: '', chekiDetails: [], chekiTweets: [] });
   function partsOf(d) {
-    if (d && Array.isArray(d.parts) && d.parts.length) return d.parts.map(p => ({ label: p.label || '', costume: p.costume || '', setlist: p.setlist || '', chekiDetails: p.chekiDetails || [], chekiTweets: p.chekiTweets || [] }));
+    if (d && Array.isArray(d.parts) && d.parts.length) return d.parts.map(p => ({ ...(p.pid ? { pid: p.pid } : {}), label: p.label || '', costume: p.costume || '', setlist: p.setlist || '', chekiDetails: p.chekiDetails || [], chekiTweets: p.chekiTweets || [] }));
     return [{ label: '', costume: d?.costume || '', setlist: d?.setlist || '', chekiDetails: d?.chekiDetails || [], chekiTweets: d?.chekiTweets || [] }];
   }
   const isMulti = d => Array.isArray(d.parts) && d.parts.length > 1;
   const partName = (p, i) => p.label || `ステージ${i + 1}`;
+  // ----- ステージごとの「行った」（ver 5.11.0〜） -----
+  // 個人の記録に partsAttended = { ステージの識別子: true/false } を持つ。識別子はステージの pid（作ったときに付ける。並べ替え・追加・削除でずれない）
+  // pid のない古いステージ（共有ライブで作った人以外が編集したときなど）は「n:ステージ名」（名前が重ならないとき）か「i:順番」で代わりにする
+  // partsAttended がない、または そのステージの印がないときは、今までどおりライブ単位の attended に従う
+  function partKeys(p, i, parts) {
+    const ks = [];
+    if (p.pid) ks.push(p.pid);
+    const lb = String(p.label || '').trim();
+    ks.push(lb && parts.filter(x => String(x.label || '').trim() === lb).length === 1 ? 'n:' + lb : 'i:' + i);
+    return ks;
+  }
+  const partKey = (p, i, parts) => partKeys(p, i, parts)[0];
+  function partAtt(d, p, i, parts) {
+    const m = d && d.partsAttended;
+    if (m && typeof m === 'object') { const k = partKeys(p, i, parts || partsOf(d)).find(x => Object.prototype.hasOwnProperty.call(m, x)); if (k) return m[k] !== false; }
+    return !d || d.attended !== false;
+  }
   // ステージの配列からライブを作り直す（上の項目は全ステージの合計を入れておく）
   function withParts(d, parts) {
-    parts = parts.map(p => ({ label: (p.label || '').trim(), costume: (p.costume || '').trim(), setlist: splitSongs(p.setlist).join('\n'), chekiDetails: p.chekiDetails || [], chekiTweets: p.chekiTweets || [] }));
-    const { parts: _old, ...rest } = d;
+    parts = parts.map(p => ({ ...(p.pid ? { pid: p.pid } : {}), label: (p.label || '').trim(), costume: (p.costume || '').trim(), setlist: splitSongs(p.setlist).join('\n'), chekiDetails: p.chekiDetails || [], chekiTweets: p.chekiTweets || [] }));
+    const { parts: _old, partsAttended: pa, ...rest } = d;
     if (parts.length <= 1) {
       const p = parts[0] || emptyPart();
       return { ...rest, costume: p.costume, setlist: p.setlist, chekiDetails: p.chekiDetails, chekiTweets: p.chekiTweets };
     }
     const cheki = [];
     parts.forEach(p => p.chekiDetails.forEach(c => { const ex = cheki.find(x => x.name === c.name); if (ex) ex.count += c.count; else cheki.push({ name: c.name, count: c.count }); }));
-    return { ...rest, parts, costume: parts.map(p => p.costume).filter(Boolean)[0] || '', setlist: parts.map(p => p.setlist).filter(Boolean).join('\n'),
+    const out = { ...rest, parts, costume: parts.map(p => p.costume).filter(Boolean)[0] || '', setlist: parts.map(p => p.setlist).filter(Boolean).join('\n'),
       chekiDetails: cheki, chekiTweets: parts.flatMap(p => p.chekiTweets) };
+    // ステージ別の「行った」：今あるステージの分だけ残し、ライブ単位の attended は「1ステージでも行ったなら true」にそろえる
+    if (pa && typeof pa === 'object' && (!d.kind || d.kind === 'live')) {
+      const keep = {};
+      parts.forEach((p, i) => { const k = partKeys(p, i, parts).find(x => Object.prototype.hasOwnProperty.call(pa, x)); if (k) keep[k] = pa[k] !== false; });
+      if (Object.keys(keep).length) {
+        const base = { attended: rest.attended, partsAttended: keep };
+        out.partsAttended = keep;
+        out.attended = parts.some((p, i) => partAtt(base, p, i, parts));
+      }
+    }
+    return out;
   }
 
   // ================= 自分が行ったライブ／グループ全体 =================
   // 1件のライブに「行った（attended）」の印を付ける。印がないものは「行った」とみなす（これまでの記録はすべて自分が行ったライブ）
-  const attended = d => d.attended !== false;
+  // ステージ別の印（partsAttended）があるときは「1ステージでも行った」なら行ったとみなす
+  const attended = d => {
+    if (d && d.partsAttended && isMulti(d)) { const ps = partsOf(d); return ps.some((p, i) => partAtt(d, p, i, ps)); }
+    return d.attended !== false;
+  };
   let scope = 'mine', fAtt = 'all';
   try { if (localStorage.getItem('setori-scope') === 'all') scope = 'all'; } catch (e) { }
   // 今の表示に入る記録か
@@ -1435,7 +1502,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ----- 共有スペース：みんなで共有する記録と、人ごとの「行った・チェキ・メモ」を分けて保存する -----
   // 共有：spaces/{スペースID}/lives・meta/candidates・pending・costumeThumbs・costumeFull・notes（公開したメモ・チェキ）・members・invites
   // 個人：users/{自分のID}/personal/{ライブID}（行った・自分のメモ・チェキ・公開するか）、users/{ID}/lives（チェキ会のみ・オンラインチェキの記録）
-  const PERSONAL_TOP = ['attended', 'memo', 'chekiDetails', 'chekiTweets', 'shareMemo', 'shareCheki', 'personalOnly', 'info', 'noCheki'];
+  const PERSONAL_TOP = ['attended', 'partsAttended', 'memo', 'chekiDetails', 'chekiTweets', 'shareMemo', 'shareCheki', 'personalOnly', 'info', 'noCheki'];
   // メモのうち、TimeTreeの情報と「元ツイート」の行はみんなで共有、それ以外は自分のメモ
   function splitSharedMemo(memo) {
     const tt = splitTTMemo(memo);
@@ -1455,7 +1522,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     shared.info = m.info;
     if (Array.isArray(e.parts)) shared.parts = e.parts.map(({ chekiDetails, chekiTweets, ...q }) => q);
     const personal = {
-      attended: e.attended !== false, memo: m.mine, shareMemo: !!e.shareMemo, shareCheki: !!e.shareCheki, noCheki: !!e.noCheki, updatedAt: Date.now(),
+      attended: e.attended !== false, ...(e.partsAttended && Array.isArray(e.parts) && e.parts.length > 1 ? { partsAttended: e.partsAttended } : {}), memo: m.mine, shareMemo: !!e.shareMemo, shareCheki: !!e.shareCheki, noCheki: !!e.noCheki, updatedAt: Date.now(),
       cheki: partsOf(e).map(x => ({ chekiDetails: x.chekiDetails || [], chekiTweets: x.chekiTweets || [] })),
     };
     return { shared: JSON.parse(JSON.stringify(shared)), personal: JSON.parse(JSON.stringify(personal)) };
@@ -1466,7 +1533,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       return { ...x, chekiDetails: c.chekiDetails || [], chekiTweets: c.chekiTweets || [] };
     });
     const memo = [sh.info || '', (pe && pe.memo) || ''].filter(Boolean).join('\n');
-    return withParts({ ...sh, attended: pe ? pe.attended !== false : false, memo, shareMemo: !!(pe && pe.shareMemo), shareCheki: !!(pe && pe.shareCheki), noCheki: !!(pe && pe.noCheki) }, parts);
+    return withParts({ ...sh, attended: pe ? pe.attended !== false : false, ...(pe && pe.partsAttended ? { partsAttended: pe.partsAttended } : {}), memo, shareMemo: !!(pe && pe.shareMemo), shareCheki: !!(pe && pe.shareCheki), noCheki: !!(pe && pe.noCheki) }, parts);
   }
   const sharedSig = x => { const { updatedAt, updatedBy, updatedByName, ...r } = x || {}; return JSON.stringify(r, Object.keys(r).sort()); };
 
@@ -1571,11 +1638,14 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         this.dataGen++; this.logs = []; this.seenLogs = {}; this.autoCheck = {}; this.autoCheckLoaded = false;
         this.loaded = { lives: false, cand: false, pending: false, personal: false, logs: false };
         showAuth(user);
-        if (!user) { this.uid = null; this.mode = 'signedout'; setSync(); devMemoUser(null); oshiUser(null); yearBestUser(null); renderAll(); Object.keys(TAB_DRAW).forEach(drawTab); return; } // ログアウトしたら、開いていないタブにも前の人の内容を残さない
+        if (!user) { this.uid = null; this.mode = 'signedout'; setSync(); devMemoUser(null); oshiUser(null); diaryUser(null); yearBestUser(null); renderAll(); Object.keys(TAB_DRAW).forEach(drawTab); return; } // ログアウトしたら、開いていないタブにも前の人の内容を残さない
         this.uid = user.uid; this.mode = 'cloud'; setSync();
         // 改善メモ（自分だけ。users/自分のID/meta/devMemo）
-        devMemoUser(user.uid); oshiUser(user.uid); yearBestUser(user.uid);
+        devMemoUser(user.uid); oshiUser(user.uid); diaryUser(user.uid); yearBestUser(user.uid);
         this.unsubs.push(onSnapshot(doc(fs, 'users', user.uid, 'meta', 'oshi'), snap => oshiRemote(snap.exists() ? snap.data() : null), () => { }));
+        // 推しメンの日記・遍歴（自分だけ）
+        this.unsubs.push(onSnapshot(collection(fs, 'users', user.uid, 'oshiDiary'), snap => diaryRemote(snap.docs.map(d => ({ ...d.data(), id: d.id }))), () => { }));
+        this.unsubs.push(onSnapshot(doc(fs, 'users', user.uid, 'meta', 'oshiHistory'), snap => oshiHistRemote(snap.exists() ? snap.data() : null), () => { }));
         this.unsubs.push(onSnapshot(doc(fs, 'users', user.uid, 'meta', 'yearBest'), snap => yearBestRemote(snap.exists() ? snap.data() : null), () => { }));
         this.unsubs.push(onSnapshot(doc(fs, 'users', user.uid, 'meta', 'devMemo'), snap => devMemoRemote(snap.exists() ? snap.data() : null), () => { }));
         // 自分のプロフィール（ユーザー名と、参加している共有スペース）
@@ -1598,12 +1668,23 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     },
     stopData() { this.dataUnsubs.forEach(u => u()); this.dataUnsubs = []; },
     saveOshi(o) { if (this.uid) setDoc(doc(fs, 'users', this.uid, 'meta', 'oshi'), JSON.parse(JSON.stringify(o))).catch(writeError); },
+    // 推しメンの日記・遍歴（1件1書き込み。ゲストは端末だけ）
+    saveOshiHistory(h) { if (this.uid) setDoc(doc(fs, 'users', this.uid, 'meta', 'oshiHistory'), JSON.parse(JSON.stringify(h))).catch(writeError); },
+    saveDiary(x) { if (!this.uid) return; const { id, ...b } = x; setDoc(doc(fs, 'users', this.uid, 'oshiDiary', id), JSON.parse(JSON.stringify(b))).catch(writeError); },
+    deleteDiary(id) { if (this.uid) deleteDoc(doc(fs, 'users', this.uid, 'oshiDiary', id)).catch(writeError); },
+    // 公開用のコピー（いま開いている共有スペースだけ）。失敗は呼んだ側で扱う（ルール未公開でも日記本体は残す）
+    putDiaryShared(x) {
+      if (!this.uid || !this.space) return Promise.reject(new Error('no-space'));
+      return setDoc(doc(fs, 'spaces', this.space.id, 'diaryShared', x.id), { uid: this.uid, authorName: this.userName || '', date: x.date, group: x.group, name: x.name, text: x.text, liveId: x.liveId || '', createdAt: x.createdAt, updatedAt: x.updatedAt });
+    },
+    delDiaryShared(sid, id) { return this.uid && sid ? deleteDoc(doc(fs, 'spaces', sid, 'diaryShared', id)) : Promise.resolve(); },
     saveYearBest(o) { if (this.uid) setDoc(doc(fs, 'users', this.uid, 'meta', 'yearBest'), JSON.parse(JSON.stringify(o))).catch(writeError); },
     saveDevMemo(m) { if (this.uid) setDoc(doc(fs, 'users', this.uid, 'meta', 'devMemo'), m).catch(writeError); },
     async startData(sid) {
       this.stopData();
       const gen = ++this.dataGen; // 読み込みの途中でユーザー・スペースが変わったら、古い読み込みは続けない
       liveData = []; deletedLiveData = []; cand = emptyCandidates(); costumeImgs = []; pendingData = []; viewStale = true;
+      diaryShared = []; diarySharedErr = false;
       this.sharedRaw = []; this.personalRaw = []; this.personalMap = new Map(); this.notes = []; this.members = []; this.logs = []; this.seenLogs = {}; this.space = null;
       // 前回の自動チェックの日時（meta/autoCheck）。前のスペース・アカウントの値は使わない
       this.autoCheck = {}; this.autoCheckLoaded = false; if (typeof renderAutoSince === 'function') renderAutoSince();
@@ -1669,6 +1750,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
           this.personalMap = new Map(snap.docs.map(d => [d.id, d.data()])); this.rebuild();
         });
         sub(collection(fs, ...B, 'notes'), false, snap => { this.notes = snap.docs.map(d => ({ ...d.data(), id: d.id })); scheduleRender(); });
+        // みんなが公開した推しメンの日記（読むだけ。ルールが未公開で読めなくても、ほかは止めない）
+        this.dataUnsubs.push(onSnapshot(collection(fs, ...B, 'diaryShared'), snap => { diaryShared = snap.docs.map(d => ({ ...d.data(), id: d.id })); diarySharedErr = false; drawDiary(); },
+          e => { console.warn('みんなの日記を読み込めませんでした', e); diaryShared = []; diarySharedErr = true; drawDiary(); }));
         let firstMembers = true;
         sub(collection(fs, ...B, 'members'), true, snap => {
           const changed = firstMembers || snap.docChanges().length > 0;
@@ -2341,6 +2425,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     g = String(g || '').trim(); if (!g) return;
     const groups = { ...oshiData.groups };
     const list = [...new Map(names.filter(Boolean).map(n => [norm(n), n])).values()];
+    oshiHistNote(g, oshiOf(g), list); // ★を付けた・外したことを遍歴に足す
     if (list.length) groups[g] = list; else delete groups[g];
     const o = { groups, at: Date.now() };
     oshiApply(o); Store.saveOshi(o);
@@ -2349,6 +2434,248 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const cur = oshiOf(g);
     setOshi(g, isOshi(g, n) ? cur.filter(x => norm(x) !== norm(n)) : [...cur, n]);
   }
+  // ================= 推しメンの日記・遍歴（ver 5.11.0〜。自分だけの記録） =================
+  // 日記：users/自分のID/oshiDiary/{日記ID} に1件ずつ { date, group, name, text, liveId, shared, sharedSpace, createdAt, updatedAt }
+  // 遍歴：users/自分のID/meta/oshiHistory { events: [{ at, date, group, name, type: 'add' | 'remove' }], at }（★の付け外しで自動で足す）
+  // 公開：「みんなに公開する」にした日記だけ、いま開いている共有スペースの spaces/{sid}/diaryShared/{日記ID} に公開用のコピーを書く
+  // 推しメンと同じく端末（localStorage）にも保存し、ログアウト・アカウント切替で前の人の内容を残さない。ゲストは端末だけ
+  var diaryItems = [], oshiHist = { events: [], at: 0 }, diaryKey = 'setori-oshi-diary:guest';
+  var diaryShared = [], diarySharedErr = false, diaryForm = null, diaryLiveFilter = '', diarySel = { group: '', name: '' };
+  function diaryLocalSave() { try { localStorage.setItem(diaryKey, JSON.stringify({ items: diaryItems, history: oshiHist })); } catch (e) { } }
+  function drawDiary() {
+    drawPart('manage', renderOshiDiary);
+    if (currentTab === 'list') scheduleRender(); else tabDirty.add('list'); // ライブ一覧の「日記」の件数
+  }
+  function diaryUser(uid) {
+    diaryKey = 'setori-oshi-diary:' + (uid || 'guest');
+    let o = null;
+    try { o = JSON.parse(localStorage.getItem(diaryKey) || 'null'); } catch (e) { }
+    diaryItems = o && Array.isArray(o.items) ? o.items : [];
+    oshiHist = o && o.history && Array.isArray(o.history.events) ? { events: o.history.events, at: o.history.at || 0 } : { events: [], at: 0 };
+    diaryShared = []; diarySharedErr = false; diaryForm = null; diaryLiveFilter = ''; diarySel = { group: '', name: '' };
+    if ($('odFormBox')) $('odFormBox').innerHTML = '';
+    drawDiary();
+  }
+  // サーバーから届いた日記（自分の分）。サーバーの内容を正とする
+  function diaryRemote(items) { diaryItems = items; diaryLocalSave(); drawDiary(); }
+  function oshiHistRemote(r) {
+    if (r && Array.isArray(r.events) && (r.at || 0) >= (oshiHist.at || 0)) {
+      if (JSON.stringify(r.events) !== JSON.stringify(oshiHist.events)) { oshiHist = { events: r.events, at: r.at || 0 }; diaryLocalSave(); drawDiary(); }
+    } else if (oshiHist.at && oshiHist.events.length) Store.saveOshiHistory(oshiHist); // 端末のほうが新しいので送る
+  }
+  // ★の付け外しを遍歴に足す（setOshi から呼ぶ。変わった人がいなければ何もしない）
+  function oshiHistNote(g, before, after) {
+    const has = (list, n) => list.some(x => norm(x) === norm(n)), at = Date.now(), date = todayStr();
+    const add = after.filter(n => !has(before, n)).map(name => ({ at, date, group: g, name, type: 'add' }));
+    const rm = before.filter(n => !has(after, n)).map(name => ({ at, date, group: g, name, type: 'remove' }));
+    if (!add.length && !rm.length) return;
+    oshiHist = { events: [...oshiHist.events, ...add, ...rm], at };
+    diaryLocalSave(); Store.saveOshiHistory(oshiHist);
+  }
+  const histOf = (g, n) => oshiHist.events.filter(e => e.group === g && norm(e.name) === norm(n))
+    .sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.at || 0) - (b.at || 0));
+  // 推しの期間：[{ from（'' は不明）, to（null は今も推し） }]。遍歴を始める前から推しだった人は開始日を不明にする（日付は作らない）
+  function oshiPeriods(g, n) {
+    const evs = histOf(g, n), out = [];
+    let cur = null;
+    if (evs.length && evs[0].type === 'remove') cur = { from: '' };
+    evs.forEach(e => {
+      if (e.type === 'add') { if (!cur) cur = { from: e.date || '', manual: !!e.manual }; }
+      else if (cur) { out.push({ ...cur, to: e.date || '' }); cur = null; }
+    });
+    if (cur) out.push({ ...cur, to: null });
+    else if (isOshi(g, n) && !out.some(p => p.to === null)) out.push({ from: '', to: null });
+    return out;
+  }
+  const daysBetween = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400000);
+  // 推し始めた日をあとから手で入れる（最初の「推し」の期間の開始日。今ある記録より後の日付にはできない）
+  function setOshiStart(g, n, date) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '')) return toast('日付を選んでください', 'error');
+    if (date > todayStr()) return toast('今日より後の日付にはできません', 'error');
+    const evs = histOf(g, n), firstAdd = evs[0] && evs[0].type === 'add' ? evs[0] : null;
+    const next = firstAdd ? evs[1] : evs[0];
+    if (next && next.date && date > next.date) return toast(`${fmtDate(next.date)}より前の日付にしてください（そのあとの記録があります）`, 'error');
+    const at = Date.now();
+    const events = firstAdd
+      ? oshiHist.events.map(e => (e === firstAdd ? { ...e, date, manual: true } : e))
+      : [{ at: 0, date, group: g, name: n, type: 'add', manual: true }, ...oshiHist.events];
+    oshiHist = { events, at };
+    diaryLocalSave(); Store.saveOshiHistory(oshiHist); drawDiary();
+    toast(`推し始めた日を${fmtDate(date)}にしました`);
+  }
+  // ライブの記録から出す数字（保存はしない）：最初に会った日・行った回数・チェキ枚数
+  function oshiStats(g, n) {
+    const k = norm(n), today = todayStr();
+    let first = '', lives = 0, cheki = 0;
+    liveData.forEach(d => {
+      if ((d.group || '').trim() !== g || !d.date) return;
+      const ck = partsOf(d).reduce((a, p) => a + p.chekiDetails.filter(c => norm(c.name) === k).reduce((x, c) => x + (+c.count || 0), 0), 0);
+      cheki += ck;
+      const inLine = isLive(d) && (d.members || []).some(m => norm(m) === k), went = attended(d) && d.date <= today;
+      if (inLine && went) lives++;
+      if (((inLine && went) || ck > 0) && (!first || d.date < first)) first = d.date;
+    });
+    return { first, lives, cheki };
+  }
+  // その人が出たライブ（日記のひも付け用。新しい順）
+  const diaryLivesOf = (g, n) => liveData.filter(d => isLive(d) && (d.group || '').trim() === g && (d.members || []).some(m => norm(m) === norm(n)))
+    .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  const diaryLiveLabel = id => { const d = id && liveData.find(x => x.id === id); return d ? `${fmtDate(d.date)} ${d.liveName || d.liveType || 'ライブ'}` : ''; };
+  const diaryCanShare = () => !!(Store.uid && Store.space);
+  const diaryCountOf = liveId => diaryItems.filter(x => x.liveId === liveId).length;
+  const byNewest = (a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || 0) - (a.createdAt || 0);
+  function diaryItemHTML(x, mine) {
+    const who = mine ? '' : (() => { const p = Store.person(x.uid); return `<span class="hint"> ・ ${esc(p.name || x.authorName || '参加者')}${p.real ? 'さん' : ''}</span>`; })();
+    const lv = diaryLiveLabel(x.liveId);
+    return `<article class="od-item"><div class="od-head"><b>${esc(fmtDate(x.date))}</b>${diaryLiveFilter ? ` ・ ${esc(x.group)} ${esc(x.name)}` : ''}${lv ? `<span class="hint"> ・ ${esc(lv)}</span>` : ''}${who}${mine && x.shared && Store.space && x.sharedSpace === Store.space.id ? '<span class="tag att">公開中</span>' : ''}</div>
+      <div class="memo">${linkify(x.text || '')}</div>
+      ${mine ? `<div class="row" style="gap:6px"><button type="button" class="btn sm" data-od-edit="${esc(x.id)}">直す</button><button type="button" class="btn sm danger" data-od-del="${esc(x.id)}">消す</button></div>` : ''}</article>`;
+  }
+  // 「候補の管理」の推しメン欄の下。独立した部品（#odGroup・#odMember・#odInfo・#odFormBox）として描く
+  function renderOshiDiary() {
+    if (!$('oshiDiaryPanel')) return;
+    const gSel = $('odGroup'), mSel = $('odMember');
+    const groups = sortJa(new Set([...view.groups, ...Object.keys(oshiData.groups || {}), ...oshiHist.events.map(e => e.group), ...diaryItems.map(x => x.group)].filter(Boolean)));
+    const g = groups.includes(diarySel.group) ? diarySel.group : '';
+    gSel.innerHTML = '<option value="">グループを選択…</option>' + groups.map(x => `<option value="${esc(x)}">${esc(x)}${oshiOf(x).length ? '（★）' : ''}</option>`).join('');
+    gSel.value = g;
+    const names = g ? [...new Map([...oshiOf(g), ...groupMembers(g), ...oshiHist.events.filter(e => e.group === g).map(e => e.name), ...diaryItems.filter(x => x.group === g).map(x => x.name), diarySel.name].filter(Boolean).map(n => [norm(n), n])).values()] : [];
+    names.sort((a, b) => (isOshi(g, b) - isOshi(g, a)));
+    const n = names.find(x => norm(x) === norm(diarySel.name)) || '';
+    mSel.innerHTML = '<option value="">メンバーを選択…</option>' + names.map(x => `<option value="${esc(x)}">${isOshi(g, x) ? '★ ' : ''}${esc(x)}</option>`).join('');
+    mSel.value = n; mSel.disabled = !g;
+    const box = $('odInfo');
+    if (diaryLiveFilter) {
+      const d = liveData.find(x => x.id === diaryLiveFilter);
+      const mine = diaryItems.filter(x => x.liveId === diaryLiveFilter).sort(byNewest), others = diaryShared.filter(x => x.liveId === diaryLiveFilter && x.uid !== Store.uid).sort(byNewest);
+      box.innerHTML = `<div class="od-sec"><div class="row" style="justify-content:space-between;align-items:center"><h3>このライブの日記：${esc(d ? `${fmtDate(d.date)} ${d.group || ''}「${d.liveName || 'ライブ'}」` : 'ライブ')}</h3><button type="button" class="btn sm" id="odLiveClear">メンバー別の表示にもどる</button></div>
+        ${mine.length ? mine.map(x => diaryItemHTML(x, true)).join('') : '<p class="empty">自分の日記はまだありません。</p>'}
+        ${others.length ? `<h4>みんなの日記</h4>${others.map(x => diaryItemHTML(x, false)).join('')}` : ''}</div>`;
+      return;
+    }
+    if (!g || !n) { box.innerHTML = '<p class="hint">グループとメンバーを選ぶと、推しの期間・ライブの記録からの数字・日記が出ます。</p>'; return; }
+    const ps = oshiPeriods(g, n), st = oshiStats(g, n), today = todayStr();
+    const per = ps.length ? ps.map(p => p.to === null
+      ? `<li><b>${p.from ? `${esc(fmtDate(p.from))}から` : 'いつからか不明（遍歴を記録する前から）'}</b>${p.from ? `（${daysBetween(p.from, today) + 1}日目）` : ''} ・ 今も推し</li>`
+      : `<li>${p.from ? esc(fmtDate(p.from)) : '不明'}〜${esc(fmtDate(p.to))}${p.from ? `（${daysBetween(p.from, p.to) + 1}日間）` : ''}</li>`).join('') : '<li>推しメンにしたことはありません（★を付けると、ここに記録されます）</li>';
+    const gaps = ps.filter(p => p.to).map((p, i, a) => { const nx = ps[ps.indexOf(p) + 1]; return nx && nx.from ? `${fmtDate(p.to)}〜${fmtDate(nx.from)}（${daysBetween(p.to, nx.from)}日間）` : ''; }).filter(Boolean);
+    const unknownStart = ps.length && !ps[0].from;
+    const mine = diaryItems.filter(x => x.group === g && norm(x.name) === norm(n)).sort(byNewest);
+    const others = diaryShared.filter(x => x.group === g && norm(x.name) === norm(n) && x.uid !== Store.uid).sort(byNewest);
+    box.innerHTML = `<div class="od-sec"><h3>推しの期間</h3><ul class="od-per">${per}</ul>
+        ${gaps.length ? `<p class="hint">推しをやめていた期間：${esc(gaps.join('、'))}</p>` : ''}
+        ${ps.length ? `<div class="row" style="flex-wrap:wrap;gap:6px;align-items:flex-end"><div><label class="lbl" for="odStart">${unknownStart ? '推し始めた日を入れる（わかれば）' : '推し始めた日を直す'}</label><input type="date" id="odStart" class="field" value="${esc(ps[0].from || '')}" max="${today}"></div><button type="button" class="btn sm" id="odStartSave">この日にする</button></div>` : ''}</div>
+      <div class="od-sec"><h3>ライブの記録から</h3><div class="od-stats"><span class="stat"><b>${st.first ? esc(fmtDate(st.first)) : '—'}</b>最初に会った日</span><span class="stat"><b>${st.lives}</b>回（行ったライブ）</span><span class="stat"><b>${st.cheki}</b>枚（チェキ）</span></div></div>
+      <div class="od-sec"><div class="row" style="justify-content:space-between;align-items:center"><h3>自分の日記（${mine.length}件）</h3><button type="button" class="btn sm primary" id="odNew">日記を書く</button></div>
+        ${mine.length ? mine.map(x => diaryItemHTML(x, true)).join('') : '<p class="empty">まだ日記はありません。</p>'}</div>
+      ${Store.space ? `<div class="od-sec"><h3>みんなの日記（${others.length}件）</h3><p class="hint">共有スペースのほかの参加者が「みんなに公開する」にした日記です。</p>${diarySharedErr ? '<p class="hint">みんなの日記を読み込めませんでした（Firebase のルールがまだ公開されていないかもしれません）。</p>' : ''}${others.length ? others.map(x => diaryItemHTML(x, false)).join('') : '<p class="empty">まだありません。</p>'}</div>` : ''}`;
+  }
+  // 日記の入力画面（開いた・閉じたときだけ描く。入力中にほかのデータが届いても消えないように）
+  function openDiaryForm(f) {
+    diaryForm = f; diaryLiveFilter = '';
+    diarySel = { group: f.group, name: f.name };
+    renderOshiDiary(); renderDiaryForm();
+    setTimeout(() => { const b = $('odFormBox'); if (b) { b.scrollIntoView({ behavior: 'smooth', block: 'start' }); const t = $('odText'); if (t) t.focus({ preventScroll: true }); } }, 30);
+  }
+  function renderDiaryForm() {
+    const box = $('odFormBox'); if (!box) return;
+    const f = diaryForm;
+    if (!f) { box.innerHTML = ''; return; }
+    const lives = diaryLivesOf(f.group, f.name);
+    const linked = f.liveId && !lives.some(d => d.id === f.liveId) ? liveData.find(d => d.id === f.liveId) : null;
+    const opts = [...(linked ? [linked] : []), ...lives];
+    const share = diaryCanShare();
+    box.innerHTML = `<div class="panel inset od-form"><h3>${f.id ? '日記を直す' : '日記を書く'}：${esc(f.group)} ${esc(f.name)}</h3>
+      <div class="grid2"><div><label class="lbl" for="odDate">日付</label><input type="date" id="odDate" class="field" value="${esc(f.date || '')}"></div>
+      <div><label class="lbl" for="odLive">ライブ（任意）</label><select id="odLive" class="field"><option value="">ひも付けない</option>${opts.map(d => `<option value="${esc(d.id)}"${d.id === f.liveId ? ' selected' : ''}>${esc(fmtDate(d.date))} ${esc(d.liveName || d.liveType || 'ライブ')}</option>`).join('')}</select></div></div>
+      <div><label class="lbl" for="odText">日記</label><textarea id="odText" class="field" rows="6" placeholder="その日のこと、推しのこと…">${esc(f.text || '')}</textarea></div>
+      ${share ? `<label class="hint"><input type="checkbox" id="odShare"${f.shared ? ' checked' : ''}> この日記をみんなに公開する</label><p class="hint" style="margin:0">公開されるのは、日付・グループ・メンバー名・本文・あなたのユーザー名です。いま開いている共有スペース「${esc(Store.space.name || '共有スペース')}」の参加者だけに見えます。</p>` : ''}
+      <div class="actions"><button type="button" class="btn primary" id="odSave">保存する</button><button type="button" class="btn" id="odCancel">やめる</button></div></div>`;
+  }
+  function diaryFormRead() {
+    if (!diaryForm || !$('odText')) return;
+    diaryForm.date = $('odDate').value; diaryForm.liveId = $('odLive').value; diaryForm.text = $('odText').value;
+    if ($('odShare')) diaryForm.shared = $('odShare').checked;
+  }
+  function diaryPutLocal(x) { const i = diaryItems.findIndex(y => y.id === x.id); if (i >= 0) diaryItems[i] = x; else diaryItems.push(x); diaryLocalSave(); }
+  function diarySave() {
+    diaryFormRead();
+    const f = diaryForm;
+    if (!f) return;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(f.date || '')) return toast('日付を選んでください', 'error');
+    if (!String(f.text || '').trim()) return toast('日記を書いてください', 'error');
+    const prev = f.id ? diaryItems.find(x => x.id === f.id) : null, now = Date.now(), sid = Store.space ? Store.space.id : '';
+    const want = diaryCanShare() && !!f.shared;
+    const item = { id: f.id || genId(), date: f.date, group: f.group, name: f.name, text: String(f.text).trim(), liveId: f.liveId || '', shared: want, sharedSpace: want ? sid : '', createdAt: (prev && prev.createdAt) || now, updatedAt: now };
+    diaryPutLocal(item); Store.saveDiary(item);
+    // 前に公開していた場所（公開をやめた・別のスペースで公開していた）のコピーを消す
+    if (prev && prev.shared && prev.sharedSpace && (!want || prev.sharedSpace !== sid)) Store.delDiaryShared(prev.sharedSpace, item.id).catch(e => console.warn('公開用の日記を消せませんでした', e));
+    if (want) {
+      Store.putDiaryShared(item).catch(e => {
+        console.warn('日記を公開できませんでした', e);
+        const back = { ...item, shared: false, sharedSpace: '', updatedAt: Date.now() };
+        if ((diaryItems.find(y => y.id === item.id) || {}).updatedAt === item.updatedAt) { diaryPutLocal(back); Store.saveDiary(back); drawDiary(); }
+        toast('公開に失敗しました。日記は自分用として保存しました（公開のチェックを外しました）', 'error');
+      });
+    }
+    diaryForm = null; renderDiaryForm(); drawDiary();
+    toast(want ? '日記を保存して、みんなに公開しました' : '日記を保存しました');
+  }
+  async function diaryDelete(id) {
+    const x = diaryItems.find(y => y.id === id);
+    if (!x) return;
+    if (!await confirmBox(`${fmtDate(x.date)}の日記を消しますか？元に戻せません。${x.shared ? '\nみんなに公開している日記も消えます。' : ''}`)) return;
+    diaryItems = diaryItems.filter(y => y.id !== id); diaryLocalSave();
+    Store.deleteDiary(id);
+    if (x.shared && x.sharedSpace) Store.delDiaryShared(x.sharedSpace, id).catch(e => console.warn('公開用の日記を消せませんでした', e));
+    if (diaryForm && diaryForm.id === id) { diaryForm = null; renderDiaryForm(); }
+    drawDiary(); toast('日記を消しました');
+  }
+  // ライブ詳細の「日記を書く」：そのライブの日付・グループ・liveId を入れて開く。メンバーはその日の体制のうち推しメン（★）を最初の候補にする
+  function diaryFromLive(d) {
+    const g = (d.group || '').trim(), ms = d.members || [];
+    const name = ms.find(m => isOshi(g, m)) || oshiOf(g)[0] || ms[0] || (diarySel.group === g ? diarySel.name : '') || '';
+    showTab('manage');
+    if (!name) { diarySel = { group: g, name: '' }; diaryForm = null; diaryLiveFilter = ''; renderOshiDiary(); renderDiaryForm(); setTimeout(() => $('oshiDiaryPanel').scrollIntoView({ behavior: 'smooth', block: 'start' }), 30); return toast('メンバーを選んでから「日記を書く」を押してください'); }
+    openDiaryForm({ id: '', date: d.date || todayStr(), group: g, name, text: '', liveId: d.id, shared: false });
+  }
+  function diaryListOfLive(d) {
+    showTab('manage');
+    diaryForm = null; renderDiaryForm(); diaryLiveFilter = d.id; renderOshiDiary();
+    setTimeout(() => $('oshiDiaryPanel').scrollIntoView({ behavior: 'smooth', block: 'start' }), 30);
+  }
+  $('odGroup').addEventListener('change', e => {
+    diarySel = { group: e.target.value, name: '' }; diaryLiveFilter = '';
+    if (diaryForm && !diaryForm.id && !String(diaryForm.text || '').trim()) { diaryForm = null; renderDiaryForm(); }
+    renderOshiDiary();
+  });
+  $('odMember').addEventListener('change', e => {
+    diarySel = { ...diarySel, name: e.target.value }; diaryLiveFilter = '';
+    // 書き始めていない新しい日記は、選んだメンバーの日記にする
+    if (diaryForm && !diaryForm.id) { diaryFormRead(); if (!String(diaryForm.text || '').trim() && e.target.value) { diaryForm = { ...diaryForm, group: diarySel.group, name: e.target.value }; renderDiaryForm(); } }
+    renderOshiDiary();
+  });
+  $('odInfo').addEventListener('click', e => {
+    const t = e.target;
+    if (t.id === 'odLiveClear') { diaryLiveFilter = ''; return renderOshiDiary(); }
+    if (t.id === 'odNew') return openDiaryForm({ id: '', date: todayStr(), group: diarySel.group, name: diarySel.name, text: '', liveId: '', shared: false });
+    if (t.id === 'odStartSave') return setOshiStart(diarySel.group, diarySel.name, $('odStart').value);
+    const ed = t.closest('[data-od-edit]');
+    if (ed) { const x = diaryItems.find(y => y.id === ed.dataset.odEdit); if (x) openDiaryForm({ ...x, shared: !!(x.shared && Store.space && x.sharedSpace === Store.space.id) }); return; }
+    const del = t.closest('[data-od-del]');
+    if (del) diaryDelete(del.dataset.odDel);
+  });
+  $('odFormBox').addEventListener('click', e => {
+    if (e.target.id === 'odSave') diarySave();
+    else if (e.target.id === 'odCancel') { diaryForm = null; renderDiaryForm(); }
+  });
+  $('odFormBox').addEventListener('change', e => {
+    // ライブを選んだら、日付をそのライブの日付にする
+    if (e.target.id === 'odLive' && e.target.value) { const d = liveData.find(x => x.id === e.target.value); if (d && d.date) $('odDate').value = d.date; }
+    diaryFormRead();
+  });
+  $('odFormBox').addEventListener('input', diaryFormRead);
+  const diaryBtnsHTML = d => { const n = diaryCountOf(d.id); return `<button type="button" class="btn sm" data-act="diary" data-id="${esc(d.id)}">日記を書く</button>${n ? `<button type="button" class="btn sm" data-act="diary-list" data-id="${esc(d.id)}">日記${n}件</button>` : ''}`; };
   // ================= ベストセトリ・ベストライブ（年×グループごと、自分だけの設定。users/自分のID/meta/yearBest） =================
   // { years: { '2026': { all: { setlist: ライブID, live: ライブID }, groups: { グループ名: { setlist, live } } } }, at }
   // 以前の形 { '2026': { setlist, live } } は「すべて」として引き継ぐ。推しメンと同じく端末とアカウントの両方に保存する
@@ -2645,7 +2972,30 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const live = getKind() === 'live', att = $('liveAttended').checked;
     $('chekiPanel').hidden = live && !att;
   }
-  $('liveAttended').addEventListener('change', applyAttend);
+  $('liveAttended').addEventListener('change', () => {
+    // ステージが2つ以上のときは、全部のステージの「行った」をそろえる
+    if (formParts.length > 1) { const v = $('liveAttended').checked; formParts.forEach(p => { p.att = v; }); renderPartTabs(); }
+    applyAttend();
+  });
+  // ステージごとの「行った」（ステージが2つ以上のときだけ出す）
+  function renderPartAtt() {
+    const multi = getKind() === 'live' && formParts.length > 1;
+    $('partAttRow').hidden = !multi;
+    if (!multi) return;
+    const def = $('liveAttended').checked;
+    $('partAttList').innerHTML = formParts.map((p, i) => {
+      const label = i === activePart ? ($('partLabel').value.trim() || partName(p, i)) : partName(p, i);
+      return `<label><input type="checkbox" data-part-att="${i}"${(p.att === undefined ? def : p.att) ? ' checked' : ''}> ${esc(label)}に行った</label>`;
+    }).join('');
+  }
+  $('partAttList').addEventListener('change', e => {
+    const c = e.target.closest('[data-part-att]'); if (!c) return;
+    const def = $('liveAttended').checked;
+    formParts.forEach(p => { if (p.att === undefined) p.att = def; });
+    formParts[+c.dataset.partAtt].att = c.checked;
+    $('liveAttended').checked = formParts.some(p => p.att !== false);
+    applyAttend();
+  });
   function applyKind() {
     const k = getKind(), live = k === 'live';
     document.querySelectorAll('#liveEntryForm .live-only').forEach(el => { el.hidden = !live; });
@@ -2669,7 +3019,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
 
   // ----- ステージ・部の切り替え -----
   function savePartFromForm() {
-    formParts[activePart] = { label: $('partLabel').value.trim(), costume: F.costume.value.trim(), setlist: F.setlist.value,
+    const keep = formParts[activePart] || {};
+    formParts[activePart] = { ...(keep.pid ? { pid: keep.pid } : {}), ...(keep.att !== undefined ? { att: keep.att } : {}), label: $('partLabel').value.trim(), costume: F.costume.value.trim(), setlist: F.setlist.value,
       chekiDetails: clone(currentCheki), chekiTweets: clone(currentChekiTweets) };
   }
   function loadPartToForm(i) {
@@ -2690,6 +3041,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const now = $('partNow');
     now.hidden = !multi;
     now.textContent = multi ? `▼ ここから下は「${$('partLabel').value.trim() || partName(formParts[activePart], activePart)}」の衣装・チェキ・セットリストです` : '';
+    renderPartAtt();
     updatePartHeads();
   }
   $('partTabs').addEventListener('click', e => {
@@ -2701,7 +3053,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   F.setlist.addEventListener('input', () => { if (formParts.length > 1) renderPartTabs(); });
   $('addPartBtn').addEventListener('click', () => {
     savePartFromForm();
-    formParts.push(emptyPartSafe());
+    formParts.push({ ...emptyPartSafe(), att: $('liveAttended').checked });
     loadPartToForm(formParts.length - 1);
     $('partLabel').focus();
     toast('ステージを追加しました。ステージ名と、このステージの衣装・チェキ・セットリストを入力してください');
@@ -2713,6 +3065,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     if (hasData && !await confirmBox(`「${partName(p, activePart)}」を削除しますか？このステージの衣装・チェキ・セットリストも消えます。`)) return;
     formParts.splice(activePart, 1);
     if (!formParts.length) formParts = [emptyPartSafe()];
+    if (formParts.length > 1) $('liveAttended').checked = formParts.some(p => p.att === undefined ? $('liveAttended').checked : p.att !== false);
     loadPartToForm(Math.min(activePart, formParts.length - 1));
   });
 
@@ -2726,8 +3079,18 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const cleanParts = formParts.map(p => ({ ...p, chekiDetails: (p.chekiDetails || []).map(c => ({ name: c.name, count: parseInt(c.count, 10) || 0 })).filter(c => c.count > 0) }));
     const parts = cleanParts.filter((p, i) => cleanParts.length === 1 || p.label || p.costume || splitSongs(p.setlist).length || p.chekiDetails.length || p.chekiTweets.length);
     const kind = getKind(), live = kind === 'live';
+    // ステージ別の「行った」：2ステージ以上のときだけ partsAttended を作る。pid のないステージには付ける（共有ライブで作った人以外は共有の内容を変えられないので付けない）
+    let partsAtt = null;
+    if (live && parts.length > 1) {
+      const canPid = !(Store.space && old && !old.personalOnly && !Store.canEdit(old));
+      const def = $('liveAttended').checked;
+      parts.forEach(p => { if (!p.pid && canPid) p.pid = genId(); });
+      partsAtt = {};
+      parts.forEach((p, i) => { partsAtt[partKey(p, i, parts)] = p.att === undefined ? def : p.att !== false; });
+    }
     const entry = withParts({
-      id: editingId || genId(), kind, attended: kind !== 'live' || $('liveAttended').checked,
+      id: editingId || genId(), kind, attended: kind !== 'live' || (partsAtt ? Object.values(partsAtt).some(Boolean) : $('liveAttended').checked),
+      ...(partsAtt ? { partsAttended: partsAtt } : {}),
       date: F.date.value, liveName: F.name.value.trim(), liveType: live ? F.type.value.trim() : '',
       venue: kind === 'online' ? '' : F.venue.value.trim(), group: F.group.value.trim(),
       members: live ? (currentLineup && lineupMap.get(currentLineup) ? [...lineupMap.get(currentLineup).members] : [...currentMembers]) : [], lineup: live ? (currentLineup || '') : '',
@@ -2804,8 +3167,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     if (typeof showLiveSourcePanel === 'function') showLiveSourcePanel(d);
     currentMembers = [...(d.members || [])]; chekiRemoved = new Set();
     $('noCheki').checked = !!d.noCheki;
-    formParts = clone(partsOf(d)); loadPartToForm(0);
     $('liveAttended').checked = attended(d);
+    formParts = clone(partsOf(d)).map((p, i, a) => ({ ...p, att: partAtt(d, p, i, a) })); loadPartToForm(0);
     $('shareMemo').checked = !!d.shareMemo; $('shareCheki').checked = !!d.shareCheki;
     setKind(kindOf(d));
     currentLineup = liveLineup.get(d.id) || ''; lineupManual = true;
@@ -2850,14 +3213,14 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       const ps = partsOf(d);
       const btns = deleted
         ? `<button class="btn sm" data-act="restore" data-id="${esc(d.id)}">復元</button><button class="btn sm danger" data-act="purge" data-id="${esc(d.id)}">完全に削除</button>`
-        : `<a class="btn sm" href="${esc(xSearchURL(d.group, d.date))}" target="_blank" rel="noopener">Xでセトリを探す</a><button class="btn sm" data-act="edit" data-id="${esc(d.id)}">編集</button><button class="btn sm" data-act="copy" data-id="${esc(d.id)}">コピー</button><button class="btn sm" data-act="split" data-id="${esc(d.id)}">ステージごとに分ける</button><button class="btn sm danger" data-act="delete" data-id="${esc(d.id)}">削除</button>`;
+        : `<a class="btn sm" href="${esc(xSearchURL(d.group, d.date))}" target="_blank" rel="noopener">Xでセトリを探す</a><button class="btn sm" data-act="edit" data-id="${esc(d.id)}">編集</button><button class="btn sm" data-act="copy" data-id="${esc(d.id)}">コピー</button><button class="btn sm" data-act="split" data-id="${esc(d.id)}">ステージごとに分ける</button>${diaryBtnsHTML(d)}<button class="btn sm danger" data-act="delete" data-id="${esc(d.id)}">削除</button>`;
       return `<article class="live">
       <div class="meta">
         <span class="date">${esc(d.date)}</span>
         <span class="name">${esc(d.liveName || d.liveType || 'ライブ')}</span>
         <span class="sub">${scope === 'all' ? (attended(d) ? '<span class="tag att">行った</span>' : '<span class="tag noatt">行っていない</span>') : ''}${isLive(d) && !hasSetlist(d) ? '<span class="tag nosl">セトリ未記入</span>' : ''}${d.liveType ? `<span class="tag">${esc(d.liveType)}</span>` : ''}<span class="tag parts">${ps.length}ステージ</span><b>${esc(d.group || '—')}</b> ／ ${esc(d.venue || '会場未記録')}</span>
         ${memberLine(d)}
-        ${ps.map((p, i) => `<div class="part-block"><span class="plabel">${esc(partName(p, i))}${p.costume ? `<span class="note" style="font-weight:400;color:var(--muted)"> ／ 衣装: ${esc(p.costume)}</span>` : ''}</span>${partHTML(d, p, deleted, false)}${deleted ? '' : `<div><button type="button" class="btn sm" data-act="cheki-part" data-id="${esc(d.id)}" data-part="${i}">＋このステージのチェキを追加</button></div>`}</div>`).join('')}
+        ${ps.map((p, i) => `<div class="part-block"><span class="plabel">${esc(partName(p, i))}${isLive(d) ? (partAtt(d, p, i, ps) ? '<span class="tag att">行った</span>' : '<span class="tag noatt">行っていない</span>') : ''}${p.costume ? `<span class="note" style="font-weight:400;color:var(--muted)"> ／ 衣装: ${esc(p.costume)}</span>` : ''}</span>${partHTML(d, p, deleted, false)}${deleted ? '' : `<div><button type="button" class="btn sm" data-act="cheki-part" data-id="${esc(d.id)}" data-part="${i}">＋このステージのチェキを追加</button></div>`}</div>`).join('')}
         ${deleted ? '' : memoHTML(d) + spaceNotesHTML(d)}
       </div>
       <div class="btns">${btns}</div>
@@ -2867,7 +3230,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       const k = kindOf(d), cheki = (d.chekiDetails || []).map(c => `${esc(c.name)}×${c.count}`).join('、');
       const btns = deleted
         ? `<button class="btn sm" data-act="restore" data-id="${esc(d.id)}">復元</button><button class="btn sm danger" data-act="purge" data-id="${esc(d.id)}">完全に削除</button>`
-        : `<button class="btn sm" data-act="edit" data-id="${esc(d.id)}">編集</button><button class="btn sm" data-act="copy" data-id="${esc(d.id)}">コピー</button><button class="btn sm danger" data-act="delete" data-id="${esc(d.id)}">削除</button>`;
+        : `<button class="btn sm" data-act="edit" data-id="${esc(d.id)}">編集</button><button class="btn sm" data-act="copy" data-id="${esc(d.id)}">コピー</button>${diaryBtnsHTML(d)}<button class="btn sm danger" data-act="delete" data-id="${esc(d.id)}">削除</button>`;
       return `<article class="live">
       <div class="meta">
         <span class="date">${esc(d.date)}</span>
@@ -2883,7 +3246,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const cheki = (d.chekiDetails || []).map(c => `${esc(c.name)}×${c.count}`).join('、');
     const btns = deleted
       ? `<button class="btn sm" data-act="restore" data-id="${esc(d.id)}">復元</button><button class="btn sm danger" data-act="purge" data-id="${esc(d.id)}">完全に削除</button>`
-      : `<a class="btn sm" href="${esc(xSearchURL(d.group, d.date))}" target="_blank" rel="noopener">Xでセトリを探す</a><button class="btn sm" data-act="edit" data-id="${esc(d.id)}">編集</button><button class="btn sm" data-act="copy" data-id="${esc(d.id)}">コピー</button><button class="btn sm danger" data-act="delete" data-id="${esc(d.id)}">削除</button>`;
+      : `<a class="btn sm" href="${esc(xSearchURL(d.group, d.date))}" target="_blank" rel="noopener">Xでセトリを探す</a><button class="btn sm" data-act="edit" data-id="${esc(d.id)}">編集</button><button class="btn sm" data-act="copy" data-id="${esc(d.id)}">コピー</button>${diaryBtnsHTML(d)}<button class="btn sm danger" data-act="delete" data-id="${esc(d.id)}">削除</button>`;
     return `<article class="live">
       <div class="meta">
         <span class="date">${esc(d.date)}</span>
@@ -3072,10 +3435,16 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const b = e.target.closest('[data-bulk-att]');
     if (!b) return;
     const yes = b.dataset.bulkAtt === 'yes';
-    const targets = liveData.filter(d => bulkSel.has(d.id) && isLive(d) && attended(d) !== yes);
+    // ステージ別の印があるライブは、すべてのステージにそろえる
+    const partsDiff = d => d.partsAttended && isMulti(d) && partsOf(d).some((p, i, a) => partAtt(d, p, i, a) !== yes);
+    const targets = liveData.filter(d => bulkSel.has(d.id) && isLive(d) && (attended(d) !== yes || partsDiff(d)));
     if (!targets.length) return toast('変更が必要なライブはありませんでした');
     if (!await confirmBox(`${targets.length}件のライブを「${yes ? '行った' : '行っていない'}」にしますか？${yes ? '' : '\n「自分が行ったライブ」には表示されなくなります（チェキの記録は残ります）。'}`)) return;
-    targets.forEach(d => Store.putLive({ ...d, attended: yes, updatedAt: Date.now() }));
+    targets.forEach(d => {
+      const e = { ...d, attended: yes, updatedAt: Date.now() };
+      if (d.partsAttended && isMulti(d)) { const ps = partsOf(d), pa = {}; ps.forEach((p, i) => { pa[partKey(p, i, ps)] = yes; }); e.partsAttended = pa; }
+      Store.putLive(e);
+    });
     bulkSel.clear(); renderList();
     toast(`${targets.length}件を「${yes ? '行った' : '行っていない'}」にしました`);
   });
@@ -3172,6 +3541,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     if (!d) return;
     try {
       if (b.dataset.act === 'edit') editLive(id);
+      else if (b.dataset.act === 'diary') diaryFromLive(d);
+      else if (b.dataset.act === 'diary-list') diaryListOfLive(d);
       else if (b.dataset.act === 'cheki-part') {
         editLive(id); savePartFromForm(); loadPartToForm(+b.dataset.part || 0);
         setTimeout(() => { $('chekiHead').scrollIntoView({ behavior: 'smooth', block: 'start' }); $('chekiPartnerInput').focus({ preventScroll: true }); }, 50);
@@ -3193,7 +3564,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         if (!await confirmBox(`「${d.liveName || 'このライブ'}」を${ps.length}つのライブ（${ps.map(partName).join('／')}）に分けますか？`)) return;
         if (editingId === id) resetForm();
         ps.forEach((p, i) => {
-          const base = { ...d, id: i === 0 ? d.id : genId(), liveName: [d.liveName, partName(p, i)].filter(Boolean).join(' '), createdAt: (d.createdAt || Date.now()) + i, updatedAt: Date.now() };
+          const base = { ...d, id: i === 0 ? d.id : genId(), attended: partAtt(d, p, i, ps), liveName: [d.liveName, partName(p, i)].filter(Boolean).join(' '), createdAt: (d.createdAt || Date.now()) + i, updatedAt: Date.now() };
           Store.putLive(withParts(base, [p]));
         });
         toast(`${ps.length}つのライブに分けました`);
@@ -5181,7 +5552,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       : '<option value="">（候補の管理でTimeTreeカレンダーを登録してください）</option>';
     if ([...sel.options].some(o => o.value === keep)) sel.value = keep;
     $('ttLoad').disabled = !groups.length;
-    $('ttSyncBox').hidden = !groups.length || !cand.timetree.worker;
+    $('ttSyncBox').hidden = !groups.length;
+    $('ttSyncBtn').hidden = !cand.timetree.worker;
     if (document.activeElement !== $('ttWorker')) $('ttWorker').value = cand.timetree.worker || '';
   }
   (() => {
@@ -5292,11 +5664,19 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   }
   const TT_NEW = ['new', 'same', 'deleted']; // 新しく取り込む予定
   const ttUpdOn = x => x.status === 'upd' && x.check && (x.upd.lines.length || x.accept.size); // 更新するもの
+  // 絞り込み：新規（まだ取り込んでいない）／更新あり（内容の変更あり・違いあり）／変更なし（取り込み済みで同じ内容）
+  const ttCat = x => TT_NEW.includes(x.status) ? 'new' : x.status === 'upd' ? 'upd' : 'same';
+  const ttLocked = x => x.status === 'done' || x.status === 'perm';
+  const ttShownList = () => { const f = $('ttFilter').value; return ttEvents.map((x, i) => [x, i]).filter(([x]) => f === 'all' || ttCat(x) === f); };
   function renderTTList() {
     const box = $('ttList');
+    $('ttTools').hidden = !ttEvents.length;
     if (!ttEvents.length) { box.innerHTML = ''; $('ttActions').hidden = true; return; }
     const today = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
-    box.innerHTML = ttEvents.map((x, i) => {
+    const shown = ttShownList();
+    const cnt = { new: 0, upd: 0, same: 0 }; ttEvents.forEach(x => cnt[ttCat(x)]++);
+    $('ttShown').textContent = `${shown.length}件を表示中（新規${cnt.new}・更新あり${cnt.upd}・変更なし${cnt.same}）`;
+    box.innerHTML = (shown.length ? '' : '<p class="hint">この条件の予定はありません。</p>') + shown.map(([x, i]) => {
       const tags = [];
       if (x.status === 'done' || x.status === 'perm') tags.push('<span class="tt-tag done">取り込み済み</span>');
       if (x.status === 'upd') tags.push(x.upd.lines.length ? '<span class="tt-tag upd">更新あり</span>' : '<span class="tt-tag warn">違いあり</span>');
@@ -5315,9 +5695,25 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         <span class="tt-sub" style="display:block">${esc(fmtDate(x.date))}${x.time ? ' ' + esc(x.time) : ''}・${esc(x.group)}${x.venue ? '・' + esc(x.venue) : ''}${x.liveType ? '・' + esc(x.liveType) : ''}</span></span></label>
         <div class="tt-extra">${extra}</div></div>`;
     }).join('');
-    $('ttActions').hidden = !ttEvents.some(x => x.status !== 'done' && x.status !== 'perm');
+    $('ttActions').hidden = !ttEvents.some(x => !ttLocked(x));
     updateTTCount();
   }
+  $('ttFilter').addEventListener('change', renderTTList);
+  // 表示中の予定をまとめて選ぶ・外す（取り込み済みで変更のないもの・権限のないものは選べない）
+  function ttSelectShown(on) {
+    let n = 0;
+    ttShownList().forEach(([x]) => { if (ttLocked(x) || x.check === on) return; x.check = on; n++; });
+    renderTTList();
+    if (!n) toast(on ? '新しく選べる予定はありませんでした' : '外す予定はありませんでした');
+  }
+  $('ttSelAll').addEventListener('click', () => ttSelectShown(true));
+  $('ttSelNone').addEventListener('click', () => ttSelectShown(false));
+  // ライブ一覧から取り込み画面を開く
+  $('ttOpenImport').addEventListener('click', () => {
+    showTab('entry');
+    const p = $('ttPanel'); p.open = true;
+    setTimeout(() => p.scrollIntoView({ behavior: 'smooth', block: 'start' }), 30);
+  });
   function updateTTCount() {
     const nNew = ttEvents.filter(x => x.check && TT_NEW.includes(x.status)).length, nUpd = ttEvents.filter(ttUpdOn).length;
     $('ttImport').textContent = [nNew ? `新しく${nNew}件を取り込む` : '', nUpd ? `${nUpd}件を更新する` : ''].filter(Boolean).join('・') || '選んだ予定を取り込む';
@@ -5405,7 +5801,10 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         if (!live || !isLive(live) || (live.date || '') < today || x.date < today) continue;
         const r = await autoLock(() => upsertFuture(ttItemOf(x), { dryRun: true }));
         x.upd = ttClassify(r); x.accept = new Set();
-        if (x.upd.kind === 'upd' || x.upd.kind === 'diff') { x.status = 'upd'; x.check = x.upd.kind === 'upd'; }
+        // ライブ予定（今日以降・セトリなし）のライブ名が TimeTree で変わっていたら、最初から「TimeTreeの内容にする」を選んでおく
+        //  （自動で入れたライブ名は upsertFuture がそのまま更新する。手で直したライブ名は offers に入らないので変わらない）
+        if (x.upd.offers.some(k => k.field === 'liveName')) x.accept.add('liveName');
+        if (x.upd.kind === 'upd' || x.upd.kind === 'diff') { x.status = 'upd'; x.check = x.upd.kind === 'upd' || x.accept.size > 0; }
         else if (x.upd.kind === 'perm') x.status = 'perm';
       }
     }
@@ -5501,7 +5900,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         if (r.status === 'updated') out.updated.push({ d, u });
         else if (u.kind === 'same' || u.kind === 'diff') out.same++;
         else out.fails.push({ d, why: u.reasonText });
-        if (u.offers.length) out.offers.push({ d: liveData.find(l => l.id === d.id) || d, x, u, accept: new Set() });
+        if (u.offers.length) out.offers.push({ d: liveData.find(l => l.id === d.id) || d, x, u, accept: new Set(u.offers.some(k => k.field === 'liveName') ? ['liveName'] : []) });
       }
       const known = new Set([...liveData, ...deletedLiveData].map(ttIdOf).filter(Boolean));
       const notYet = evs.filter(x => !known.has(String(x.ev.id)) && !x.notLive).length;
@@ -5512,7 +5911,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         + (badCals.length ? `<div class="tt-sync-sec"><b>読み込めなかったカレンダー</b><ul>${badCals.map(c => `<li>${esc(c.group)}（${esc(c.alias)}）：${esc(c.why)}（中継サーバーのURLやカレンダー名を確認してください）</li>`).join('')}</ul></div>` : '')
         + (out.fails.length ? `<div class="tt-sync-sec"><b>更新できなかったライブ</b><ul>${out.fails.map(o => `<li>${esc(ttLiveLabel(o.d))}：${esc(o.why)}</li>`).join('')}</ul></div>` : '')
         + (out.missing.length ? `<div class="tt-sync-sec"><b>TimeTreeで見つからなかったライブ</b>（予定が消えたか、日付が読んだ期間の外に変わったかもしれません。何も変えていません）<ul>${out.missing.map(d => `<li>${esc(ttLiveLabel(d))}</li>`).join('')}</ul></div>` : '')
-        + (out.offers.length ? `<div class="tt-sync-sec" id="ttSyncOffers"><b>今の値とTimeTreeの値が違うライブ</b>（以前に取り込んだ記録なので、勝手には変えていません）<ul>${out.offers.map((o, i) => `<li>${esc(ttLiveLabel(o.d))}${ttUpdHTML({ ...o.u, lines: [], manual: [], reasonText: '' }, 'tsacc', i, o.accept)}</li>`).join('')}</ul><button type="button" class="btn sm primary" id="ttSyncApply" disabled>選んだ項目を TimeTree の内容にする</button></div>` : '')
+        + (out.offers.length ? `<div class="tt-sync-sec" id="ttSyncOffers"><b>今の値とTimeTreeの値が違うライブ</b>（以前に取り込んだ記録なので、勝手には変えていません）<ul>${out.offers.map((o, i) => `<li>${esc(ttLiveLabel(o.d))}${ttUpdHTML({ ...o.u, lines: [], manual: [], reasonText: '' }, 'tsacc', i, o.accept)}</li>`).join('')}</ul><button type="button" class="btn sm primary" id="ttSyncApply"${out.offers.some(o => o.accept.size) ? '' : ' disabled'}>選んだ項目を TimeTree の内容にする</button></div>` : '')
         + (notYet ? '<p class="hint">まだ取り込んでいない予定は「記録する」→「TimeTreeから取り込む」で追加できます。</p>' : '')
         + '<button type="button" class="btn sm" id="ttSyncClose">閉じる</button>';
     } catch (err) { console.error(err); res.innerHTML = `<p class="hint">更新の途中でエラーが起きました：${esc(String((err && err.message) || err))}</p><button type="button" class="btn sm" id="ttSyncClose">閉じる</button>`; }
@@ -5674,7 +6073,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       list.forEach(x => { if (isLive(x)) nLive++; nCheki += chekiSum(x); });
       const evs = list.slice(0, 3).map(x => {
         const cls = ds > today ? ' fut' : (scope === 'all' && !attended(x) ? ' noatt' : '');
-        return `<span class="oc-ev${cls}${isLive(x) ? '' : ' ck'}" style="${gStyle(x.group)}">${esc(x.group || x.liveName || 'ライブ')}</span>`;
+        const np = isMulti(x) ? partsOf(x).length : 0;
+        return `<span class="oc-ev${cls}${isLive(x) ? '' : ' ck'}" style="${gStyle(x.group)}">${esc(x.group || x.liveName || 'ライブ')}${np ? `<span class="oc-pn">×${np}</span>` : ''}</span>`;
       }).join('') + (list.length > 3 ? `<span class="oc-more">+${list.length - 3}</span>` : '');
       html += `<button type="button" class="oc-cell${w === 0 ? ' sun' : w === 6 ? ' sat' : ''}${ds === today ? ' today' : ''}${ds === ocSel ? ' sel' : ''}${ds < today ? ' past' : ''}${list.length ? ' has' : ''}" data-oc="${ds}" aria-label="${m}月${d}日 ${list.length}件"><span class="oc-n">${d}</span>${evs}</button>`;
     }
@@ -5707,9 +6107,10 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       <div class="row" style="align-items:center;gap:6px;flex-wrap:wrap"><span class="oc-g"><i></i>${esc(d.group || '—')}</span>${tags}</div>
       <div class="oc-name">${esc(d.liveName || d.liveType || KIND_LABEL[k])}</div>
       ${sub ? `<div class="oc-sub">${sub}</div>` : ''}
-      ${songs.length ? `<details><summary>セットリスト（${songs.length}曲）</summary><ol>${songs.map(x => `<li>${esc(x)}</li>`).join('')}</ol></details>` : ''}
+      ${ps.length > 1 ? `<div class="oc-parts">${ps.map((p, i) => { const n = splitSongs(p.setlist).length; return `<div><b>${esc(partName(p, i))}</b>${k === 'live' ? (partAtt(d, p, i, ps) ? '<span class="tag att">行った</span>' : '<span class="tag noatt">行っていない</span>') : ''}${p.costume ? ` ・ 衣装: ${esc(p.costume)}` : ''}${n ? `<details><summary>セットリスト（${n}曲）</summary><ol>${splitSongs(p.setlist).map(x => `<li>${esc(x)}</li>`).join('')}</ol></details>` : ''}</div>`; }).join('')}</div>`
+        : songs.length ? `<details><summary>セットリスト（${songs.length}曲）</summary><ol>${songs.map(x => `<li>${esc(x)}</li>`).join('')}</ol></details>` : ''}
       ${ttInfoHTML(d, ds >= todayStr())}
-      <div class="oc-ops"><button type="button" class="btn sm primary" data-act="edit" data-id="${esc(d.id)}">${k === 'live' && !songs.length ? '記録する' : '編集・記録'}</button><button type="button" class="btn sm" data-act="cheki-part" data-id="${esc(d.id)}" data-part="0">＋チェキ</button>${isLive(d) ? `<a class="btn sm" href="${esc(xSearchURL(d.group, d.date))}" target="_blank" rel="noopener">Xでセトリを探す</a>` : ''}</div>
+      <div class="oc-ops"><button type="button" class="btn sm primary" data-act="edit" data-id="${esc(d.id)}">${k === 'live' && !songs.length ? '記録する' : '編集・記録'}</button><button type="button" class="btn sm" data-act="cheki-part" data-id="${esc(d.id)}" data-part="0">＋チェキ</button>${diaryBtnsHTML(d)}${isLive(d) ? `<a class="btn sm" href="${esc(xSearchURL(d.group, d.date))}" target="_blank" rel="noopener">Xでセトリを探す</a>` : ''}</div>
     </article>`;
   }
   function renderOcDay(byDay) {
@@ -5767,6 +6168,12 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.11.0', date: '2026/12/25', items: [
+      'ステージ（部）ごとに「行った／行っていない」を記録できるようにした。ステージが2つ以上のとき、記録・修正の画面でステージごとに選べる（1つでも行ったら「このライブに行った」）。ライブ一覧（リスト・カレンダー）でもステージごとに表示する。これまでの記録はそのまま（ライブ単位の「行った」に従う）',
+      'ライブ一覧に「TimeTreeから予定を読み込む」を追加。取り込み画面に「新規／更新あり／変更なし」の絞り込みと「表示中をすべて選ぶ・外す」を追加。ライブ予定（今日以降・セトリなし）のライブ名が TimeTree で変わっていたら更新する（手で直したライブ名・終わったライブ・セトリが入ったライブは変えない）',
+      '確認待ちの「フォームで確認・修正」で、ツイートの文字（行・区切りごと）を押してライブ名・会場・種類・グループに入れられるようにした。ライブ名・会場の候補（以前の確定内容・TimeTree・祭の次のライブ・ツイート）も並べ、押して入れられる。自動で選ぶ順は今までどおり（以前の確定内容を使う）',
+      '候補の管理に「推しメンの日記・遍歴」を追加。★を付けた日・外した日を自動で記録し、推しの期間・最初に会った日・行った回数・チェキ枚数を表示。メンバーごとに日記を書ける（ライブにひも付けも可）。ライブ一覧の各ライブに「日記を書く」。「この日記をみんなに公開する」にした日記だけ、共有スペースの参加者が「みんなの日記」で読める。公開した日記を直す・消すのは書いた本人だけ（Firebase のルールの公開が必要）',
+    ] },
     { v: '5.10.13', date: '2026/12/25', items: [
       'FES☆TIVEの「次のライブはこちら」ツイートを、自動チェック時にその日付のライブのメモへ追加するようにした（年の同じときだけ。12/25〜1/5の投稿は年またぎでも追加。同じツイートは1回だけ。「元の情報」からも辿れる）',
     ] },
@@ -6269,22 +6676,33 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   }
   // 確認待ちの「いちばんよさそうな」ライブ名・種類・会場
   //  ライブ名：以前の確定内容 → TimeTreeの予定名 → 祭の前の投稿の「次のライブ」 → ツイート（予定名があるときはツイートを使わない）
-  //  会場：TimeTreeの会場 → 祭の前の投稿の「次のライブ」 → ツイート。選んだものに、覚えた書き方・登録済みの表記をあてる
+  //  種類：以前の確定内容 → ライブ名からの推定
+  //  会場：TimeTreeの会場 → 祭の前の投稿の「次のライブ」 → ツイート。選んだものに、覚えた書き方（以前の確定内容）・登録済みの表記をあてる
+  //  （ver 5.11.0 で以前の確定内容を最下位にしかけたが、kiyo判断「学習したものは利用したい」で ver 5.10 と同じ順に戻した）
+  //  nameCands / venueCands：編集画面で選べる候補（この順）。learnedName / learnedVenue：以前の確定内容（対応先のライブ探しで使う）
   function pendBest(p) {
     const tt = p.timetree || null, L = cand.learn || { names: {}, types: {}, venues: {} };
     const ttName = tt ? String(tt.title || '').trim() : '';
     const twName = String(p.liveName || '').trim(), infoName = pendInfoLive(p).name;
+    const learned = (ttName && (L.names || {})[nkey(ttName)]) || '';
+    const nameCands = [];
+    const addC = (arr, v, from) => { v = String(v || '').trim(); if (v && !arr.some(c => nkey(c.v) === nkey(v))) arr.push({ v, from }); };
+    addC(nameCands, learned, '以前の確定内容'); addC(nameCands, ttName, 'TimeTree'); addC(nameCands, infoName, INFO_FROM); addC(nameCands, twName, 'ツイート');
     let liveName = '', from = '';
-    const learned = ttName && (L.names || {})[nkey(ttName)];
     if (learned) { liveName = learned; from = '以前の確定内容'; }
     else if (ttName) { liveName = ttName; from = 'TimeTree'; }
     else if (infoName) { liveName = infoName; from = INFO_FROM; }
     else { liveName = twName; from = 'ツイート'; }
     const sk = seriesKey(liveName);
     const lt = (sk.length >= 2 && (L.types || {})[sk]) || guessLiveType(liveName, p.group) || '';
-    const vs = pendVenueSrc(p), lv = vs.raw && (L.venues || {})[nkey(vs.raw)];
+    const vs = pendVenueSrc(p), lv = (vs.raw && (L.venues || {})[nkey(vs.raw)]) || '';
     const venue = lv || (vs.raw ? canonical(vs.raw, [...view.venues]) || vs.raw : '');
-    return { liveName, liveType: lt, venue, nameFrom: from, venueFrom: lv ? `以前の確定内容（元は${vs.from}）` : vs.from };
+    const venueCands = [];
+    addC(venueCands, lv, '以前の確定内容');
+    const ttV = tt ? String(tt.venue || '').trim() : '', infoV = pendInfoLive(p).venue, twV = String(p.venue || '').trim();
+    [[ttV, 'TimeTree'], [infoV, INFO_FROM], [twV, 'ツイート']].forEach(([v, f]) => addC(venueCands, v ? canonical(v, [...view.venues]) || v : '', f));
+    return { liveName, liveType: lt, venue, nameFrom: from, venueFrom: lv ? `以前の確定内容（元は${vs.from}）` : vs.from,
+      nameCands, venueCands, learnedName: learned, learnedVenue: lv };
   }
   // 確定したときに「TimeTreeの名前 → 実際に記録した名前」などを覚える（次からの確認待ちに使う）
   function learnFromConfirm(p, final) {
@@ -6365,13 +6783,56 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const ttHtml = tt ? `<div class="src-item"><h4>TimeTreeの予定</h4><div class="src-text">${esc([tt.title ? '■ ' + tt.title : '', `日付: ${fmtDate(p.date)}${tt.time ? ' ' + tt.time : ''}`, tt.venue ? '会場: ' + tt.venue : '', tt.note ? '\n' + tt.note : ''].filter(Boolean).join('\n'))}</div>
       ${tt.url ? `<a href="${esc(tt.url)}" target="_blank" rel="noopener">TimeTreeで開く</a>` : ''}
       ${tt.title ? `<button type="button" class="btn sm src-pick" data-srcname="${esc(tt.title)}">この名前をライブ名にする</button>` : ''}</div>` : '<div class="src-item"><h4>TimeTreeの予定</h4><p class="hint">一致する予定はありませんでした</p></div>';
-    const twHtml = (p.tweets || []).map((t, i) => `<div class="src-item"><h4>ツイート${(p.tweets || []).length > 1 ? i + 1 : ''}：${t.account ? '@' + esc(t.account) : ''}${t.date ? ' ' + esc(fmtDate(t.date)) : ''}</h4><div class="src-text">${linkify(t.text || '（本文なし）')}</div><a href="${esc(t.url)}" target="_blank" rel="noopener">Xで開く</a></div>`).join('');
-    const infoHtml = (Array.isArray(p.infoTweets) ? p.infoTweets : []).filter(t => t && t.url).map(t => `<div class="src-item"><h4>ライブ情報の元：${esc(t.date ? mdOf(t.date) + 'の投稿' : '投稿')}${t.account ? ' @' + esc(t.account) : ''}</h4><div class="src-text">${linkify(t.text || '（本文なし）')}</div><a href="${esc(t.url)}" target="_blank" rel="noopener">Xで開く</a></div>`).join('');
+    const twHtml = (p.tweets || []).map((t, i) => `<div class="src-item"><h4>ツイート${(p.tweets || []).length > 1 ? i + 1 : ''}：${t.account ? '@' + esc(t.account) : ''}${t.date ? ' ' + esc(fmtDate(t.date)) : ''}</h4><div class="src-text">${linkify(t.text || '（本文なし）')}</div>${srcChipsHTML(t.text)}<a href="${esc(t.url)}" target="_blank" rel="noopener">Xで開く</a></div>`).join('');
+    const infoHtml = (Array.isArray(p.infoTweets) ? p.infoTweets : []).filter(t => t && t.url).map(t => `<div class="src-item"><h4>ライブ情報の元：${esc(t.date ? mdOf(t.date) + 'の投稿' : '投稿')}${t.account ? ' @' + esc(t.account) : ''}</h4><div class="src-text">${linkify(t.text || '（本文なし）')}</div>${srcChipsHTML(t.text)}<a href="${esc(t.url)}" target="_blank" rel="noopener">Xで開く</a></div>`).join('');
     const why = `<p class="hint" style="margin:6px 0 0">ライブ名は${esc(best.nameFrom)}から選びました。${best.venue ? `会場は${esc(best.venueFrom)}から選びました。` : ''}${p.reason ? '見つけた理由：' + esc(p.reason) : ''}</p>`;
-    $('srcBody').innerHTML = why + ttHtml + twHtml + infoHtml;
+    // 候補（pendBest の順。以前の確定内容はいちばん下）と、ツイートの文字列を入れる欄の選択
+    const candChips = (list, f) => list.length ? `<div class="src-chips">${list.map(c => `<button type="button" data-srcset="${f}" data-v="${esc(c.v)}">${esc(c.v)}<small>${esc(c.from)}</small></button>`).join('')}</div>` : '';
+    const picker = `<div class="src-item src-picker"><h4>ツイートの文字を選んで入れる</h4>
+      <div class="kindbar" role="radiogroup" aria-label="入れる欄">${SRC_TARGETS.map(([k, l], i) => `<label><input type="radio" name="srcTarget" value="${k}"${i === 0 ? ' checked' : ''}> ${l}</label>`).join('')}</div>
+      <p class="hint" style="margin:0">下のツイートの中の文字（行・区切りごと）を押すと、選んだ欄に入ります。</p>
+      ${best.nameCands.length ? `<p class="hint" style="margin:6px 0 0">ライブ名の候補（左から順に選んでいます）</p>${candChips(best.nameCands, 'name')}` : ''}
+      ${best.venueCands.length ? `<p class="hint" style="margin:6px 0 0">会場の候補</p>${candChips(best.venueCands, 'venue')}` : ''}</div>`;
+    $('srcBody').innerHTML = why + picker + ttHtml + twHtml + infoHtml;
     box.hidden = false; box.open = true;
   }
+  // ----- 確認待ちの編集：ツイートの文字を選んでライブ名・会場などに入れる（ver 5.11.0〜） -----
+  const SRC_TARGETS = [['name', 'ライブ名'], ['venue', '会場'], ['type', '種類'], ['group', 'グループ']];
+  // 本文を行・区切り（／ | @ 全角空白など）で分け、カッコの中・ハッシュタグも候補にする
+  function srcSegments(text) {
+    const out = [];
+    const add = v => {
+      v = String(v || '').replace(/^[\s　■◆◇●○・★☆▶▷►▼▽📍🏠📌🎤🎫🎸※@＠\-－:：]+/u, '').replace(/[\s　:：、。,]+$/, '').trim();
+      if (v.length >= 2 && v.length <= 40 && !/^https?:/i.test(v) && !out.includes(v)) out.push(v);
+    };
+    String(text || '').split(/\r?\n/).forEach(line => {
+      line = line.replace(/https?:\/\/\S+/g, '').trim();
+      (line.match(/[#＃][^\s#＃]+/g) || []).forEach(h => add(h.slice(1)));
+      line = line.replace(/[#＃][^\s#＃]+/g, '').trim();
+      if (!line) return;
+      const lab = line.match(/^(?:会場|場所|ライブ名|公演名|イベント名?|タイトル|出演|venue|title)\s*[:：]\s*(.+)$/i);
+      if (lab) line = lab[1].trim();
+      // 「/」は日付（12/20）を切らないよう、前後に空白があるときだけ区切りにする
+      const segs = line.split(/[／｜|＠@]|\s+\/\s+|\s{2,}|　/).map(x => x.trim()).filter(Boolean);
+      if (segs.length > 1 || line.length <= 40) add(line);
+      segs.forEach(seg => { if (segs.length > 1) add(seg); (seg.match(/[「『【《](.+?)[」』】》]/g) || []).forEach(x => add(x.slice(1, -1))); });
+    });
+    return out.slice(0, 80);
+  }
+  const srcChipsHTML = text => { const ss = srcSegments(text); return ss.length ? `<div class="src-chips">${ss.map(v => `<button type="button" data-srcpick="${esc(v)}">${esc(v)}</button>`).join('')}</div>` : ''; };
+  function srcPut(f, v) {
+    const el = { name: F.name, venue: F.venue, type: F.type, group: F.group }[f];
+    if (!el) return;
+    el.value = v;
+    el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }));
+    if (f === 'name') { typeAuto = ''; F.type.value = ''; autoFill(); }
+    toast(`${(SRC_TARGETS.find(t => t[0] === f) || [])[1]}に「${v}」を入れました`);
+  }
   $('srcBody').addEventListener('click', e => {
+    const pk = e.target.closest('[data-srcpick]');
+    if (pk) return srcPut((document.querySelector('input[name="srcTarget"]:checked') || {}).value || 'name', pk.dataset.srcpick);
+    const st = e.target.closest('[data-srcset]');
+    if (st) return srcPut(st.dataset.srcset, st.dataset.v);
     const b = e.target.closest('[data-srcname]');
     if (!b) return;
     F.name.value = b.dataset.srcname; typeAuto = ''; F.type.value = ''; autoFill();
@@ -6617,9 +7078,11 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const free = ttId ? same.filter(d => !ttIdOf(d)) : same;
     if (!free.length) return out('new');
     if (!ttId && free.length === 1) return out('existing', free[0], 'same-day');
-    const best = pendBest(p), names = new Set([best.liveName, p.liveName, p.timetree && p.timetree.title].filter(Boolean).map(nkey));
+    // 対応先のライブ探し：以前の確定内容の名前・会場も候補に入れる（ver 5.10 と同じ集合）
+    const best = pendBest(p), names = new Set([best.liveName, best.learnedName, p.liveName, p.timetree && p.timetree.title].filter(Boolean).map(nkey));
+    const venues = new Set([best.learnedVenue || best.venue].filter(Boolean).map(nkey)); // ver 5.10 までと同じ会場で探す
     const nm = free.filter(d => d.liveName && names.has(nkey(d.liveName)));
-    const vn = free.filter(d => d.venue && best.venue && nkey(d.venue) === nkey(best.venue));
+    const vn = free.filter(d => d.venue && venues.has(nkey(d.venue)));
     if (nm.length === 1 && (!vn.length || vn.includes(nm[0]))) return out('existing', nm[0], 'name');
     if (!nm.length && vn.length === 1) return out('existing', vn[0], 'venue');
     return out('ambiguous');
@@ -6824,7 +7287,11 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     };
     const w = x.want;
     put('date', x.date);
-    const renamed = put('liveName', w.liveName);
+    // 終わったライブ・セトリが入ったライブのライブ名は変えない（ライブ予定のライブ名だけを TimeTree にそろえる）
+    const nameLocked = live && (hasSetlist(live) || (live.date || '') < todayStr());
+    let renamed = false;
+    if (!nameLocked) renamed = put('liveName', w.liveName);
+    else if (w.liveName && AUTO_VAL.liveName(d) !== String(w.liveName)) kept.push({ field: 'liveName', current: d.liveName || '', incoming: w.liveName, why: 'ended-or-setlist' });
     // 種類の指定がなければライブ名から選ぶ（新しく作るとき・自動で名前を変えたときだけ。手で選んだ種類は変えない）
     const typeAutoOk = !manual.includes('liveType') && (!d.liveType || key('liveType', values.liveType) === d.liveType);
     put('liveType', w.liveType || ((!live || (renamed && typeAutoOk)) && d.liveName ? guessLiveType(d.liveName, x.group) : ''));
@@ -7726,7 +8193,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     look() { if (typeof renderLook === 'function') { populateFilters(); renderLook(); } }, // 振り返りはUI版だけにある
     ranking() { populateFilters(); renderRankings(); renderSummary(); },
     cheki() { populateFilters(); renderChekiBulk(); }, // グループの初期値に絞り込みのグループを使う
-    manage() { renderManage(); renderOshiManage(); renderGroupColors(); renderShare(); },
+    manage() { renderManage(); renderOshiManage(); renderOshiDiary(); renderGroupColors(); renderShare(); },
   };
   const markTabsDirty = () => Object.keys(TAB_DRAW).forEach(t => tabDirty.add(t));
   // 描画を止めている間に開いたタブは、今の内容で描いておき、印は残す（再開したときに描き直す）
