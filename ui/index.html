@@ -1786,19 +1786,52 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     'プレシャズデイズ': 'プレシャスデイズ',
     'Restar Over': 'Restart Over', 'Restrat Over': 'Restart Over',
     '人類WE ARE ONENES': '人類WE ARE ONENESS',
+    // 第2弾（ver 5.18.0・実データ再集計2026-12-25）で分かった誤字・表記ゆれ
+    '革命的オーバートーズ': '革命的オーバードーズ',
+    'しゃかりき': 'しゃかりき！トップランナー！',
+    '江戸爆裂花火姫': '大江戸爆裂花火姫',
+    'マジカルバレード': 'マジカルパレード',
+    'カンフーミラクルミラクル〜愛〜': 'カンフーミラクル〜愛〜',
+    'ハレとケ！ロング': 'ハレとケ！あっぱれ！ジャパニーズ',
+    'いつまでも好き人': 'いつまでも好きな人',
+    '恋になるまて': '恋になるまで',
+    'メインキャラクタ': 'メインキャラクター',
+    '未来でまってて': '未来で待ってて',
+    'わたし勝手なキュービッド': 'わたし勝手なキューピッド',
+    'トキメキ以上、恋未満': 'トキメキ以上、恋未満。',
+    'A.S.B': 'A・S・B',
+    'ハピピピバーリーナイト': 'ハピピピパーリーナイト', 'ハピピピパリーナイト': 'ハピピピパーリーナイト',
+    'スターバーストンパシー': 'スターバーストエンパシー',
+    'あしたなはなし': 'あしたのはなし',
+    '愛言葉III': '愛言葉Ⅲ(カバー)', '愛言葉III(カバー)': '愛言葉Ⅲ(カバー)',
   };
   function normSong(x) {
     x = String(x || '').trim();
-    // 末尾の注記（新曲の印・※以降・short・入場／捌け等）は曲名ではないので外す。ソロ／コラボ等の出演者注記は外さない（個別判断）
-    x = x.replace(/🆕\s*$/, '').replace(/[※＊].*$/, '').replace(/\s*short\s*$/i, '')
-      .replace(/\s*[【\[［(（][^】\]］)）]*(?:新曲|short|アウトロ|イントロ|セレクト|入場|捌け)[^】\]］)）]*[】\]］)）]?\s*$/i, '')
+    // ランキング・リクエストの接頭辞（「🥇1位 曲名」「リクエスト曲⇒曲名」等）は曲名ではないので外す（ver 5.18.0〜）
+    x = x.replace(/^(?:🥇|🥈|🥉|🏆)?\s*(?:[0-9０-９]+位|殿堂入り)\s+/, '')
+      .replace(/^リクエスト曲\s*[⇒→]\s*/, '').trim();
+    // 末尾の絵文字・記号（💚💜🧡🩷🩵🎧♥ * 等）は曲名ではないので外す（ver 5.18.0〜）
+    x = x.replace(/[\s　]*(?:[💚💜🧡🩷🩵💙💛❤️♥♡🎧🆕]|\*)+\s*$/, '').trim();
+    // 末尾の注記（新曲の印・※以降・short・入場／捌け等）は曲名ではないので外す
+    x = x.replace(/🆕\s*$/, '').replace(/[※＊].*$/, '').replace(/\s*short\s*(?:ver\.?)?\s*$/i, '')
+      .replace(/\s*[【\[［(（][^】\]］)）]*(?:新曲|short|アウトロ|イントロ|セレクト|入場|捌け|ハケ)[^】\]］)）]*[】\]］)）]?\s*$/i, '')
       .replace(/[【\[［(（]\s*$/, '').trim();
+    // ソロ／コラボの出演者注記（「曲名(○○ソロ」「曲名（コラボ）」等、閉じ括弧なし含む）は外す（ver 5.18.0〜）。
+    // カバー注記はこの後の処理で「曲名(カバー)」にそろえる（曲マスタの登録表記に合わせる）
+    x = x.replace(/\s*[(（【\[［][^)）】\]］]*(?:ソロ|コラボ)[^)）】\]］]*[)）】\]］]?\s*$/, '').trim();
+    if (SONG_ALIAS[x]) return SONG_ALIAS[x];
+    // 版の注記（ロックver.・Acoustic ver.・ANNIVERSARY ver.・-2023年ver.-・Original ver.・ロングver.等）は外す（ver 5.18.0〜）
+    x = x.replace(/\s*[(（【\[［][^)）】\]］]*ver\.?[^)）】\]］]*[)）】\]］]?\s*$/i, '')
+      .replace(/\s*[-－]\s*[0-9０-９]{4}年ver\.?\s*[-－]?\s*$/i, '')
+      .replace(/\s*[-－]?\s*(?:ロック|Acoustic|ANNIVERSARY|ANNIRVERSARY|Original|ロング|アレンジ|手羽セン|新感覚)?\s*ver\.?\s*[-－]?\s*$/i, '')
+      .replace(/\s*ロング\s*$/, '').replace(/[【\[［(（]\s*$/, '').trim();
+    x = x.replace(/[\s　]*(?:[💚💜🧡🩷🩵💙💛❤️♥♡🎧🆕]|\*)+\s*$/, '').trim();
     if (SONG_ALIAS[x]) return SONG_ALIAS[x];
     let m = x.match(/^[【\[［]?カバー[】\]］]?\s*[(（:：]\s*(.+?)\s*[)）]?$/);
     if (m && m[1]) return `${m[1].trim()}(カバー)`;
     m = x.match(/^[【\[［]カバー[】\]］]\s*(.+)$/);
     if (m && m[1]) return `${m[1].trim()}(カバー)`;
-    m = x.match(/^(.+?)\s*[(（]\s*カバー\s*[)）]$/);
+    m = x.match(/^(.+?)\s*[(（]\s*カバー\s*[)）]?$/);
     if (m && m[1]) return `${m[1].trim()}(カバー)`;
     // 「曲名【カバー】」「曲名(カバー曲)」「曲名［○○カバー］」「曲名 カバー」「カバー 曲名」なども同じ扱い
     m = x.match(/^(.+?)\s*[(（【\[［<＜]\s*[^)）】\]］>＞]*カバー[^)）】\]］>＞]*[)）】\]］>＞]$/);
@@ -1811,7 +1844,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   const rawSongs = s => String(s || '').split(/[\n,]/).map(x => x.trim()).filter(Boolean);
   const splitSongs = s => rawSongs(s).map(normSong);
   // 曲の同一判定用キー（ver 5.16.0〜）：波ダッシュ・感嘆符・ハイフン類のゆれを区別しない
-  const songKey = s => norm(normSong(s)).replace(/[~〜～]/g, '~').replace(/[!！‼]/g, '').replace(/[\-‐‑–—―－]/g, '-').replace(/[、，,・]/g, '');
+  const songKey = s => norm(normSong(s)).replace(/[~〜～]/g, '~').replace(/[!！‼]/g, '').replace(/[\-‐‑–—―－]/g, '-').replace(/[、，,・]/g, '').replace(/[\uFE0E\uFE0F]/g, '').replace(/[↔⇄⇔⇒→]/g, '↔').replace(/[≫≪]/g, '');
+  // 既知曲との照合キー：カバー曲は「曲名(カバー)」登録でも、注記なし・(カバー)付きのどちらでも当たるようにする（ver 5.18.0〜）
+  const songKeysOf = s => { const k = songKey(s), base = k.replace(/\(かばー\)$/, ''); return base === k ? [k, k + '(かばー)'] : [k, base]; }; // normでカタカナはひらがなになる
   const sortJa = arr => [...arr].sort((a, b) => a.localeCompare(b, 'ja'));
   const pad = n => String(n).padStart(2, '0');
   const genId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -5679,7 +5714,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     /^[\-－・･●○◆◇■□▶▷►♪♫♬※*＊]\s*(.+)$/,
     /^(?:🎵|🎶|🎤|💿)\s*(.+)$/,
   ];
-  const NOT_SONG = /^(?:MC|ＭＣ|SE|ＳＥ|トーク|自己紹介|アンコール|encore|EN|ＥＮ|特典会.*|物販.*|[0-9０-９]+部|[0-9０-９]{1,2}[:：][0-9０-９]{2}(?:\s*[~〜～\-－]\s*[0-9０-９]{1,2}[:：][0-9０-９]{2})?|.*チェキ会.*|.*参加ユニット|前売.*|ボトムライン|THE BOTTOM LINE|ReNY limited|NAGOYA ReNY limited|Zephyr\s*Hall|Lives FARM|Lives\s*Nagoya|Wonderland|徳川ステージ|RAD\s*SUN|石川県教育会館ホール|TOKYO GIRLS GIRLS|Girl'?s\s*Bomb.*)$/i;
+  // 曲名でない行（時刻・部・会場名・イベント名・案内文等）。判定と確定セトリの両方から除く（ver 5.16.0〜、第2弾 ver 5.18.0 で拡張）
+  const NOT_SONG = /^(?:MC|ＭＣ|SE|ＳＥ|トーク|自己紹介|アンコール|encore|EN|ＥＮ|特典会.*|物販.*|[0-9０-９]+部|前半|後半|出演時間|[0-9０-９]{1,2}[:：][0-9０-９]{2}(?:\s*[~〜～\-－]\s*[0-9０-９]{1,2}[:：][0-9０-９]{2})?(?:\s*[(（].*)?|ライブ\s*[0-9０-９]{1,2}[:：][0-9０-９]{2}.*|[0-9０-９]{1,2}[:：][0-9０-９]{2}開場.*|開場\s*[0-9０-９]{1,2}[:：][0-9０-９]{2}.*|🎤.*📸.*|.*チェキ会.*|.*参加ユニット|前売.*|ボトムライン|THE BOTTOM LINE|ReNY limited|NAGOYA ReNY limited|Zephyr\s*Hall|Lives FARM|Lives\s*Nagoya|Wonderland|徳川ステージ|戦国ステージ|長良川ステージ|木曽川ステージ|RAD\s*SUN|石川県教育会館ホール|TOKYO GIRLS GIRLS|Girl['’]?s\s*Bomb.*|Zepp\s*Shinjuku.*|ZeppDiverCity|ZeppDivercity|Spotify O-EAST|Spotify O-WEST|O-WEST|duo MUSIC EXCHANGE|DUO|WEST|Veats SHIBUYA|渋谷VIDENT|E\.L\.L|BOTAN STAGE|KIKU STAGE|品川ザ・グランドホール|GARDEN新木場FACTORY|名古屋城二之丸広場|サンシャインサカエ|SAMAJUN ステージ|ディアステージ|神田明神ホール|西武新宿駅 PePe前広場|BUZZ LIVE渋谷|BIG CAT|CCOクリエイティブセンター|丘の下STAGE|チューリップSTAGE|肉フェス|イナズマフードGP|FESTIVAL|アイドル甲子園|GIRLS BOX VOL\.[0-9]+|ジャムムFes [0-9]+|Appare!HALLOWEEN.*|dot yell fes.*|TOKYO GIRLS GIRLS X'mas!!.*|ワンダーウィード.*|冒頭.*握手会.*|サイン・宛名のみ|本券のみ.*|使用済み.*|その他スタッフ判断.*|会場現地での当日券.*|20歳未満の入場不可.*|ご入場時に顔写真付き.*|与田・七瀬のみ出演|明日\(1\/7\).*|本日.*まで🚨|なみけしは.*あたりから|ライブ鬼リピ.*|この夏激推し新曲|[0-9]+\/[0-9]+ ReNY limited)$/i;
   const HEADER_RE = /(セトリ|セットリスト|set\s*list)/i;
   const WEEKDAY_RE = /[(（][月火水木金土日祝・]+[)）]/g;
   const LABELS = {
@@ -7173,6 +7209,10 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.18.0', date: '2026/12/25', items: [
+      '曲名の正規化の第2弾（Issue #22）：末尾の絵文字（💚💜🧡🎧など）・ソロ／コラボの出演者注記・版の注記（ロックver.・ANNIVERSARY ver.など）を外し、ランキング（「🥇1位 曲名」）・「リクエスト曲⇒曲名」の接頭辞も外す。カバー曲は曲マスタの「曲名(カバー)」登録に、注記なし・(カバー)付きのどちらでも当たるようにし、確定するセトリの表記は登録表記に寄せる。誤字・表記ゆれの対応表も追加した',
+      'セトリに混ざった曲名でない行の除外を広げた（時刻＋ステージ名・会場名・イベント名・案内文・前半／後半・開場／開演時刻・チェキ時刻など）。確認待ちの判定と確定するセトリの両方に適用する。既存の確定済みセトリの表示は変えない',
+    ] },
     { v: '5.17.1', date: '2026/12/25', items: [
       '2023・2024年の記録へ新しい収集を重ねるとき、収集側の部（ステージ）数が既存より少ないと余った既存の部が消えていた問題を直した。余った部はセトリ・衣装・チェキ等の個人記録ごとそのまま残る（手動確定・フォーム経由でも消えない）',
       '確認待ちの「フォームで確認・修正」で既存ライブを開いたとき、メンバー・開演時刻も「確定」と同じ条件で収集した情報を優先するようにした（2023・2024年は上書き、それ以外は空欄だけ補完）',
@@ -7923,7 +7963,10 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // 確認待ち → 保存するライブ（手動の「確定」と自動承認で共通）。entry：保存する内容、final：学習に使う内容
   function buildConfirmed(p, t) {
     // 曲名でない行（時刻・部・会場名など）は確定するセトリに入れない（ver 5.16.0〜）
-    const parts = pendParts(p).map(x => ({ ...x, setlist: splitSongs(x.setlist).filter(y => !NOT_SONG.test(y)).join('\n') })), best = pendBest(p);
+    // 確定セトリの曲名は、既知曲に当たるものは登録表記（「曲名(カバー)」等）に寄せる（ver 5.18.0〜）
+    const knownByKey = new Map(); knownSongsOf(p.group).forEach(k => songKeysOf(k).forEach(key => { if (!knownByKey.has(key)) knownByKey.set(key, k); }));
+    const canonSong = y => knownByKey.get(songKey(y)) || y;
+    const parts = pendParts(p).map(x => ({ ...x, setlist: splitSongs(x.setlist).filter(y => !NOT_SONG.test(y)).map(canonSong).join('\n') })), best = pendBest(p);
     if (t.live) {
       const d = t.live, excel = isExcelEraLive(d);
       const memo = [d.memo || '', ...pendTweetMemo(p, d.memo)].filter(Boolean).join('\n');
@@ -8198,7 +8241,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       else if (isMulti(live) && partsOf(live).length !== parts.length) R.add('stage-mismatch');
       if (!Store.canEdit(live)) R.add('no-permission');
     }
-    if (!ix.known.has(p.group)) ix.known.set(p.group, new Set(knownSongsOf(p.group).map(songKey)));
+    if (!ix.known.has(p.group)) ix.known.set(p.group, new Set(knownSongsOf(p.group).flatMap(songKeysOf)));
     const known = ix.known.get(p.group), unknownSongs = [...new Set(songs.filter(s => !known.has(songKey(s))))];
     if (unknownSongs.length && !opts.allowUnknownSongs) R.add('unknown-songs');
     // ほかの確認待ちとの重なり。1つのツイートを同じ日の2ライブに分けたもの（書き込み先も曲も違う）は競合にしない
