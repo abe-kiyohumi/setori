@@ -167,6 +167,8 @@ input.count { width: 76px; }
 .ld-fold > summary h4 { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .ld-fold > summary::after { content: "開く ▼"; flex: none; font-size: .74rem; font-weight: 700; color: var(--accent); white-space: nowrap; }
 .ld-fold[open] > summary::after { content: "閉じる ▲"; }
+.pend-src { margin-top: 4px; }
+.pend-src > summary h4 { font-size: .82rem; color: var(--accent); }
 /* ver 5.30.1〜：詳細の「メモ・元の情報」の中に、元のツイート（X）の本文を出す */
 .ld-tw { margin-top: 6px; }
 .ld-tw-h { font-size: .8rem; color: var(--muted); display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; }
@@ -9670,6 +9672,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.30.2', date: '2026/12/30', items: [
+      '確認待ちのカードで、元のツイート（X）とTimeTreeの予定の本文を見られるようにした（「元の情報（ツイート○件・TimeTree）」。最初は閉じた状態で、タップで開く。本文が保存されていないツイートは開いたときにXから読み込む）',
+    ] },
     { v: '5.30.1', date: '2026/12/30', items: [
       'ライブの詳細の「メモ・元の情報」で、元のツイート（X）の本文も見られるようにした（最初は閉じた状態。見出しにツイートの件数）。本文が保存されていないツイートは、開いたときにXから読み込む（読めないときは「Xで開く」から見られる）',
     ] },
@@ -10294,6 +10299,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         ${rejected ? '' : `<details${n <= 30 ? ' open' : ''}><summary class="sub" style="cursor:pointer">セットリスト（${n}曲）</summary>${songs}</details>`}
         ${(p.tweets || []).length ? `<div class="tw">${p.tweets.map(x => `<div><a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.account ? '@' + x.account : 'ツイート')}${x.date ? ' ' + esc(fmtDate(x.date)) : ''}</a></div>`).join('')}</div>` : ''}
         ${Array.isArray(p.infoTweets) && p.infoTweets.length ? `<div class="tw">${p.infoTweets.filter(x => x && x.url).map(x => `<div>ライブ情報の元：<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.date ? mdOf(x.date) + 'の投稿' : '投稿')}</a></div>`).join('')}</div>` : ''}
+        ${pendSrcFoldHTML(p)}
         ${p.reason ? `<span class="why">見つけた理由: ${esc(p.reason)}</span>` : ''}
         <div class="row">${btns}</div>
       </article>`;
@@ -10306,6 +10312,20 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     drawRejected();
   }
   let drawRejected = () => {};
+  // 確認待ちのカードに、元のツイート（X）とTimeTreeの予定の本文を出す（ver 5.30.2〜）。最初は閉じた状態で、見出しに件数。
+  // 開閉状態はライブ詳細と同じ openFoldKeys で覚える（「pend:確認待ちID」）ので再描画しても閉じない。
+  // ツイートの本文が保存されていないものは、開いたときに X から読み込む（loadDetailTweets。保存はしない）
+  function pendSrcFoldHTML(p) {
+    const tw = (p.tweets || []).filter(t => t && t.url), info = (Array.isArray(p.infoTweets) ? p.infoTweets : []).filter(t => t && t.url && !tw.some(x => x.url === t.url));
+    const list = [...tw.map((t, i) => [t, 'ツイート' + (tw.length > 1 ? i + 1 : '')]), ...info.map(t => [t, 'ライブ情報の元'])];
+    const tt = p.timetree && (p.timetree.title || p.timetree.note || p.timetree.venue || p.timetree.url) ? p.timetree : null;
+    if (!list.length && !tt) return '';
+    const ttText = tt ? [tt.title ? '■ ' + tt.title : '', `日付: ${fmtDate(p.date)}${tt.time ? ' ' + tt.time : ''}`, tt.venue ? '会場: ' + tt.venue : '', tt.note ? '\n' + tt.note : ''].filter(Boolean).join('\n') : '';
+    const ttHtml = tt ? `<div class="ld-tw"><div class="ld-tw-h"><b>TimeTreeの予定</b>${tt.url ? `<a href="${esc(tt.url)}" target="_blank" rel="noopener">TimeTreeで開く</a>` : ''}</div><div class="ld-tw-t">${linkify(ttText)}</div></div>` : '';
+    const cnt = [list.length ? `ツイート${list.length}件` : '', tt ? 'TimeTree' : ''].filter(Boolean).join('・');
+    const fk = 'pend:' + p.id;
+    return `<details class="ld-fold pend-src" data-ld-fold="${esc(fk)}"${openFoldKeys.has(fk) ? ' open' : ''}><summary><h4>元の情報（${cnt}）</h4></summary>${detailTweetsHTML(list)}${ttHtml}</details>`;
+  }
   $('rejectedBox').addEventListener('toggle', () => drawRejected());
 
 
