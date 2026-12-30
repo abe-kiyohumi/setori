@@ -61,7 +61,7 @@ body.signed-out section.tab, body.signed-out .tabs { display: none !important; }
 body.guest #loginGate { display: none !important; }
 body.guest .tabs button:not([data-tab="list"]):not([data-tab="ranking"]):not([data-tab="look"]),
 body.guest .btabs button:not([data-tab="list"]):not([data-tab="ranking"]):not([data-tab="look"]) { display: none !important; }
-body.guest [data-scope="mine"], body.guest #listAddBtn, body.guest [data-act="edit"], body.guest [data-act="delete"], body.guest [data-act="purge"], body.guest [data-act="restore"], body.guest [data-act="split"], body.guest [data-act="diary"] { display: none !important; }
+body.guest [data-scope="mine"], body.guest #listAddBtn, body.guest [data-act="edit"], body.guest [data-act="delete"], body.guest [data-act="purge"], body.guest [data-act="restore"], body.guest [data-act="split"], body.guest [data-act="duplicate"], body.guest [data-act="diary"] { display: none !important; }
 #guestBar { display: none; }
 body.guest #guestBar { display: flex; }
 body { background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 15px; line-height: 1.6; }
@@ -3429,7 +3429,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       const { id } = entry;
       const prev = [...liveData, ...deletedLiveData].find(x => x.id === id);
       entry = keepAutoInfo(prev, entry);
-      const toShared = this.space && kindOf(entry) === 'live' && !(prev && prev.personalOnly);
+      const toShared = this.space && kindOf(entry) === 'live' && !(prev && prev.personalOnly) && !entry.personalOnly; // 自分だけの記録のコピー（Issue #107）も自分だけのまま
       if (!toShared) {
         const { id: _i, personalOnly, ...body } = entry;
         const i = this.personalRaw.findIndex(x => x.id === id);
@@ -6239,6 +6239,56 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ライブが消えるとその個人記録は表示されなくなるが、データ自体は各自の領域に残る）。
   const deleteBtnHTML = d => Store.canEdit(d)
     ? `<button class="btn sm danger" data-act="delete" data-id="${esc(d.id)}">削除</button>` : '';
+  // ================= ライブ記録のまるまるコピー（Issue #107） =================
+  // 同じ記録をもう1つ作る。共有の内容（セトリ・衣装・会場・メモの共有部分など）と、
+  // 自分の個人記録（行った・メモ・チェキ・チケット・お金）をそのままコピーする。
+  // ほかの人の個人記録・公開メモは読めないのでコピーされない。別コレクションのもの
+  // （グッズの紐付け・チェキ画像・ご飯の写真・推しメン日記）もコピーしない（金額や枚数が二重にならないため）。
+  // 権限は参加者全員（firestore.rules の lives create は参加者ならだれでも、createdBy は本人）。
+  // ゲストはボタン自体を出さず、putLive でも止まる。
+  const duplicateBtnHTML = d => `<button class="btn sm" data-act="duplicate" data-id="${esc(d.id)}">まるまるコピー</button>`;
+  function duplicateConfirmText(d) {
+    const ps = partsOf(d);
+    const songs = ps.reduce((n, p) => n + splitSongs(p.setlist).length, 0);
+    const costumes = [...new Set(ps.map(p => p.costume).filter(Boolean))];
+    const personal = [];
+    if (isLive(d) && attended(d)) personal.push('「行った」の印');
+    if (chekiSum(d)) personal.push(`チェキ${chekiSum(d)}枚の記録`);
+    if (ticketNorm(d.ticket)) personal.push('チケットの記録');
+    if (moneyNorm(d.money)) personal.push('お金の記録');
+    const tm = splitTTMemo(d.memo);
+    if ((tm ? tm.rest : String(d.memo || '')).trim()) personal.push('自分のメモ');
+    const lines = [
+      'この記録をまるまるコピーして、同じ記録をもう1つ作りますか？元の記録は変わりません。',
+      `日付: ${d.date || '（なし）'}`,
+      `グループ: ${d.group || '（なし）'}`,
+      `${kindOf(d) === 'live' ? 'ライブ名' : KIND_LABEL[kindOf(d)]}: ${d.liveName || d.liveType || '（なし）'}`,
+    ];
+    if (d.venue) lines.push(`会場: ${d.venue}`);
+    const shared = [songs ? `セットリスト${songs}曲` : '', costumes.length ? `衣装（${costumes.join('／')}）` : '', ps.length > 1 ? `${ps.length}ステージ` : ''].filter(Boolean);
+    if (shared.length) lines.push(`共有の内容（${shared.join('・')}）もコピーされます。`);
+    if (personal.length) lines.push(`自分の個人記録（${personal.join('・')}）もコピーされます。集計では2件分になります。`);
+    lines.push('グッズの紐付け・チェキ画像・ご飯の写真・日記はコピーされません。');
+    return lines.join('\n');
+  }
+  // コピー先の記録を作る（元の記録は変更しない）。作成者・作成日時は新規側のもの。
+  // 自動収集由来の情報（src・autoInfo・TimeTreeのID）は、自動チェックの対応付けや重複判定に
+  // 影響しないよう引き継がない（メモ内のTimeTree情報・元ツイート行は共有内容としてそのまま残る）。
+  function duplicateEntry(d) {
+    const e = JSON.parse(JSON.stringify(d));
+    const now = Date.now();
+    e.id = genId(); e.createdAt = now; e.updatedAt = now;
+    ['deleted', 'deletedAt', 'createdBy', 'createdByName', 'updatedBy', 'updatedByName', 'autoInfo', 'src', 'timetreeId', 'timetreeCal'].forEach(k => delete e[k]);
+    if (Array.isArray(e.parts)) {
+      const remap = {};
+      e.parts.forEach(p => { if (p.pid) { const np = genId(); remap[p.pid] = np; p.pid = np; } });
+      if (e.partsAttended && typeof e.partsAttended === 'object') {
+        e.partsAttended = Object.fromEntries(Object.entries(e.partsAttended).map(([k, v]) => [remap[k] || k, v]));
+      }
+    }
+    if (e.money && typeof e.money === 'object') e.money = { ...e.money, hasFoodImage: false }; // ご飯の写真はコピーしないので印も外す
+    return e;
+  }
   const deletedBtnsHTML = d => Store.canEdit(d)
     ? `<button class="btn sm" data-act="restore" data-id="${esc(d.id)}">復元</button><button class="btn sm danger" data-act="purge" data-id="${esc(d.id)}">完全に削除</button>`
     : '<span class="hint">復元・完全削除は作った人と管理者だけができます</span>';
@@ -6367,7 +6417,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       + (goods ? sec('goods', 'グッズ', goods) : '')
       + fold('setlist', setlistTitle, setlistBody)
       + (memoBody ? fold('memo', memoTitle, memoBody) : '')
-      + `<div class="ld-ops"><button type="button" class="btn sm primary" data-act="edit" data-id="${esc(d.id)}">記録する画面で編集</button>${diaryBtnsHTML(d)}${deleteBtnHTML(d)}</div>`;
+      + `<div class="ld-ops"><button type="button" class="btn sm primary" data-act="edit" data-id="${esc(d.id)}">記録する画面で編集</button>${diaryBtnsHTML(d)}${duplicateBtnHTML(d)}${deleteBtnHTML(d)}</div>`;
   }
   function setLiveDetail(card, d, open) {
     const box = card.querySelector('[data-detail-box]'), btn = card.querySelector('[data-detail-toggle]');
@@ -6415,7 +6465,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       const ps = partsOf(d);
       const btns = deleted
         ? deletedBtnsHTML(d)
-        : `<a class="btn sm" href="${esc(xSearchURL(d.group, d.date))}" target="_blank" rel="noopener">Xでセトリを探す</a><button class="btn sm" data-act="edit" data-id="${esc(d.id)}">編集</button><button class="btn sm" data-act="copy" data-id="${esc(d.id)}">コピー</button><button class="btn sm" data-act="split" data-id="${esc(d.id)}">ステージごとに分ける</button>${diaryBtnsHTML(d)}${deleteBtnHTML(d)}`;
+        : `<a class="btn sm" href="${esc(xSearchURL(d.group, d.date))}" target="_blank" rel="noopener">Xでセトリを探す</a><button class="btn sm" data-act="edit" data-id="${esc(d.id)}">編集</button><button class="btn sm" data-act="copy" data-id="${esc(d.id)}">コピー</button><button class="btn sm" data-act="split" data-id="${esc(d.id)}">ステージごとに分ける</button>${diaryBtnsHTML(d)}${duplicateBtnHTML(d)}${deleteBtnHTML(d)}`;
       return `<article class="live" style="--gc:${gColor(d.group)}"${deleted ? '' : ` data-detail-card="${esc(d.id)}"`}>
       <div class="meta">
         <span class="date">${esc(d.date)}</span>
@@ -6436,7 +6486,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       const k = kindOf(d), cheki = (d.chekiDetails || []).map(c => `${esc(c.name)}×${c.count}`).join('、');
       const btns = deleted
         ? deletedBtnsHTML(d)
-        : `<button class="btn sm" data-act="edit" data-id="${esc(d.id)}">編集</button><button class="btn sm" data-act="copy" data-id="${esc(d.id)}">コピー</button>${diaryBtnsHTML(d)}${deleteBtnHTML(d)}`;
+        : `<button class="btn sm" data-act="edit" data-id="${esc(d.id)}">編集</button><button class="btn sm" data-act="copy" data-id="${esc(d.id)}">コピー</button>${diaryBtnsHTML(d)}${duplicateBtnHTML(d)}${deleteBtnHTML(d)}`;
       return `<article class="live" style="--gc:${gColor(d.group)}"${deleted ? '' : ` data-detail-card="${esc(d.id)}"`}>
       <div class="meta">
         <span class="date">${esc(d.date)}</span>
@@ -6455,7 +6505,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const cheki = (d.chekiDetails || []).map(c => `${esc(c.name)}×${c.count}`).join('、');
     const btns = deleted
       ? deletedBtnsHTML(d)
-      : `<a class="btn sm" href="${esc(xSearchURL(d.group, d.date))}" target="_blank" rel="noopener">Xでセトリを探す</a><button class="btn sm" data-act="edit" data-id="${esc(d.id)}">編集</button><button class="btn sm" data-act="copy" data-id="${esc(d.id)}">コピー</button>${diaryBtnsHTML(d)}${deleteBtnHTML(d)}`;
+      : `<a class="btn sm" href="${esc(xSearchURL(d.group, d.date))}" target="_blank" rel="noopener">Xでセトリを探す</a><button class="btn sm" data-act="edit" data-id="${esc(d.id)}">編集</button><button class="btn sm" data-act="copy" data-id="${esc(d.id)}">コピー</button>${diaryBtnsHTML(d)}${duplicateBtnHTML(d)}${deleteBtnHTML(d)}`;
     return `<article class="live" style="--gc:${gColor(d.group)}"${deleted ? '' : ` data-detail-card="${esc(d.id)}"`}>
       <div class="meta">
         <span class="date">${esc(d.date)}</span>
@@ -6886,6 +6936,15 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         setTimeout(() => { $('chekiPanel').open = true; $('chekiHead').scrollIntoView({ behavior: 'smooth', block: 'start' }); $('chekiPartnerInput').focus({ preventScroll: true }); }, 50);
       }
       else if (b.dataset.act === 'copy') copyText(JSON.stringify(stripMeta(d), null, 2), 'このライブをコピーしました');
+      else if (b.dataset.act === 'duplicate') {
+        if (!await confirmBox(duplicateConfirmText(d))) return;
+        const e = duplicateEntry(d);
+        if (Store.putLive(e)) {
+          openDetailIds.add(e.id); // コピーした記録の詳細を開いて、増えたことが分かるようにする
+          scheduleRender(true);
+          toast('まるまるコピーしました（同じ記録がもう1つ増えました）');
+        }
+      }
       else if (b.dataset.act === 'delete') {
         if (!Store.canEdit(d)) return Store.denied(d);
         if (!await confirmBox(deleteConfirmText(d, false))) return;
@@ -10448,6 +10507,10 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.33.0', date: '2026/12/31', items: [
+      'ライブ記録をまるまるコピーして、同じ記録をもう1つ作れるようにした（Issue #107）。ライブ一覧カードと詳細画面の「まるまるコピー」から、確認ダイアログでコピーされる内容を確認して実行する。コピー後は新しい記録の詳細を開く',
+      'コピーされるのは共有の内容（セトリ・衣装・会場・メモの共有部分など）と自分の個人記録（行った・メモ・チェキ・チケット・お金）。ほかの人の個人記録、グッズの紐付け、チェキ画像、ご飯の写真、推しメン日記はコピーしない（金額・枚数が二重にならないように）。元の記録は変更しない',
+    ] },
     { v: '5.32.0', date: '2026/12/30', items: [
       '確認待ちの「みんなが記録したもの」を、画面を開いた直後は閉じた状態にした（見出しをタップで開閉。見出しに件数）。自分の確認待ちは今までどおり開いたまま',
       'フェスなど複数ステージのライブで、ステージごとに会場を入れられるようにした（記録フォームのステージ名の下。候補はいつもの会場リスト）。空欄のステージはライブ全体の会場を使う。ステージに会場のない古い記録は今までどおり表示・保存できる',
