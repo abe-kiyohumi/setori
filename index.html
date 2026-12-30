@@ -5787,6 +5787,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       });
     });
   }
+  const detailToggleHTML = (d, deleted) => deleted ? ''
+    : `<button type="button" class="detail-toggle" data-detail-toggle="${esc(d.id)}" aria-expanded="${openDetailIds.has(d.id)}">${openDetailIds.has(d.id) ? '詳細を閉じる ▴' : '詳細 ▾'}</button>`;
   // ================= ライブの削除（ver 5.28.0〜。Issue #74） =================
   // 既存の削除経路を流用する：削除＝deleted 印を付けて「最近削除したライブ」へ移す（ゴミ箱方式。復元できる）、
   // 完全削除＝purgeLive（共有記録と自分の個人記録を消す）。取り消しは復元で足りるため、即時削除＋undo は入れない。
@@ -9674,6 +9676,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.30.5', date: '2026/12/30', items: [
+      'ver 5.30.1 以降、ライブ記録にライブが何も出なくなっていた不具合を直した（カードの「詳細」ボタンを作る部分が消えていた）',
+    ] },
     { v: '5.30.4', date: '2026/12/30', items: [
       'FES☆TIVEのツイートで、※で始まる注記行や🎤・📸等の記号で始まる案内行（出演時刻・特典会など）、記号・絵文字だけの行をセトリとして認識しないようにした（Issue #93）。番号が付いていても案内行は曲に入れない。🎵等の箇条書きで書かれた曲や、記号を含む曲名は今までどおり',
       '既にある確認待ちの項目は書き換えていない。案内行が記号付きのまま入っている項目は、再チェック・確定のときにその行が除かれる。記号を外した文だけが入っている項目は、手で直す必要がある',
