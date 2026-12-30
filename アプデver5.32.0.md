@@ -277,6 +277,7 @@ X（旧Twitter）のセトリ投稿やTimeTreeの公式スケジュールから�
   - Pages を作るときは、Workers の作成画面ではなく https://dash.cloudflare.com/?to=/:account/pages/new/provider/github から作る（Workers で作ると「○○.abe-kiyofumi-21.workers.dev」になる）。
   - サイトのURLを増やしたら、① Firebase → Authentication → 設定 → 承認済みドメイン に追加（しないとログインできない）、② worker/timetree-worker.js の ALLOWED_ORIGINS に追加して Cloudflare の Worker に貼り直す（しないと TimeTree を取り込めない）。中継サーバーのURL設定は Firestore に保存されているので、新しいURLでもそのまま使える。
   - ホーム画面のアプリはURLごとに別扱い。新しいURLで追加し直す。
+  - main に入れても片方のサイトだけ公開されないことがある（2026/12/30、PR #105 のマージで本体 idol-live-64a だけ公開処理が始まらず、サイトが ver 5.31.1 のままだった。UI試作版と GitHub Pages は公開された）。マージ後は、main のコミットのチェックに「Cloudflare Pages: idol-live」と「Cloudflare Pages: idol-live-design」の両方が出て成功しているかを見る。出ていなければ、Cloudflare の Workers & Pages → そのプロジェクト → デプロイで最新の本番を「再試行」するか、main に新しいコミットを入れて公開をもう一度動かす。
 
 ## 8. 注意点・わかっていること
 
