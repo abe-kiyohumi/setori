@@ -57,6 +57,13 @@ select.field { min-width: 0; text-overflow: ellipsis; }
 #loginGate { display: none; }
 body.signed-out #loginGate { display: flex; }
 body.signed-out section.tab, body.signed-out .tabs { display: none !important; }
+/* ゲスト閲覧（ver 5.31.0〜 Issue #97）：端末に保存済みの共有記録だけを読み取り専用で見る */
+body.guest #loginGate { display: none !important; }
+body.guest .tabs button:not([data-tab="list"]):not([data-tab="ranking"]):not([data-tab="look"]),
+body.guest .btabs button:not([data-tab="list"]):not([data-tab="ranking"]):not([data-tab="look"]) { display: none !important; }
+body.guest [data-scope="mine"], body.guest #listAddBtn, body.guest [data-act="edit"], body.guest [data-act="delete"], body.guest [data-act="purge"], body.guest [data-act="restore"], body.guest [data-act="split"], body.guest [data-act="diary"] { display: none !important; }
+#guestBar { display: none; }
+body.guest #guestBar { display: flex; }
 body { background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 15px; line-height: 1.6; }
 body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--surface); }
 .wrap { max-width: 860px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
@@ -806,6 +813,11 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
     <p class="hint">ログインすると、PC・スマホのどれからでも同じライブデータを見たり記録したりできます。データはそのアカウントだけが読み書きできます。</p>
     <p id="pwaHint" class="hint" hidden style="color:var(--warn)">ホーム画面のアプリでは、Googleでのログインは画面全体が切り替わる方法で行います。戻ってきてもログインできないときは、下のメールアドレスとパスワードでログインするか、Safariでこのサイトを開いてGoogleでログインしてください（Googleとメールは別のアカウントになります）。</p>
     <button type="button" id="loginBtn" class="btn primary">Googleでログイン</button>
+    <div id="guestBox" hidden>
+      <button type="button" id="guestBtn" class="btn">ゲストとして記録を見る（ログインなし）</button>
+      <p class="hint" id="guestHint"></p>
+      <button type="button" id="guestClearBtn" class="btn sm">この端末に保存した記録を消す</button>
+    </div>
     <div class="panel inset">
       <h3>メールアドレスとパスワードでログイン</h3>
       <form id="emailForm" style="display:flex;flex-direction:column;gap:10px" autocomplete="on">
@@ -820,6 +832,10 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
       </form>
       <p class="hint">Googleでログインした場合とメールアドレスでログインした場合は、別のアカウントになります（データは共有されません）。いつも同じ方法でログインしてください。</p>
     </div>
+  </section>
+  <section id="guestBar" class="panel" style="flex-direction:row;align-items:center;gap:10px;flex-wrap:wrap">
+    <span class="hint" id="guestBarText" style="flex:1;min-width:200px"></span>
+    <button type="button" id="guestExitBtn" class="btn sm">ログイン画面にもどる</button>
   </section>
   <div id="menuBack" class="menu-back" hidden><button type="button" id="menuBackBtn" class="btn sm">‹ メニュー</button><b id="menuBackTitle"></b></div>
   <!-- ========== 記録する ========== -->
@@ -2835,6 +2851,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     },
     init() {
       onAuthStateChanged(auth, user => {
+        if (!user && guestMode) { this.uid = null; this.mode = 'signedout'; return; } // ゲスト表示中は未ログイン通知で画面を消さない（Issue #97）
         this.unsubs.forEach(u => u()); this.unsubs = []; this.stopData();
         liveData = []; deletedLiveData = []; cand = emptyCandidates(); costumeImgs = []; pendingData = []; viewStale = true;
         this.space = null; this.profileSpace = null; this.uid = null; this.userName = ''; this.nameState = 'unknown';
@@ -3027,6 +3044,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       }
       liveData = all.filter(x => !x.deleted);
       deletedLiveData = all.filter(x => x.deleted).sort((a, b) => (b.deletedAt || 0) - (a.deletedAt || 0));
+      scheduleGuestSnapshot();
       scheduleRender(true);
     },
     denied(d) {
@@ -3035,6 +3053,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     },
     // ライブ1件を書き込む（画面にはすぐ反映。オフラインでも端末に保存され、つながったら同期）。共有の内容を変えられなかったときは false
     putLive(entry) {
+      if (!this.uid) { toast('ゲストでは記録を変更できません。ログインしてください。', 'error'); return false; }
       const { id } = entry;
       const prev = [...liveData, ...deletedLiveData].find(x => x.id === id);
       entry = keepAutoInfo(prev, entry);
@@ -3075,6 +3094,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     //  pending：いっしょに消す確認待ち／log：いっしょに残す記録／auto：自動で入れた値の更新（「手で変えた」印を付けない）
     //  サーバーの内容が画面の内容と違うとき（ほかの人や別の画面が変えた直後など）は stale-data で止める
     async commitLive(entry, { pending, log, auto } = {}) {
+      if (!this.uid) throw autoErr('signed-out');
       const { id } = entry, uid = this.uid, B = this.base(), space = this.space, J = x => JSON.parse(JSON.stringify(x));
       const prev = [...liveData, ...deletedLiveData].find(x => x.id === id);
       if (!auto) entry = keepAutoInfo(prev, entry);
@@ -3117,6 +3137,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       return runTransaction(fs, async tx => { tx.set(ref, { learn }, { mergeFields: ['learn'] }); });
     },
     purgeLive(id) {
+      if (!this.uid) { toast('ゲストでは記録を変更できません。ログインしてください。', 'error'); return false; }
       const raw = this.space && this.sharedRaw.find(x => x.id === id);
       if (raw) {
         if (!(raw.createdBy === this.uid || this.canAdmin())) { this.denied(raw); return false; }
@@ -3156,6 +3177,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       return s.exists() ? s.data().data : '';
     },
     putPending(p) {
+      if (!this.uid) { toast('ゲストでは記録を変更できません。ログインしてください。', 'error'); return Promise.resolve(); }
       const { id, ...body } = p;
       const i = pendingData.findIndex(x => x.id === id);
       if (i >= 0) pendingData[i] = p; else pendingData.push(p);
@@ -3163,6 +3185,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       return setDoc(doc(fs, ...this.base(), 'pending', id), JSON.parse(JSON.stringify(body))).catch(writeError);
     },
     deletePending(id) {
+      if (!this.uid) return Promise.resolve();
       pendingData = pendingData.filter(x => x.id !== id);
       scheduleRender();
       return deleteDoc(doc(fs, ...this.base(), 'pending', id)).catch(writeError);
@@ -3307,11 +3330,90 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const el = $('syncStatus');
     const s = state || Store.mode;
     el.className = 'sync ' + ({ cloud: 'cloud', offline: 'local', error: 'error' }[s] || '');
-    el.textContent = { cloud: 'クラウド同期中', offline: 'オフライン（あとで同期）', error: '同期エラー', signedout: '未ログイン' }[s] || '接続中…';
+    el.textContent = guestMode ? 'ゲスト（保存済みの記録）' : ({ cloud: 'クラウド同期中', offline: 'オフライン（あとで同期）', error: '同期エラー', signedout: '未ログイン' }[s] || '接続中…');
   }
+
+  // ================= ゲスト閲覧・オフライン用スナップショット（ver 5.31.0〜 Issue #97） =================
+  // ログイン中に、共有記録だけ（個人記録を除く）をこの端末（IndexedDB）に保存しておき、
+  // 未ログイン・機内モードでも「ゲストとして記録を見る」で読み取り専用表示できるようにする。
+  // サーバーへのゲスト読み取りは許可しない（firestore.rules は変えない）。個人記録は保存しない。
+  let guestMode = false, guestSnapAt = 0, guestSnapTimer = 0;
+  const GUEST_DB = 'setori-guest', GUEST_KEY = 'snapshot';
+  function guestIdb(mode, fn) {
+    return new Promise((resolve, reject) => {
+      const rq = indexedDB.open(GUEST_DB, 1);
+      rq.onupgradeneeded = () => rq.result.createObjectStore('kv');
+      rq.onerror = () => reject(rq.error);
+      rq.onsuccess = () => {
+        const tx = rq.result.transaction('kv', mode);
+        const rq2 = fn(tx.objectStore('kv'));
+        tx.oncomplete = () => resolve(rq2 && rq2.result);
+        tx.onerror = () => reject(tx.error);
+      };
+    });
+  }
+  const guestSnapLoad = () => guestIdb('readonly', st => st.get(GUEST_KEY)).catch(() => null);
+  // 共有の部分だけを取り出す（splitEntry の shared。個人記録・作成者名は入れない）
+  function guestSharedOnly(x) {
+    const { shared } = splitEntry(x);
+    delete shared.createdBy; delete shared.createdByName; delete shared.updatedBy; delete shared.updatedByName;
+    return { ...shared, id: x.id };
+  }
+  function scheduleGuestSnapshot() {
+    if (!Store.uid || guestMode || !Store.loaded.lives) return; // サーバーから読み終わった分だけ保存する
+    clearTimeout(guestSnapTimer);
+    guestSnapTimer = setTimeout(async () => {
+      try {
+        const src = Store.space ? Store.sharedRaw : Store.personalRaw;
+        const lives = src.filter(x => !x.deleted && kindOf(x) === 'live').map(guestSharedOnly);
+        if (!lives.length) return;
+        await guestIdb('readwrite', st => st.put({ at: Date.now(), lives, cand: candToJSON(cand) }, GUEST_KEY));
+      } catch (e) { console.warn('ゲスト用スナップショットを保存できませんでした', e); }
+    }, 2000);
+  }
+  async function refreshGuestBox() {
+    const snap = await guestSnapLoad();
+    const box = $('guestBox'); if (!box) return;
+    if (snap && Array.isArray(snap.lives) && snap.lives.length) {
+      box.hidden = false;
+      $('guestHint').textContent = `この端末に保存済みの記録（${snap.lives.length}件、${new Date(snap.at).toLocaleString('ja-JP')} 時点）を、ログインなしで見られます。機内モードでも使えます。行った・メモ・チェキ・お金などの個人記録は含まれません。`;
+    } else box.hidden = true;
+  }
+  async function enterGuest() {
+    const snap = await guestSnapLoad();
+    if (!snap || !Array.isArray(snap.lives) || !snap.lives.length) return toast('この端末に保存済みの記録がありません。一度オンラインでログインして開くと保存されます。', 'error');
+    guestMode = true; guestSnapAt = snap.at || 0;
+    cand = candFromJSON(snap.cand || null);
+    liveData = snap.lives.map(x => mergePersonal(x, null));
+    deletedLiveData = []; pendingData = []; costumeImgs = [];
+    document.body.classList.add('guest');
+    document.body.classList.remove('signed-out');
+    $('guestBarText').textContent = `ゲスト表示中：この端末に保存済みの記録（${snap.lives.length}件、${new Date(snap.at).toLocaleString('ja-JP')} 時点）を見ています。変更はできません。個人記録（行った・メモ・チェキ・お金など）は含まれていません。`;
+    setScope('all');
+    setSync();
+    showTab('list');
+    renderAll();
+  }
+  function exitGuest(toLogin) {
+    if (!guestMode) return;
+    guestMode = false;
+    document.body.classList.remove('guest');
+    liveData = []; deletedLiveData = []; pendingData = []; costumeImgs = [];
+    if (toLogin) { document.body.classList.add('signed-out'); setSync('signedout'); refreshGuestBox(); renderAll(); }
+  }
+  $('guestBtn').addEventListener('click', enterGuest);
+  $('guestExitBtn').addEventListener('click', () => exitGuest(true));
+  $('guestClearBtn').addEventListener('click', async () => {
+    if (!await confirmBox('この端末に保存した記録（ゲスト閲覧用）を消しますか？サーバーの記録は消えません。')) return;
+    try { await guestIdb('readwrite', st => st.delete(GUEST_KEY)); } catch (e) { }
+    refreshGuestBox();
+    toast('この端末に保存した記録を消しました');
+  });
+  refreshGuestBox();
   // ================= ログイン =================
   function showAuth(user) {
-    document.body.classList.toggle('signed-out', !user);
+    if (user) exitGuest(false);
+    document.body.classList.toggle('signed-out', !user && !guestMode);
     $('authBtn').textContent = user ? 'ログアウト' : 'ログイン';
     updateNameUI(); // 画面上の名前はユーザー名だけ（Googleの名前・メールアドレスは出さない）
   }
@@ -3435,6 +3537,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   })();
   $('authBtn').addEventListener('click', async () => {
     if (Store.uid) { if (await confirmBox('ログアウトしますか？')) signOut(auth); }
+    else if (guestMode) exitGuest(true);
     else login();
   });
   $('loginBtn').addEventListener('click', login);
@@ -3642,6 +3745,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     if (entryBack) { const t = ENTRY_BACK_LABEL[entryBack.tab] || 'もとの画面'; $('entryBackBtn').textContent = `‹ ${t}にもどる`; $('entryBackHint').textContent = `保存すると、${t}にもどります`; }
   }
   function showTab(name) {
+    if (guestMode && !['list', 'ranking', 'look'].includes(name)) name = 'list';
     // 推しメンタブを開き直したら、折りたたんだ欄（ライブ・チェキ）は閉じた状態にもどす
     if (name === 'oshi' && currentTab !== 'oshi') { oshiFoldOpen().clear(); document.querySelectorAll('#odInfo details.od-fold[open]').forEach(d => { d.open = false; }); }
     currentTab = name;
@@ -9674,6 +9778,11 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.31.0', date: '2026/12/30', items: [
+      '機内モード（通信なし）でも記録を見られるようにした（Issue #97）。ログイン済みの端末では、ページとFirebaseの部品を端末に保存するようになり、通信がなくても起動して保存済みの記録を表示できる（一度オンラインで開いておく必要がある）',
+      'ログインなしの「ゲストとして記録を見る」を追加。ログイン中に共有記録だけ（セトリ・会場・衣装など）をこの端末に保存しておき、未ログインでもライブ一覧とランキングを読み取り専用で見られる。行った・メモ・チェキ・チケット・お金・グッズ・日記などの個人記録は保存されず、ゲストでは変更もできない。保存した記録はログイン画面から消せる',
+      'サーバー側の権限（firestore.rules）は変えていない。ゲストがサーバーから記録を読むことはできない（見られるのはその端末に保存済みの分だけ）',
+    ] },
     { v: '5.30.4', date: '2026/12/30', items: [
       'FES☆TIVEのツイートで、※で始まる注記行や🎤・📸等の記号で始まる案内行（出演時刻・特典会など）、記号・絵文字だけの行をセトリとして認識しないようにした（Issue #93）。番号が付いていても案内行は曲に入れない。🎵等の箇条書きで書かれた曲や、記号を含む曲名は今までどおり',
       '既にある確認待ちの項目は書き換えていない。案内行が記号付きのまま入っている項目は、再チェック・確定のときにその行が除かれる。記号を外した文だけが入っている項目は、手で直す必要がある',
