@@ -514,6 +514,9 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
   .cand .ops { flex-wrap: wrap; margin-left: auto; }
   .dupbox, .dupbox .dup { min-width: 0; overflow-wrap: anywhere; }
   .tag.nosl { background: var(--warn-soft); color: var(--warn); }
+  /* ライブ一覧の入力状況（確認待ち＝黄色・入力済み＝緑。色だけでなく文字と枠線でも分かるように） */
+  .tag.st-wait { background: var(--warn-soft); color: var(--warn); border: 1px solid var(--warn); font-weight: 700; }
+  .tag.st-done { background: var(--ok-soft); color: var(--ok); border: 1px solid var(--ok); font-weight: 700; }
   .auto-log { margin-top: 10px; padding: 10px 12px; border-radius: var(--r); background: var(--surface-2); font-size: .85rem; line-height: 1.6; max-height: 320px; overflow: auto; white-space: pre-wrap; }
   .auto-log b { color: var(--accent); }
   .src-panel { margin: 8px 0 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface-2); }
@@ -1213,6 +1216,8 @@ body.look-mode:not(.look-filters-open) #filterPanel h2 { font-size: 1rem; }
             <div class="grow"><input id="partLabel" class="field" placeholder="ステージ名・部・時間など"></div>
             <button type="button" id="delPartBtn" class="btn sm danger">このステージを削除</button>
           </div>
+          <label class="lbl" for="partVenue">このステージの会場（空欄ならライブ全体の会場）</label>
+          <input id="partVenue" class="field" placeholder="一部を入力すると候補が出ます">
         </div>
       </div>
       <p id="partNow" class="part-now" hidden></p>
@@ -1454,7 +1459,7 @@ body.look-mode:not(.look-filters-open) #filterPanel h2 { font-size: 1rem; }
       <p id="autoWordsInfo" class="hint" style="margin-top:6px"></p>
       <div id="autoProgress" class="auto-log" hidden></div>
     </details>
-    <details id="logBox" class="panel inset" open hidden>
+    <details id="logBox" class="panel inset" hidden>
       <summary style="cursor:pointer"><b id="logTitle">みんなが記録したもの</b></summary>
       <p class="hint">共有スペースのほかの人が、確認待ちから記録したライブです。内容を見て問題なければ「確認済みにする」で消せます（あなたの画面からだけ消えます）。</p>
       <div class="row" style="flex-wrap:wrap;gap:6px;align-items:center">
@@ -1505,6 +1510,11 @@ body.look-mode:not(.look-filters-open) #filterPanel h2 { font-size: 1rem; }
         <option value="nocheki">チェキ未書き込み（行った日のみ・とらなかったは除く）</option>
         <option value="noname">ライブ名 未記載</option>
         <option value="novenue">ライブ会場 未記載</option>
+      </select></div>
+      <div><label class="lbl" for="statusFilter">入力状況</label><select id="statusFilter" class="field">
+        <option value="all">すべて</option>
+        <option value="wait">確認待ち（セトリ0曲）</option>
+        <option value="done">入力済み（セトリ1曲以上）</option>
       </select></div>
     </div>
     <details id="moreFilters">
@@ -2162,12 +2172,18 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   try { hideFuture = localStorage.getItem('setori-hide-future') === '1'; } catch (e) { }
   const todayStr = () => new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
   let fFill = 'all';
+  // 入力状況：ライブの記録（チェキ会のみ・オンラインチェキは除く）を、セットリストが1曲以上あるかで分ける
+  //   確認待ち＝セットリスト0曲（TimeTreeの予定だけなど）／入力済み＝セットリスト1曲以上
+  let fStatus = 'all';
+  const liveStatus = d => !isLive(d) ? '' : hasSetlist(d) ? 'done' : 'wait';
+  const statusOk = d => fStatus === 'all' || liveStatus(d) === fStatus;
+  const statusTagHTML = d => ({ wait: '<span class="tag st-wait">確認待ち</span>', done: '<span class="tag st-done">入力済み</span>' })[liveStatus(d)] || '';
   const hasCostume = d => partsOf(d).some(p => p.costume);
   // チェキ未書き込み：行った（これからの日は除く）のにチェキが0枚の記録。チェキ会のみ・オンラインチェキも含む
   // ライブ名・会場の未記載（ver 5.14.0〜）：空文字・未設定・空白だけを「未記載」とする。ライブの記録だけ（チェキ会のみ・オンラインチェキは除く）
   const blankStr = v => !String(v ?? '').replace(/[\s　]+/g, '');
   const fillOk = d => fFill === 'all' || (fFill === 'nocheki' ? attended(d) && !d.noCheki && (d.date || '') <= todayStr() && !chekiSum(d)
-    : isLive(d) && (fFill === 'setlist' ? hasSetlist(d) : fFill === 'nosetlist' ? !hasSetlist(d) : fFill === 'noname' ? blankStr(d.liveName) : fFill === 'novenue' ? blankStr(d.venue) : !hasCostume(d)));
+    : isLive(d) && (fFill === 'setlist' ? hasSetlist(d) : fFill === 'nosetlist' ? !hasSetlist(d) : fFill === 'noname' ? blankStr(d.liveName) : fFill === 'novenue' ? venueMissing(d) : !hasCostume(d)));
   let fKind = 'all', fType = 'all', fFrom = '', fTo = '', fSong = '', fFirst = '', fLast = '', fVenue = '', fCostume = '', fMember = '';
   let lineupMap = new Map();        // key → 体制（名前・期間付き）
   let liveLineup = new Map();       // ライブID → 体制key
@@ -2227,6 +2243,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       const g = (d.group || '').trim();
       if (g) view.groups.add(g);
       if ((d.venue || '').trim()) view.venues.add(d.venue.trim());
+      partsOf(d).forEach(p => { if (p.venue) view.venues.add(p.venue); }); // ステージごとの会場も候補に入れる
       if ((d.liveType || '').trim()) view.liveTypes.add(d.liveType.trim());
       if (!g) return;
       partsOf(d).forEach(p => {
@@ -2244,10 +2261,18 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ライブ1件に複数のステージ（部）があるときは d.parts に入れる。1つだけなら従来どおり上の項目に入れる
   const emptyPart = () => ({ label: '', costume: '', setlist: '', chekiDetails: [], chekiTweets: [] });
   function partsOf(d) {
-    if (d && Array.isArray(d.parts) && d.parts.length) return d.parts.map(p => ({ ...(p.pid ? { pid: p.pid } : {}), label: p.label || '', costume: p.costume || '', setlist: p.setlist || '', chekiDetails: p.chekiDetails || [], chekiTweets: p.chekiTweets || [] }));
+    if (d && Array.isArray(d.parts) && d.parts.length) return d.parts.map(p => ({ ...(p.pid ? { pid: p.pid } : {}), label: p.label || '', ...(String(p.venue || '').trim() ? { venue: String(p.venue).trim() } : {}), costume: p.costume || '', setlist: p.setlist || '', chekiDetails: p.chekiDetails || [], chekiTweets: p.chekiTweets || [] }));
     return [{ label: '', costume: d?.costume || '', setlist: d?.setlist || '', chekiDetails: d?.chekiDetails || [], chekiTweets: d?.chekiTweets || [] }];
   }
   const isMulti = d => Array.isArray(d.parts) && d.parts.length > 1;
+  // ----- ステージごとの会場 -----
+  // parts[].venue にステージの会場を持つ（空・なしのときはライブ全体の会場 d.venue を使う）。
+  // venue のない古いステージは、今までどおりライブ全体の会場として扱う
+  const partVenue = (d, p) => String((p && p.venue) || '').trim() || String((d && d.venue) || '').trim();
+  const liveVenues = d => [...new Set(partsOf(d).map(p => partVenue(d, p)).filter(Boolean))];
+  const venueText = d => liveVenues(d).join('／');
+  // 会場未記載：会場が決まらないステージが1つでもある（ステージの会場も、ライブ全体の会場も空）
+  const venueMissing = d => partsOf(d).some(p => !partVenue(d, p).replace(/[\s　]+/g, ''));
   const partName = (p, i) => p.label || `ステージ${i + 1}`;
   // ----- ステージごとの「行った」（ver 5.11.0〜） -----
   // 個人の記録に partsAttended = { ステージの識別子: true/false } を持つ。識別子はステージの pid（作ったときに付ける。並べ替え・追加・削除でずれない）
@@ -2268,11 +2293,11 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   }
   // ステージの配列からライブを作り直す（上の項目は全ステージの合計を入れておく）
   function withParts(d, parts) {
-    parts = parts.map(p => ({ ...(p.pid ? { pid: p.pid } : {}), label: (p.label || '').trim(), costume: (p.costume || '').trim(), setlist: splitSongs(p.setlist).join('\n'), chekiDetails: p.chekiDetails || [], chekiTweets: p.chekiTweets || [] }));
+    parts = parts.map(p => ({ ...(p.pid ? { pid: p.pid } : {}), label: (p.label || '').trim(), ...(String(p.venue || '').trim() ? { venue: stdVenueExact(p.venue) || String(p.venue).trim() } : {}), costume: (p.costume || '').trim(), setlist: splitSongs(p.setlist).join('\n'), chekiDetails: p.chekiDetails || [], chekiTweets: p.chekiTweets || [] }));
     const { parts: _old, partsAttended: pa, goods: _goods, ...rest } = d; // goods は個人の別コレクションなので、ライブの記録には入れない（ver 5.19.0〜）
     if (parts.length <= 1) {
       const p = parts[0] || emptyPart();
-      return { ...rest, costume: p.costume, setlist: p.setlist, chekiDetails: p.chekiDetails, chekiTweets: p.chekiTweets };
+      return { ...rest, ...(p.venue ? { venue: p.venue } : {}), costume: p.costume, setlist: p.setlist, chekiDetails: p.chekiDetails, chekiTweets: p.chekiTweets };
     }
     const cheki = [];
     parts.forEach(p => p.chekiDetails.forEach(c => { const ex = cheki.find(x => x.name === c.name); if (ex) ex.count += c.count; else cheki.push({ name: c.name, count: c.count }); }));
@@ -3978,10 +4003,10 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // 絞り込みは「ライブ一覧」「ランキング」「振り返り」の3画面で別々に覚える（どれを変えても他に影響しない。初回は「すべて」から）
   let filterCtx = 'list';
   const filterStates = { list: null, ranking: null, look: null };
-  const captureFilters = () => ({ fYear, fGroup, fLineup, fAtt, fKind, fType, fFill, fFrom, fTo, fSong, fFirst, fLast, fVenue, fCostume, fMember });
+  const captureFilters = () => ({ fYear, fGroup, fLineup, fAtt, fKind, fType, fFill, fStatus, fFrom, fTo, fSong, fFirst, fLast, fVenue, fCostume, fMember });
   function applyFilters(s) {
-    ({ fYear, fGroup, fLineup, fAtt, fKind, fType, fFill, fFrom, fTo, fSong, fFirst, fLast, fVenue, fCostume, fMember } = s
-      || { fYear: 'all', fGroup: 'all', fLineup: 'all', fAtt: 'all', fKind: 'all', fType: 'all', fFill: 'all', fFrom: '', fTo: '', fSong: '', fFirst: '', fLast: '', fVenue: '', fCostume: '', fMember: '' });
+    ({ fYear, fGroup, fLineup, fAtt, fKind, fType, fFill, fStatus, fFrom, fTo, fSong, fFirst, fLast, fVenue, fCostume, fMember } = s
+      || { fYear: 'all', fGroup: 'all', fLineup: 'all', fAtt: 'all', fKind: 'all', fType: 'all', fFill: 'all', fStatus: 'all', fFrom: '', fTo: '', fSong: '', fFirst: '', fLast: '', fVenue: '', fCostume: '', fMember: '' });
     $('fromFilter').value = fFrom; $('toFilter').value = fTo;
     $('songFilter').value = fSong; $('firstSongFilter').value = fFirst; $('lastSongFilter').value = fLast; $('venueFilter').value = fVenue;
     $('costumeFilter').value = fCostume; $('memberFilter').value = fMember;
@@ -4093,6 +4118,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   const curGroup = () => F.group.value.trim();
   attachAutocomplete(F.type, () => [...view.liveTypes]);
   attachAutocomplete(F.venue, () => [...view.venues]);
+  attachAutocomplete($('partVenue'), () => [...view.venues]); // ステージごとの会場（候補はライブの会場と同じ）
   attachAutocomplete(F.group, () => [...view.groups]);
   attachAutocomplete(F.costume, () => gItems('costume', curGroup()));
   attachAutocomplete($('memberInput'), () => gItems('member', curGroup()).filter(m => !currentMembers.includes(m)), { onPick: addMember, onEnter: addMember });
@@ -5470,13 +5496,13 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ----- ステージ・部の切り替え -----
   function savePartFromForm() {
     const keep = formParts[activePart] || {};
-    formParts[activePart] = { ...(keep.pid ? { pid: keep.pid } : {}), ...(keep.att !== undefined ? { att: keep.att } : {}), label: $('partLabel').value.trim(), costume: F.costume.value.trim(), setlist: F.setlist.value,
+    formParts[activePart] = { ...(keep.pid ? { pid: keep.pid } : {}), ...(keep.att !== undefined ? { att: keep.att } : {}), label: $('partLabel').value.trim(), venue: $('partVenue').value.trim(), costume: F.costume.value.trim(), setlist: F.setlist.value,
       chekiDetails: clone(currentCheki), chekiTweets: clone(currentChekiTweets), goods: clone(currentGoods) };
   }
   function loadPartToForm(i) {
     activePart = Math.max(0, Math.min(i, formParts.length - 1));
     const p = formParts[activePart];
-    $('partLabel').value = p.label || ''; F.costume.value = p.costume || ''; F.setlist.value = p.setlist || '';
+    $('partLabel').value = p.label || ''; $('partVenue').value = p.venue || ''; F.costume.value = p.costume || ''; F.setlist.value = p.setlist || '';
     currentCheki = clone(p.chekiDetails || []); currentChekiTweets = clone(p.chekiTweets || []);
     currentGoods = clone(p.goods || []);
     renderCheki(); renderChekiTweets(); renderGoodsFormList(); renderCostumePreview(); renderPartTabs();
@@ -5518,6 +5544,10 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     (p.goods || []).forEach(g => { if (g._saved) formGoodsDeleted.add(g.id); }); // 保存したときにグッズも消す
     formParts.splice(activePart, 1);
     if (!formParts.length) formParts = [emptyPartSafe()];
+    if (formParts.length === 1 && formParts[0].venue) {
+      if (!F.venue.value.trim()) F.venue.value = formParts[0].venue;
+      formParts[0] = { ...formParts[0], venue: '' };
+    }
     if (formParts.length > 1) $('liveAttended').checked = formParts.some(p => p.att === undefined ? $('liveAttended').checked : p.att !== false);
     loadPartToForm(Math.min(activePart, formParts.length - 1));
   });
@@ -5853,7 +5883,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     savePartFromForm();
     // チェキは0枚（推しメンの空欄など）を捨てる。何も入っていないステージは捨てる
     const cleanParts = formParts.map(p => ({ ...p, chekiDetails: (p.chekiDetails || []).map(c => ({ name: c.name, count: parseInt(c.count, 10) || 0 })).filter(c => c.count > 0) }));
-    const parts = cleanParts.filter((p, i) => cleanParts.length === 1 || p.label || p.costume || splitSongs(p.setlist).length || p.chekiDetails.length || p.chekiTweets.length || (p.goods || []).some(g => String(g.name || '').trim()));
+    const parts = cleanParts.filter((p, i) => cleanParts.length === 1 || p.label || p.venue || p.costume || splitSongs(p.setlist).length || p.chekiDetails.length || p.chekiTweets.length || (p.goods || []).some(g => String(g.name || '').trim()));
     const kind = getKind(), live = kind === 'live';
     // ステージ別の「行った」：2ステージ以上のときだけ partsAttended を作る。pid のないステージには付ける（共有ライブで作った人以外は共有の内容を変えられないので付けない）
     let partsAtt = null;
@@ -6074,11 +6104,11 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const has = (v, q) => !q || norm(v).includes(norm(q));
     return liveData.filter(d => inScope(d) && (fAtt === 'all' || (fAtt === 'yes') === attended(d)) && (fYear === 'all' || (d.date || '').slice(0, 4) === fYear) && (fGroup === 'all' || (d.group || '').trim() === fGroup)
       && (fLineup === 'all' || liveLineup.get(d.id) === fLineup)
-      && (fKind === 'all' || kindOf(d) === fKind) && fillOk(d)
+      && (fKind === 'all' || kindOf(d) === fKind) && fillOk(d) && statusOk(d)
       && (fType === 'all' || (fType === '__none' ? !d.liveType : d.liveType === fType))
       && (!fFrom || (d.date || '') >= fFrom) && (!fTo || (d.date || '') <= fTo)
       && (!hideFuture || fFrom === fTo && fFrom || (d.date || '') <= todayStr())
-      && has(d.venue, fVenue) && (!fCostume || partsOf(d).some(p => has(p.costume, fCostume)))
+      && (!fVenue || liveVenues(d).some(v => has(v, fVenue))) && (!fCostume || partsOf(d).some(p => has(p.costume, fCostume)))
       && (!fSong || partsOf(d).some(p => splitSongs(p.setlist).some(x => has(x, fSong))))
       && (!fFirst || partsOf(d).some(p => { const ss = splitSongs(p.setlist); return ss.length && has(ss[0], fFirst); }))
       && (!fLast || partsOf(d).some(p => { const ss = splitSongs(p.setlist); return ss.length && has(ss[ss.length - 1], fLast); }))
@@ -6171,7 +6201,11 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const tt = splitTTMemo(d.memo);
     const ttUrl = tt ? tt.url : (d.timetreeId && d.timetreeCal ? `https://timetr.ee/p/${d.timetreeCal}/${d.timetreeId}` : '');
     const start = d.startTime || (tt ? ttBlockParts(tt).time : '');
-    const venueBody = row(`<b>${esc(d.venue || (k === 'online' ? 'オンライン（会場なし）' : '会場未記録'))}</b>${pref ? `（${esc(pref)}）` : ''}`)
+    // ステージごとの会場があるときは、ステージごとに会場を出す（空のステージはライブ全体の会場）
+    const prefOfV = v => v && typeof prefOf === 'function' ? prefOf(v, (typeof cand !== 'undefined' && cand && cand.venuePrefs) || {}) : '';
+    const venueBody = (multi && ps.some(p => p.venue)
+      ? ps.map((p, i) => { const v = partVenue(d, p), pr = prefOfV(v); return row(`<b>${esc(partName(p, i))}</b> ／ ${esc(v || '会場未記録')}${pr ? `（${esc(pr)}）` : ''}`); }).join('')
+      : row(`<b>${esc(d.venue || (k === 'online' ? 'オンライン（会場なし）' : '会場未記録'))}</b>${pref ? `（${esc(pref)}）` : ''}`))
       + (start ? row(`開演 ${esc(start)}`) : '')
       + (ttUrl ? row(`<a href="${esc(ttUrl)}" target="_blank" rel="noopener">TimeTreeの情報</a>`) : '');
     // チケット（自分の選択。未入力ならTimeTreeの説明文の候補を出す）
@@ -6301,9 +6335,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       <div class="meta">
         <span class="date">${esc(d.date)}</span>
         <span class="name">${esc(d.liveName || d.liveType || 'ライブ')}</span>${detailToggleHTML(d, deleted)}
-        <span class="sub">${scope === 'all' ? (attended(d) ? '<span class="tag att">行った</span>' : '<span class="tag noatt">行っていない</span>') : ''}${isLive(d) && !hasSetlist(d) ? '<span class="tag nosl">セトリ未記入</span>' : ''}${d.liveType ? `<span class="tag">${esc(d.liveType)}</span>` : ''}<span class="tag parts">${ps.length}ステージ</span><b>${esc(d.group || '—')}</b> ／ ${esc(d.venue || '会場未記録')}</span>
+        <span class="sub">${scope === 'all' ? (attended(d) ? '<span class="tag att">行った</span>' : '<span class="tag noatt">行っていない</span>') : ''}${statusTagHTML(d)}${d.liveType ? `<span class="tag">${esc(d.liveType)}</span>` : ''}<span class="tag parts">${ps.length}ステージ</span><b>${esc(d.group || '—')}</b> ／ ${esc(venueText(d) || '会場未記録')}</span>
         ${memberLine(d)}
-        ${ps.map((p, i) => `<div class="part-block"><span class="plabel">${esc(partName(p, i))}${isLive(d) ? (partAtt(d, p, i, ps) ? '<span class="tag att">行った</span>' : '<span class="tag noatt">行っていない</span>') : ''}${p.costume ? `<span class="note" style="font-weight:400;color:var(--muted)"> ／ 衣装: ${esc(p.costume)}</span>` : ''}</span>${partHTML(d, p, deleted, false)}${goodsLineHTML(d, i)}${deleted ? '' : `<div><button type="button" class="btn sm" data-act="cheki-part" data-id="${esc(d.id)}" data-part="${i}">＋このステージのチェキを追加</button></div>`}</div>`).join('')}
+        ${ps.map((p, i) => `<div class="part-block"><span class="plabel">${esc(partName(p, i))}${p.venue ? `<span class="note" style="font-weight:400;color:var(--muted)"> ／ 会場: ${esc(p.venue)}</span>` : ''}${isLive(d) ? (partAtt(d, p, i, ps) ? '<span class="tag att">行った</span>' : '<span class="tag noatt">行っていない</span>') : ''}${p.costume ? `<span class="note" style="font-weight:400;color:var(--muted)"> ／ 衣装: ${esc(p.costume)}</span>` : ''}</span>${partHTML(d, p, deleted, false)}${goodsLineHTML(d, i)}${deleted ? '' : `<div><button type="button" class="btn sm" data-act="cheki-part" data-id="${esc(d.id)}" data-part="${i}">＋このステージのチェキを追加</button></div>`}</div>`).join('')}
         ${goodsLineHTML(d, null)}
         ${deleted ? '' : ticketLineHTML(d)}
         ${deleted ? '' : moneyLineHTML(d)}
@@ -6341,7 +6375,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       <div class="meta">
         <span class="date">${esc(d.date)}</span>
         <span class="name">${esc(d.liveName || d.liveType || 'ライブ')}</span>${detailToggleHTML(d, deleted)}
-        <span class="sub">${scope === 'all' ? (attended(d) ? '<span class="tag att">行った</span>' : '<span class="tag noatt">行っていない</span>') : ''}${isLive(d) && !hasSetlist(d) ? '<span class="tag nosl">セトリ未記入</span>' : ''}${d.liveType ? `<span class="tag">${esc(d.liveType)}</span>` : ''}<b>${esc(d.group || '—')}</b> ／ ${esc(d.venue || '会場未記録')} ／ 衣装: ${esc(d.costume || '未記録')}</span>
+        <span class="sub">${scope === 'all' ? (attended(d) ? '<span class="tag att">行った</span>' : '<span class="tag noatt">行っていない</span>') : ''}${statusTagHTML(d)}${d.liveType ? `<span class="tag">${esc(d.liveType)}</span>` : ''}<b>${esc(d.group || '—')}</b> ／ ${esc(d.venue || '会場未記録')} ／ 衣装: ${esc(d.costume || '未記録')}</span>
         ${d.costume && !deleted && imgsOf(d.group, d.costume).length ? `<div class="thumbs">${imgsOf(d.group, d.costume).slice(0, 4).map(x => thumbTag(x, 'sm')).join('')}</div>` : ''}
         ${memberLine(d)}
         ${cheki ? `<span class="sub">チェキ: ${cheki}</span>` : d.noCheki ? '<span class="sub">チェキ: とらなかった</span>' : ''}
@@ -6823,7 +6857,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     });
     if (!name) name = names.find(Boolean) && same(names) ? names[0] : '';
     const parts = [];
-    L.forEach((d, i) => partsOf(d).forEach((p, j) => parts.push({ ...p, label: p.label ? `${labels[i]} ${p.label}`.trim() : labels[i] })));
+    L.forEach((d, i) => partsOf(d).forEach((p, j) => parts.push({ ...p, ...(!same(venues) && partVenue(d, p) ? { venue: partVenue(d, p) } : {}), label: p.label ? `${labels[i]} ${p.label}`.trim() : labels[i] })));
     const memo = [...new Set(L.map(d => d.memo).filter(Boolean))].join('\n');
     const first = L[0];
     const merged = withParts({ ...first, liveName: name, venue, liveType: L.map(d => d.liveType).find(Boolean) || '', memo, updatedAt: Date.now() }, parts);
@@ -6900,11 +6934,12 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     if (fType !== 'all' && fType !== '__none' && !types.includes(fType)) fType = 'all';
     setOptions('typeFilter', '<option value="all">すべて</option>' + types.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join('')
       + (liveData.some(d => !d.liveType) ? '<option value="__none">（未設定）</option>' : ''), fType);
-    $('kindFilter').value = fKind; $('attFilter').value = fAtt; $('fillFilter').value = fFill;
+    $('kindFilter').value = fKind; $('attFilter').value = fAtt; $('fillFilter').value = fFill; $('statusFilter').value = fStatus;
     const conds = [fAtt !== 'all' && (fAtt === 'yes' ? '行ったライブ' : '行っていないライブ'), fKind !== 'all' && KIND_LABEL[fKind], fYear !== 'all' && `${fYear}年`, fGroup !== 'all' && fGroup, fLineup !== 'all' && lineupMap.get(fLineup)?.short,
       fType !== 'all' && (fType === '__none' ? '種類未設定' : fType), (fFrom || fTo) && `${fmtDate(fFrom)}〜${fmtDate(fTo)}`,
       fSong && `曲「${fSong}」`, fFirst && `一曲目「${fFirst}」`, fLast && `締め曲「${fLast}」`, fVenue && `会場「${fVenue}」`, fCostume && `衣装「${fCostume}」`, fMember && `メンバー「${fMember}」`,
-      fFill !== 'all' && ({ setlist: 'セトリ書き込み済み', nosetlist: 'セトリ未書き込み', nocostume: '衣装 未書き込み', nocheki: 'チェキ未書き込み', noname: 'ライブ名 未記載', novenue: 'ライブ会場 未記載' })[fFill]].filter(Boolean);
+      fFill !== 'all' && ({ setlist: 'セトリ書き込み済み', nosetlist: 'セトリ未書き込み', nocostume: '衣装 未書き込み', nocheki: 'チェキ未書き込み', noname: 'ライブ名 未記載', novenue: 'ライブ会場 未記載' })[fFill],
+      fStatus !== 'all' && ({ wait: '確認待ち', done: '入力済み' })[fStatus]].filter(Boolean);
     $('filterSummary').textContent = (scope === 'all' ? '【グループ全体】' : '【自分が行ったライブ】') + (conds.length ? `条件: ${conds.join(' ／ ')}（${filtered().length}件）` : `すべて（${filtered().length}件）`);
     $('clearFilters').hidden = !conds.length;
     const ls = fGroup === 'all' ? [] : lineupsOfGroup(fGroup);
@@ -6919,6 +6954,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   $('typeFilter').addEventListener('change', e => { fType = e.target.value; renderView(); });
   $('kindFilter').addEventListener('change', e => { fKind = e.target.value; renderView(); });
   $('fillFilter').addEventListener('change', e => { fFill = e.target.value; renderView(); });
+  $('statusFilter').addEventListener('change', e => { fStatus = e.target.value; renderView(); });
   $('attFilter').addEventListener('change', e => { fAtt = e.target.value; renderView(); });
   $('fromFilter').addEventListener('change', e => { fFrom = e.target.value; renderView(); });
   $('toFilter').addEventListener('change', e => { fTo = e.target.value; renderView(); });
@@ -6940,7 +6976,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     $(id).addEventListener('change', apply);
   });
   $('clearFilters').addEventListener('click', () => {
-    fYear = fGroup = fLineup = fType = fKind = fAtt = fFill = 'all'; fFrom = fTo = fSong = fFirst = fLast = fVenue = fCostume = fMember = '';
+    fYear = fGroup = fLineup = fType = fKind = fAtt = fFill = fStatus = 'all'; fFrom = fTo = fSong = fFirst = fLast = fVenue = fCostume = fMember = '';
     ['fromFilter', 'toFilter', ...Object.keys(textFilters)].forEach(id => { $(id).value = ''; });
     renderView();
   });
@@ -7332,7 +7368,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const all = liveData.filter(d => d.group === g && attended(d)).sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || 0) - (a.createdAt || 0));
     const total = all.reduce((n, d) => n + partsOf(d).reduce((m, p) => m + countIn(p, person), 0), 0);
     let list = all.filter(d => year === 'all' || (d.date || '').startsWith(year));
-    if (q) list = list.filter(d => norm(`${d.liveName} ${d.venue} ${d.liveType} ${partsOf(d).map(p => p.label).join(' ')}`).includes(norm(q)));
+    if (q) list = list.filter(d => norm(`${d.liveName} ${venueText(d)} ${d.liveType} ${partsOf(d).map(p => p.label).join(' ')}`).includes(norm(q)));
     const anyMembers = list.some(d => (d.members || []).length);
     if (show === 'appear' && anyMembers) list = list.filter(d => !isLive(d) || (d.members || []).some(m => norm(m) === norm(person)) || partsOf(d).some(p => countIn(p, person)));
     if (show === 'has') list = list.filter(d => partsOf(d).some((p, i) => countIn(p, person) || bkEdits.has(bkKey(d.id, i))));
@@ -7714,7 +7750,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const m = new Map(), inc = v => { v = String(v || '').trim(); if (v) m.set(v, (m.get(v) || 0) + 1); };
     liveData.forEach(d => {
       if (k === 'groups') inc(d.group);
-      else if (k === 'venues') inc(d.venue);
+      else if (k === 'venues') liveVenues(d).forEach(inc);
       else if (k === 'liveTypes') inc(d.liveType);
       else if (d.group === g) {
         const ps = partsOf(d);
@@ -7884,7 +7920,11 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       if (k === 'groups' && F.has(d.group)) {
         n = { ...d, group: to };
         if (d.lineup) { const [lg, ms] = d.lineup.split('::'); if (F.has(lg)) n.lineup = to + '::' + (ms || ''); }
-      } else if (k === 'venues' && F.has(d.venue)) n = { ...d, venue: to };
+      } else if (k === 'venues' && (F.has(d.venue) || partsOf(d).some(p => F.has(p.venue)))) {
+        // ステージごとの会場も一緒に書き換える
+        n = { ...d, ...(F.has(d.venue) ? { venue: to } : {}) };
+        if (Array.isArray(d.parts)) n.parts = d.parts.map(p => F.has(p.venue) ? { ...p, venue: to } : p);
+      }
       else if (k === 'liveTypes' && F.has(d.liveType)) n = { ...d, liveType: to };
       else if (d.group === g) {
         // ステージごとに書き換える
@@ -9800,7 +9840,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     if (next) {
       const n = daysUntil(next.date);
       nb.dataset.go = next.date;
-      nb.innerHTML = `<span class="cd">${n === 0 ? '今日' : n === 1 ? '明日' : `あと${n}<small>日</small>`}</span><span class="nl"><span>${n === 0 ? '今日はライブの日' : '次のライブ'} ・ ${fmtDate(next.date)}（${wdOf(next.date)}）</span><b>${esc(next.liveName || next.liveType || KIND_LABEL[kindOf(next)])}</b><span>${esc(next.group || '')}${next.venue ? ` ・ ${esc(next.venue)}` : ''}</span></span>`;
+      nb.innerHTML = `<span class="cd">${n === 0 ? '今日' : n === 1 ? '明日' : `あと${n}<small>日</small>`}</span><span class="nl"><span>${n === 0 ? '今日はライブの日' : '次のライブ'} ・ ${fmtDate(next.date)}（${wdOf(next.date)}）</span><b>${esc(next.liveName || next.liveType || KIND_LABEL[kindOf(next)])}</b><span>${esc(next.group || '')}${venueText(next) ? ` ・ ${esc(venueText(next))}` : ''}</span></span>`;
     }
     renderTodayBar(all);
     renderOcDay(byDay);
@@ -9810,13 +9850,13 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const ps = partsOf(d), songs = ps.flatMap(p => splitSongs(p.setlist)), k = kindOf(d), ck = chekiSum(d);
     const tags = [ds > todayStr() ? '<span class="tag">これから</span>' : '', scope === 'all' ? (attended(d) ? '<span class="tag att">行った</span>' : '<span class="tag noatt">行っていない</span>') : '',
       d.liveType ? `<span class="tag">${esc(d.liveType)}</span>` : '', k !== 'live' ? `<span class="tag kind-${k}">${KIND_LABEL[k]}</span>` : '', ps.length > 1 ? `<span class="tag parts">${ps.length}ステージ</span>` : '',
-      k === 'live' && !songs.length && ds <= todayStr() ? '<span class="tag nosl">セトリ未記入</span>' : ''].join('');
+      statusTagHTML(d)].join('');
     // ver 5.29.4〜（Issue #85）: 要約文（会場・衣装・チェキ枚数・グッズ・チケット・お金）は詳細を開く前は表示し、詳細を開いたら消える（閉じたら戻る。setLiveDetail が data-card-summary を出し入れする。再描画時も開いているカードでは隠す）
     const costumes = [...new Set(ps.map(p => p.costume).filter(Boolean))];
     const gd = goodsOfLive(d.id);
     const tkd = ticketNorm(d.ticket);
     const mnr = (moneyNorm(d.money) || tkd || gd.length) ? moneyOfLive(d, { goodsList: gd }) : null;
-    const sub = [d.venue, costumes.length ? '衣装: ' + costumes.join('／') : '', ck ? `チェキ ${ck}枚` : (d.noCheki ? 'チェキなし' : ''), gd.length ? `グッズ ${gd.length}件 ${yen(goodsTotal(gd))}` : '', tkd ? `チケット ${tkd.name || ''}${tkd.price != null ? ' ' + ticketYen(tkd.price) : ''}`.trim() : '', moneyShown() && mnr && mnr.total ? `お金 ${yen(mnr.total)}` : ''].filter(Boolean).map(esc).join(' ・ ');
+    const sub = [venueText(d), costumes.length ? '衣装: ' + costumes.join('／') : '', ck ? `チェキ ${ck}枚` : (d.noCheki ? 'チェキなし' : ''), gd.length ? `グッズ ${gd.length}件 ${yen(goodsTotal(gd))}` : '', tkd ? `チケット ${tkd.name || ''}${tkd.price != null ? ' ' + ticketYen(tkd.price) : ''}`.trim() : '', moneyShown() && mnr && mnr.total ? `お金 ${yen(mnr.total)}` : ''].filter(Boolean).map(esc).join(' ・ ');
     const sumHidden = openDetailIds.has(d.id) ? ' hidden' : '';
     return `<article class="oc-item${scope === 'all' && !attended(d) ? ' noatt' : ''}" style="${gStyle(d.group)}" data-detail-card="${esc(d.id)}">
       <div class="row" style="align-items:center;gap:6px;flex-wrap:wrap"><span class="oc-g"><i></i>${esc(d.group || '—')}</span>${tags}</div>
@@ -9952,6 +9992,12 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.32.0', date: '2026/12/30', items: [
+      '確認待ちの「みんなが記録したもの」を、画面を開いた直後は閉じた状態にした（見出しをタップで開閉。見出しに件数）。自分の確認待ちは今までどおり開いたまま',
+      'フェスなど複数ステージのライブで、ステージごとに会場を入れられるようにした（記録フォームのステージ名の下。候補はいつもの会場リスト）。空欄のステージはライブ全体の会場を使う。ステージに会場のない古い記録は今までどおり表示・保存できる',
+      'ステージごとの会場は、ライブ一覧のカード・カレンダー・詳細・会場の絞り込み・「ライブ会場 未記載」・候補の管理（件数・名前の変更）にも反映する。「ステージごとに分ける」「同じ日のライブをまとめる」でも会場を引きつぐ',
+      'ライブ一覧（リスト・カレンダー）に「確認待ち」（黄）／「入力済み」（緑）のバッジを付けた（今までの「セトリ未記入」の代わり）。判定はセットリストが1曲以上あるか。絞り込みに「入力状況」（確認待ち／入力済み）を追加',
+    ] },
     { v: '5.31.1', date: '2026/12/30', items: [
       '確認待ちのカードに「自動承認できない理由」を表示するようにした（Issue #100）。未登録曲は曲名まで出し、理由が複数あれば複数出す。自動承認できるものは「自動承認できます」と出す',
       '理由はデータに書き込まず、表示のときに今の記録で判定する（曲を登録したり記録が増えたりすると理由が変わるため）。本体とUI試作版の両方に入れた',
