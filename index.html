@@ -160,14 +160,6 @@ input.count { width: 76px; }
 .ld-money { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 2px 14px; font-size: .88rem; color: var(--muted); }
 .ld-money .ld-total { font-weight: 700; color: var(--accent); }
 .ld-ops { display: flex; gap: 6px; flex-wrap: wrap; }
-/* ver 5.30.0〜：詳細のセットリスト・メモ・元の情報は折りたたみ（見出しに件数。1画面で見渡せるように） */
-.live-detail details.ld-fold { margin-top: 0; font-size: inherit; }
-.ld-fold > summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; list-style: none; cursor: pointer; color: inherit; padding: 2px 0; }
-.ld-fold > summary::-webkit-details-marker { display: none; }
-.ld-fold > summary h4 { margin: 0; min-width: 0; overflow-wrap: anywhere; }
-.ld-fold > summary::after { content: "開く ▼"; flex: none; font-size: .74rem; font-weight: 700; color: var(--accent); white-space: nowrap; }
-.ld-fold[open] > summary::after { content: "閉じる ▲"; }
-.ld-fold > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
 .tag { display: inline-block; font-size: 0.75rem; padding: 1px 8px; border-radius: 999px; background: var(--surface-2); color: var(--muted); margin-right: 4px; }
 .deleted .live { background: var(--surface-2); }
 
@@ -5728,14 +5720,6 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // 個人記録（チケット・チェキ・お金）は mergePersonal で自分の分だけが d に入っているので、ここでも自分の分だけが出る。
   // お金は表示設定（moneyShown）がオフのときは欄ごと出さない（チケットの種類・価格は既存のチケット行と同じく出す）。
   const openDetailIds = new Set();
-  // 詳細の中の折りたたみ（セットリスト・メモ・元の情報）の開閉状態。「ライブID:欄」で覚え、再描画しても勝手に閉じない
-  // （openDetailIds と同じ考え方。詳細そのものを閉じたら、そのライブの分は忘れて次は閉じた状態から）
-  const openFoldKeys = new Set();
-  document.addEventListener('toggle', e => {
-    const el = e.target;
-    if (!el || !el.matches || !el.matches('details[data-ld-fold]')) return;
-    if (el.open) openFoldKeys.add(el.dataset.ldFold); else openFoldKeys.delete(el.dataset.ldFold);
-  }, true);
   const detailToggleHTML = (d, deleted) => deleted ? ''
     : `<button type="button" class="detail-toggle" data-detail-toggle="${esc(d.id)}" aria-expanded="${openDetailIds.has(d.id)}">${openDetailIds.has(d.id) ? '詳細を閉じる ▴' : '詳細 ▾'}</button>`;
   // ================= ライブの削除（ver 5.28.0〜。Issue #74） =================
@@ -5788,8 +5772,6 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   function liveDetailHTML(d, opts = {}) {
     const ps = partsOf(d), k = kindOf(d), multi = ps.length > 1;
     const sec = (key, title, body) => `<section class="ld-sec" data-detail-sec="${key}"><h4>${title}</h4>${body}</section>`;
-    // 折りたたみの欄（ver 5.30.0〜）：最初は見出しと件数だけ。開閉状態は openFoldKeys で覚える
-    const fold = (key, title, body) => { const fk = `${d.id}:${key}`; return `<details class="ld-sec ld-fold" data-detail-sec="${key}" data-ld-fold="${esc(fk)}"${openFoldKeys.has(fk) ? ' open' : ''}><summary><h4>${title}</h4></summary>${body}</details>`; };
     const row = html => `<div class="ld-row">${html}</div>`;
     // 会場（都道府県・開演時刻・TimeTreeの情報への導線）
     const pref = d.venue && typeof prefOf === 'function' ? prefOf(d.venue, (typeof cand !== 'undefined' && cand && cand.venuePrefs) || {}) : '';
@@ -5857,22 +5839,14 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const memoRest = tt ? tt.rest : String(d.memo || '');
     const notes = typeof spaceNotesHTML === 'function' ? spaceNotesHTML(d) : '';
     const memoBody = (memoRest ? `<div class="memo">${linkify(memoRest)}</div>` : '') + notes;
-    // 見出しの件数：セットリストは曲数（ステージの合計）、メモ・元の情報はメモの有無・リンク（X・TimeTree等）の数・みんなのメモの人数
-    const songTotal = ps.reduce((n, p) => n + splitSongs(p.setlist).length, 0);
-    const setlistTitle = `セットリスト（${songTotal ? `${songTotal}曲` : k === 'live' ? '未記入' : 'なし'}）`;
-    const memoUrls = memoRest.match(/https?:\/\/[^\s<>"']+/g) || [];
-    const memoText = memoRest.replace(/https?:\/\/[^\s<>"']+/g, '').replace(/^\s*[^\n:：]{0,12}[:：]\s*$/gm, '').trim();
-    const othersN = Store.space && !d.personalOnly && k === 'live' ? Store.notes.filter(n => n.liveId === d.id && n.uid !== Store.uid).length : 0;
-    const memoCnt = [memoText ? 'メモあり' : '', memoUrls.length ? `リンク${memoUrls.length}件` : '', othersN ? `みんなのメモ${othersN}人` : ''].filter(Boolean).join('・');
-    const memoTitle = `メモ・元の情報${memoCnt ? `（${memoCnt}）` : ''}`;
     return sec('venue', '会場', venueBody)
       + sec('ticket', 'チケット', ticketBody)
       + sec('costume', '衣装', costumeBody)
       + sec('cheki', 'チェキ', chekiBody)
       + moneySec
       + (goods ? sec('goods', 'グッズ', goods) : '')
-      + fold('setlist', setlistTitle, setlistBody)
-      + (memoBody ? fold('memo', memoTitle, memoBody) : '')
+      + sec('setlist', 'セットリスト', setlistBody)
+      + (memoBody ? sec('memo', 'メモ・元の情報', memoBody) : '')
       + `<div class="ld-ops"><button type="button" class="btn sm primary" data-act="edit" data-id="${esc(d.id)}">記録する画面で編集</button>${diaryBtnsHTML(d)}${deleteBtnHTML(d)}</div>`;
   }
   function setLiveDetail(card, d, open) {
@@ -5894,7 +5868,6 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       if (mn && mn.hasFoodImage && moneyShown() && typeof FoodImg !== 'undefined') FoodImg.loadThumbForLive(d.id).then(refresh).catch(e => console.warn('ご飯の写真を読めませんでした', e));
     } else {
       openDetailIds.delete(d.id);
-      [...openFoldKeys].forEach(k => { if (k.startsWith(d.id + ':')) openFoldKeys.delete(k); });
       box.hidden = true;
       box.innerHTML = '';
     }
@@ -7745,11 +7718,12 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     /^(?:アンコール|encore|Encore|ENCORE)\s*\d{0,2}\s*[.．:：)）\-－\s]\s*(.+)$/,
     /^[0-9０-９]{1,2}\s*[.．:：)）、]\s*(.+)$/,
     /^[①-⑳㉑-㉟❶-❿➀-➉⓵-⓾]\s*(.+)$/,
-    /^[\-－・･●○◆◇■□▶▷►♪♫♬※*＊]\s*(.+)$/,
-    /^(?:🎵|🎶|🎤|💿)\s*(.+)$/,
+    /^[\-－・･●○◆◇■□▶▷►♪♫♬*]\s*(.+)$/,
+    /^(?:🎵|🎶|💿)\s*(.+)$/,
   ];
   // 曲名でない行（時刻・部・会場名・イベント名・案内文等）。判定と確定セトリの両方から除く（ver 5.16.0〜、第2弾 ver 5.18.0 で拡張）
-  const NOT_SONG = /^(?:MC|ＭＣ|SE|ＳＥ|トーク|自己紹介|アンコール|encore|EN|ＥＮ|特典会.*|物販.*|[0-9０-９]+部|前半|後半|出演時間|[0-9０-９]{1,2}[:：][0-9０-９]{2}(?:\s*[~〜～\-－]\s*[0-9０-９]{1,2}[:：][0-9０-９]{2})?(?:\s*[(（].*)?|ライブ\s*[0-9０-９]{1,2}[:：][0-9０-９]{2}.*|[0-9０-９]{1,2}[:：][0-9０-９]{2}開場.*|開場\s*[0-9０-９]{1,2}[:：][0-9０-９]{2}.*|🎤.*📸.*|.*チェキ会.*|.*参加ユニット|前売.*|ボトムライン|THE BOTTOM LINE|ReNY limited|NAGOYA ReNY limited|Zephyr\s*Hall|Lives FARM|Lives\s*Nagoya|Wonderland|徳川ステージ|戦国ステージ|長良川ステージ|木曽川ステージ|RAD\s*SUN|石川県教育会館ホール|TOKYO GIRLS GIRLS|Girl['’]?s\s*Bomb.*|Zepp\s*Shinjuku.*|ZeppDiverCity|ZeppDivercity|Spotify O-EAST|Spotify O-WEST|O-WEST|duo MUSIC EXCHANGE|DUO|WEST|Veats SHIBUYA|渋谷VIDENT|E\.L\.L|BOTAN STAGE|KIKU STAGE|品川ザ・グランドホール|GARDEN新木場FACTORY|名古屋城二之丸広場|サンシャインサカエ|SAMAJUN ステージ|ディアステージ|神田明神ホール|西武新宿駅 PePe前広場|BUZZ LIVE渋谷|BIG CAT|CCOクリエイティブセンター|丘の下STAGE|チューリップSTAGE|肉フェス|イナズマフードGP|FESTIVAL|アイドル甲子園|GIRLS BOX VOL\.[0-9]+|ジャムムFes [0-9]+|Appare!HALLOWEEN.*|dot yell fes.*|TOKYO GIRLS GIRLS X'mas!!.*|ワンダーウィード.*|冒頭.*握手会.*|サイン・宛名のみ|本券のみ.*|使用済み.*|その他スタッフ判断.*|会場現地での当日券.*|20歳未満の入場不可.*|ご入場時に顔写真付き.*|与田・七瀬のみ出演|明日\(1\/7\).*|本日.*まで🚨|なみけしは.*あたりから|ライブ鬼リピ.*|この夏激推し新曲|[0-9]+\/[0-9]+ ReNY limited)$/i;
+  // ※で始まる注記行、🎤（出演時刻）・📸（特典会）等の案内記号で始まる行、記号・絵文字だけの行も曲ではない（ver 5.29.8〜、Issue #93。FES☆TIVEの投稿で案内文がセトリに混ざったため）
+  const NOT_SONG = /^(?:※.*|＊.*|🎤.*|📸.*|⏰.*|🗓.*|📅.*|📆.*|🎫.*|MC|ＭＣ|SE|ＳＥ|トーク|自己紹介|アンコール|encore|EN|ＥＮ|特典会.*|物販.*|[0-9０-９]+部|前半|後半|出演時間|[0-9０-９]{1,2}[:：][0-9０-９]{2}(?:\s*[~〜～\-－]\s*[0-9０-９]{1,2}[:：][0-9０-９]{2})?(?:\s*[(（].*)?|ライブ\s*[0-9０-９]{1,2}[:：][0-9０-９]{2}.*|[0-9０-９]{1,2}[:：][0-9０-９]{2}開場.*|開場\s*[0-9０-９]{1,2}[:：][0-9０-９]{2}.*|🎤.*📸.*|.*チェキ会.*|.*参加ユニット|前売.*|ボトムライン|THE BOTTOM LINE|ReNY limited|NAGOYA ReNY limited|Zephyr\s*Hall|Lives FARM|Lives\s*Nagoya|Wonderland|徳川ステージ|戦国ステージ|長良川ステージ|木曽川ステージ|RAD\s*SUN|石川県教育会館ホール|TOKYO GIRLS GIRLS|Girl['’]?s\s*Bomb.*|Zepp\s*Shinjuku.*|ZeppDiverCity|ZeppDivercity|Spotify O-EAST|Spotify O-WEST|O-WEST|duo MUSIC EXCHANGE|DUO|WEST|Veats SHIBUYA|渋谷VIDENT|E\.L\.L|BOTAN STAGE|KIKU STAGE|品川ザ・グランドホール|GARDEN新木場FACTORY|名古屋城二之丸広場|サンシャインサカエ|SAMAJUN ステージ|ディアステージ|神田明神ホール|西武新宿駅 PePe前広場|BUZZ LIVE渋谷|BIG CAT|CCOクリエイティブセンター|丘の下STAGE|チューリップSTAGE|肉フェス|イナズマフードGP|FESTIVAL|アイドル甲子園|GIRLS BOX VOL\.[0-9]+|ジャムムFes [0-9]+|Appare!HALLOWEEN.*|dot yell fes.*|TOKYO GIRLS GIRLS X'mas!!.*|ワンダーウィード.*|冒頭.*握手会.*|サイン・宛名のみ|本券のみ.*|使用済み.*|その他スタッフ判断.*|会場現地での当日券.*|20歳未満の入場不可.*|ご入場時に顔写真付き.*|与田・七瀬のみ出演|明日\(1\/7\).*|本日.*まで🚨|なみけしは.*あたりから|ライブ鬼リピ.*|この夏激推し新曲|[0-9]+\/[0-9]+ ReNY limited|[^\p{L}\p{N}\s]+)$/iu;
   const HEADER_RE = /(セトリ|セットリスト|set\s*list)/i;
   const WEEKDAY_RE = /[(（][月火水木金土日祝・]+[)）]/g;
   const LABELS = {
@@ -8066,6 +8040,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const songLines = [];
     lines.forEach((l, i) => {
       if (used.has(i)) return;
+      if (NOT_SONG.test(l)) { used.add(i); return; } // ※注記・🎤等の案内行は番号が付いていても曲にしない（Issue #93）
       for (const re of SONG_PATTERNS) {
         const m = l.match(re);
         if (!m) continue;
@@ -8079,9 +8054,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     else {
       // 番号が付いていない場合: 既存曲と一致する行、または「/」「→」区切りの行
       lines.forEach((l, i) => {
-        if (used.has(i)) return;
+        if (used.has(i) || NOT_SONG.test(l)) return;
         const parts = l.split(/\s*(?:\/|／|→|⇒|＞)\s*/).map(stripBrackets).filter(Boolean);
-        if (parts.length >= 3) { parts.forEach(p => r.songs.push(canonical(p, knownSongs) || p)); used.add(i); return; }
+        if (parts.length >= 3) { parts.filter(p => !NOT_SONG.test(p)).forEach(p => r.songs.push(canonical(p, knownSongs) || p)); used.add(i); return; }
         const c = canonical(stripBrackets(l), knownSongs);
         if (c) { r.songs.push(c); used.add(i); }
       });
@@ -8517,7 +8492,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const out = [];
     String(text || '').split(/\r?\n/).forEach(rawLine => {
       let line = ocrCleanLine(rawLine);
-      if (!line) return;
+      if (!line || NOT_SONG.test(line)) return; // ※注記・🎤等の案内行は曲候補にしない（Issue #93）
       let numbered = false;
       for (const re of SONG_PATTERNS) { const m = line.match(re); if (m && m[1]) { line = m[1].trim(); numbered = true; break; } }
       line = stripBrackets(line.replace(/^[・･●○◆◇■□▶▷►♪♫♬※*＊\-－]+\s*/, ''));
@@ -9550,13 +9525,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   const setDay = ds => { fFrom = fTo = ds; $('fromFilter').value = $('toFilter').value = ds; if (ds) { fYear = 'all'; ocSel = ds; calMonth = ds.slice(0, 7); } renderView(); };
   $('calClear').addEventListener('click', () => setDay(''));
   // ver 5.12.0〜：ライブを「ライブ記録」で見せる（その日のカレンダー／リストの位置へ移動）。推しメンタブ・記録フォームの保存後から使う
-  // opts.scopeAll: ライブ記録に移ったあと「グループ全体」に切り替える（ほかの人の記録を見るとき）
-  // opts.openDetail: 移ったあと、そのカードの詳細を開き、詳細ごと画面に収まるようにカードの先頭へ寄せる（ver 5.30.0〜）
-  // 先に showTab('list') してから日付・表示を変える（先に setDay すると、直前のランキング／振り返り側の絞り込み条件に日付が保存されてしまうため）
-  function focusLive(id, quiet, opts = {}) {
+  function focusLive(id, quiet) {
     const d = liveData.find(x => x.id === id);
     showTab('list');
-    if (opts.scopeAll && scope !== 'all') setScope('all');
     if (!d || !d.date) return;
     calMonth = d.date.slice(0, 7); ocSel = d.date;
     if ((fFrom && d.date < fFrom) || (fTo && d.date > fTo)) setDay(d.date); else renderView();
@@ -9565,15 +9536,8 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     if (lview === 'list' && pg && pg.items) { const i = pg.items.findIndex(x => x.id === id); if (i >= pg.n) { pg.n = Math.ceil((i + 1) / PAGE_SIZE) * PAGE_SIZE; renderList(); } }
     setTimeout(() => {
       const root = lview === 'list' ? $('liveDataList') : $('ocDay');
-      const b = root && root.querySelector(`[data-act="edit"][data-id="${CSS.escape(id)}"]`);
-      const el = (root && root.querySelector(`[data-detail-card="${CSS.escape(id)}"]`)) || (b && b.closest('article'));
-      if (el && opts.openDetail && el.matches('[data-detail-card]')) {
-        if (!openDetailIds.has(d.id) || el.querySelector('[data-detail-box]')?.hidden) setLiveDetail(el, d, true);
-        // 上のヘッダー（スマホ幅では下のタブも）に隠れないよう、カードの先頭を画面の上端の少し下に合わせる
-        const top = document.querySelector('.top'), headH = top ? top.getBoundingClientRect().height : 0;
-        window.scrollTo({ top: Math.max(0, window.scrollY + el.getBoundingClientRect().top - headH - 8), behavior: 'smooth' });
-        el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1800);
-      } else if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1800); }
+      const b = root && root.querySelector(`[data-act="edit"][data-id="${CSS.escape(id)}"]`), el = b && b.closest('article');
+      if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1800); }
       else { if (root) root.scrollIntoView({ behavior: 'smooth', block: 'start' }); if (!quiet) toast('このライブは、いまの表示の条件（自分が行ったライブ・グループのボタン・絞り込み）では出ていません'); }
     }, 60);
   }
@@ -9619,9 +9583,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
-    { v: '5.30.0', date: '2026/12/30', items: [
-      '確認待ちの「みんなが記録したもの」「承認済み」の「見る」で、そのライブのカードへ直接移って詳細を開くようにした（グループ全体に切り替え。今の表示の条件で出ていないときはお知らせ。削除済みのライブは今までどおり「削除済み」）',
-      'ライブの詳細を1画面で見渡せるように、セットリストと「メモ・元の情報」（X・TimeTreeのリンクや本文、みんなのメモ）を折りたたみにした。見出しに曲数・リンク数などを出し、タップで開く。会場・チケット・衣装・チェキ・お金は今までどおり開いたまま。開いた欄は再描画しても閉じない',
+    { v: '5.29.8', date: '2026/12/30', items: [
+      'FES☆TIVEのツイートで、※で始まる注記行や🎤・📸等の記号で始まる案内行（出演時刻・特典会など）、記号・絵文字だけの行をセトリとして認識しないようにした（Issue #93）。番号が付いていても案内行は曲に入れない。🎵等の箇条書きで書かれた曲や、記号を含む曲名は今までどおり',
+      '既にある確認待ちの項目は書き換えていない。案内行が記号付きのまま入っている項目は、再チェック・確定のときにその行が除かれる。記号を外した文だけが入っている項目は、手で直す必要がある',
     ] },
     { v: '5.29.7', date: '2026/12/26', items: [
       'UI試作版（idol-live-design.pages.dev）でもホーム画面のアプリからGoogleログインできるようにした（Issue #88）：アクセス元ドメインに合わせて認証の経路（authDomain）を切り替える。本体とUI試作版は別プロジェクトだが、同じリポジトリの /__/auth/* プロキシが両方に効く',
@@ -10671,7 +10635,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
           const m = l.match(re);
           if (!m) continue;
           const x = stripBrackets(m[1].replace(/[#＃]\S+/g, '').trim());
-          if (x && !NOT_SONG.test(x)) { count++; keys.add(norm(normSong(x))); keys.add(norm(normSong(canonical(x, known) || x))); }
+          if (x && !NOT_SONG.test(l) && !NOT_SONG.test(x)) { count++; keys.add(norm(normSong(x))); keys.add(norm(normSong(canonical(x, known) || x))); }
           break;
         }
       }
@@ -11787,10 +11751,12 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     if (ok) { Store.dismissLogs([ok.dataset.logok]); toast('確認済みにしました'); return; }
     if (view) {
       const l = Store.logs.find(x => x.id === view.dataset.logview);
-      if (!l || !liveData.some(x => x.id === l.liveId)) return; // 削除済みは何もしない（「削除済み」表示のまま）
-      // ver 5.30.0〜：そのライブのカードへ直接移って詳細を開く（focusLive が先にライブ記録へ切り替えるので、
-      // ランキング／振り返り側の絞り込み条件に日付が保存される不具合は起きない）
-      focusLive(l.liveId, false, { scopeAll: true, openDetail: true });
+      if (!l) return;
+      // 先にライブ一覧へ切り替えてから日付を設定する。先に setDay すると、直前に見ていた
+      // ランキング／振り返り側の絞り込み条件として日付が保存され、ライブ一覧がその日に絞られない
+      showTab('list');
+      if (scope !== 'all') setScope('all');
+      calMonth = (l.date || '').slice(0, 7); setDay(l.date);
     }
   });
 
@@ -11835,8 +11801,10 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     if (ok) { Store.dismissLogs([ok.dataset.apprOk]); toast('確認済みにしました'); return; }
     if (view) {
       const l = Store.logs.find(x => x.id === view.dataset.apprview);
-      if (!l || !liveData.some(x => x.id === l.liveId)) return; // 削除済みは何もしない
-      focusLive(l.liveId, false, { scopeAll: true, openDetail: true }); // ver 5.30.0〜：そのライブの詳細へ直接
+      if (!l) return;
+      showTab('list');
+      if (scope !== 'all') setScope('all');
+      calMonth = (l.date || '').slice(0, 7); setDay(l.date);
     }
   });
 

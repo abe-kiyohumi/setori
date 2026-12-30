@@ -7987,11 +7987,12 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     /^(?:アンコール|encore|Encore|ENCORE)\s*\d{0,2}\s*[.．:：)）\-－\s]\s*(.+)$/,
     /^[0-9０-９]{1,2}\s*[.．:：)）、]\s*(.+)$/,
     /^[①-⑳㉑-㉟❶-❿➀-➉⓵-⓾]\s*(.+)$/,
-    /^[\-－・･●○◆◇■□▶▷►♪♫♬※*＊]\s*(.+)$/,
-    /^(?:🎵|🎶|🎤|💿)\s*(.+)$/,
+    /^[\-－・･●○◆◇■□▶▷►♪♫♬*]\s*(.+)$/,
+    /^(?:🎵|🎶|💿)\s*(.+)$/,
   ];
   // 曲名でない行（時刻・部・会場名・イベント名・案内文等）。判定と確定セトリの両方から除く（ver 5.16.0〜、第2弾 ver 5.18.0 で拡張）
-  const NOT_SONG = /^(?:MC|ＭＣ|SE|ＳＥ|トーク|自己紹介|アンコール|encore|EN|ＥＮ|特典会.*|物販.*|[0-9０-９]+部|前半|後半|出演時間|[0-9０-９]{1,2}[:：][0-9０-９]{2}(?:\s*[~〜～\-－]\s*[0-9０-９]{1,2}[:：][0-9０-９]{2})?(?:\s*[(（].*)?|ライブ\s*[0-9０-９]{1,2}[:：][0-9０-９]{2}.*|[0-9０-９]{1,2}[:：][0-9０-９]{2}開場.*|開場\s*[0-9０-９]{1,2}[:：][0-9０-９]{2}.*|🎤.*📸.*|.*チェキ会.*|.*参加ユニット|前売.*|ボトムライン|THE BOTTOM LINE|ReNY limited|NAGOYA ReNY limited|Zephyr\s*Hall|Lives FARM|Lives\s*Nagoya|Wonderland|徳川ステージ|戦国ステージ|長良川ステージ|木曽川ステージ|RAD\s*SUN|石川県教育会館ホール|TOKYO GIRLS GIRLS|Girl['’]?s\s*Bomb.*|Zepp\s*Shinjuku.*|ZeppDiverCity|ZeppDivercity|Spotify O-EAST|Spotify O-WEST|O-WEST|duo MUSIC EXCHANGE|DUO|WEST|Veats SHIBUYA|渋谷VIDENT|E\.L\.L|BOTAN STAGE|KIKU STAGE|品川ザ・グランドホール|GARDEN新木場FACTORY|名古屋城二之丸広場|サンシャインサカエ|SAMAJUN ステージ|ディアステージ|神田明神ホール|西武新宿駅 PePe前広場|BUZZ LIVE渋谷|BIG CAT|CCOクリエイティブセンター|丘の下STAGE|チューリップSTAGE|肉フェス|イナズマフードGP|FESTIVAL|アイドル甲子園|GIRLS BOX VOL\.[0-9]+|ジャムムFes [0-9]+|Appare!HALLOWEEN.*|dot yell fes.*|TOKYO GIRLS GIRLS X'mas!!.*|ワンダーウィード.*|冒頭.*握手会.*|サイン・宛名のみ|本券のみ.*|使用済み.*|その他スタッフ判断.*|会場現地での当日券.*|20歳未満の入場不可.*|ご入場時に顔写真付き.*|与田・七瀬のみ出演|明日\(1\/7\).*|本日.*まで🚨|なみけしは.*あたりから|ライブ鬼リピ.*|この夏激推し新曲|[0-9]+\/[0-9]+ ReNY limited)$/i;
+  // ※で始まる注記行、🎤（出演時刻）・📸（特典会）等の案内記号で始まる行、記号・絵文字だけの行も曲ではない（ver 5.29.8〜、Issue #93。FES☆TIVEの投稿で案内文がセトリに混ざったため）
+  const NOT_SONG = /^(?:※.*|＊.*|🎤.*|📸.*|⏰.*|🗓.*|📅.*|📆.*|🎫.*|MC|ＭＣ|SE|ＳＥ|トーク|自己紹介|アンコール|encore|EN|ＥＮ|特典会.*|物販.*|[0-9０-９]+部|前半|後半|出演時間|[0-9０-９]{1,2}[:：][0-9０-９]{2}(?:\s*[~〜～\-－]\s*[0-9０-９]{1,2}[:：][0-9０-９]{2})?(?:\s*[(（].*)?|ライブ\s*[0-9０-９]{1,2}[:：][0-9０-９]{2}.*|[0-9０-９]{1,2}[:：][0-9０-９]{2}開場.*|開場\s*[0-9０-９]{1,2}[:：][0-9０-９]{2}.*|🎤.*📸.*|.*チェキ会.*|.*参加ユニット|前売.*|ボトムライン|THE BOTTOM LINE|ReNY limited|NAGOYA ReNY limited|Zephyr\s*Hall|Lives FARM|Lives\s*Nagoya|Wonderland|徳川ステージ|戦国ステージ|長良川ステージ|木曽川ステージ|RAD\s*SUN|石川県教育会館ホール|TOKYO GIRLS GIRLS|Girl['’]?s\s*Bomb.*|Zepp\s*Shinjuku.*|ZeppDiverCity|ZeppDivercity|Spotify O-EAST|Spotify O-WEST|O-WEST|duo MUSIC EXCHANGE|DUO|WEST|Veats SHIBUYA|渋谷VIDENT|E\.L\.L|BOTAN STAGE|KIKU STAGE|品川ザ・グランドホール|GARDEN新木場FACTORY|名古屋城二之丸広場|サンシャインサカエ|SAMAJUN ステージ|ディアステージ|神田明神ホール|西武新宿駅 PePe前広場|BUZZ LIVE渋谷|BIG CAT|CCOクリエイティブセンター|丘の下STAGE|チューリップSTAGE|肉フェス|イナズマフードGP|FESTIVAL|アイドル甲子園|GIRLS BOX VOL\.[0-9]+|ジャムムFes [0-9]+|Appare!HALLOWEEN.*|dot yell fes.*|TOKYO GIRLS GIRLS X'mas!!.*|ワンダーウィード.*|冒頭.*握手会.*|サイン・宛名のみ|本券のみ.*|使用済み.*|その他スタッフ判断.*|会場現地での当日券.*|20歳未満の入場不可.*|ご入場時に顔写真付き.*|与田・七瀬のみ出演|明日\(1\/7\).*|本日.*まで🚨|なみけしは.*あたりから|ライブ鬼リピ.*|この夏激推し新曲|[0-9]+\/[0-9]+ ReNY limited|[^\p{L}\p{N}\s]+)$/iu;
   const HEADER_RE = /(セトリ|セットリスト|set\s*list)/i;
   const WEEKDAY_RE = /[(（][月火水木金土日祝・]+[)）]/g;
   const LABELS = {
@@ -8308,6 +8309,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const songLines = [];
     lines.forEach((l, i) => {
       if (used.has(i)) return;
+      if (NOT_SONG.test(l)) { used.add(i); return; } // ※注記・🎤等の案内行は番号が付いていても曲にしない（Issue #93）
       for (const re of SONG_PATTERNS) {
         const m = l.match(re);
         if (!m) continue;
@@ -8321,9 +8323,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     else {
       // 番号が付いていない場合: 既存曲と一致する行、または「/」「→」区切りの行
       lines.forEach((l, i) => {
-        if (used.has(i)) return;
+        if (used.has(i) || NOT_SONG.test(l)) return;
         const parts = l.split(/\s*(?:\/|／|→|⇒|＞)\s*/).map(stripBrackets).filter(Boolean);
-        if (parts.length >= 3) { parts.forEach(p => r.songs.push(canonical(p, knownSongs) || p)); used.add(i); return; }
+        if (parts.length >= 3) { parts.filter(p => !NOT_SONG.test(p)).forEach(p => r.songs.push(canonical(p, knownSongs) || p)); used.add(i); return; }
         const c = canonical(stripBrackets(l), knownSongs);
         if (c) { r.songs.push(c); used.add(i); }
       });
@@ -8759,7 +8761,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const out = [];
     String(text || '').split(/\r?\n/).forEach(rawLine => {
       let line = ocrCleanLine(rawLine);
-      if (!line) return;
+      if (!line || NOT_SONG.test(line)) return; // ※注記・🎤等の案内行は曲候補にしない（Issue #93）
       let numbered = false;
       for (const re of SONG_PATTERNS) { const m = line.match(re); if (m && m[1]) { line = m[1].trim(); numbered = true; break; } }
       line = stripBrackets(line.replace(/^[・･●○◆◇■□▶▷►♪♫♬※*＊\-－]+\s*/, ''));
@@ -9806,6 +9808,10 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.29.8', date: '2026/12/30', items: [
+      'FES☆TIVEのツイートで、※で始まる注記行や🎤・📸等の記号で始まる案内行（出演時刻・特典会など）、記号・絵文字だけの行をセトリとして認識しないようにした（Issue #93）。番号が付いていても案内行は曲に入れない。🎵等の箇条書きで書かれた曲や、記号を含む曲名は今までどおり',
+      '既にある確認待ちの項目は書き換えていない。案内行が記号付きのまま入っている項目は、再チェック・確定のときにその行が除かれる。記号を外した文だけが入っている項目は、手で直す必要がある',
+    ] },
     { v: '5.29.7', date: '2026/12/26', items: [
       'UI試作版（idol-live-design.pages.dev）でもホーム画面のアプリからGoogleログインできるようにした（Issue #88）：アクセス元ドメインに合わせて認証の経路（authDomain）を切り替える。本体とUI試作版は別プロジェクトだが、同じリポジトリの /__/auth/* プロキシが両方に効く',
       'この変更を有効にするには、Google Cloud側で承認済みリダイレクトURIに https://idol-live-design.pages.dev/__/auth/handler を追加する設定が先に必要（本体分は追加済み）。メールログインの仕組みは変えていない',
@@ -10854,7 +10860,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
           const m = l.match(re);
           if (!m) continue;
           const x = stripBrackets(m[1].replace(/[#＃]\S+/g, '').trim());
-          if (x && !NOT_SONG.test(x)) { count++; keys.add(norm(normSong(x))); keys.add(norm(normSong(canonical(x, known) || x))); }
+          if (x && !NOT_SONG.test(l) && !NOT_SONG.test(x)) { count++; keys.add(norm(normSong(x))); keys.add(norm(normSong(canonical(x, known) || x))); }
           break;
         }
       }
