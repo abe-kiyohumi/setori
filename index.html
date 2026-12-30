@@ -496,6 +496,8 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
   .pend ol { margin: 4px 0 0; padding-left: 1.8em; font-size: .9rem; }
   .pend .tw a { color: var(--accent); font-size: .85rem; word-break: break-all; }
   .pend .why { font-size: .8rem; color: var(--muted); }
+  .pend .audit-why { display: block; font-size: .82rem; color: var(--warn); overflow-wrap: anywhere; }
+  .pend .audit-why.ok { color: var(--ok); }
   .pend.rejected { border-left-color: var(--line); background: var(--surface-2); }
   .edit-floats { position: fixed; right: 0; top: 30%; z-index: 41; display: flex; flex-direction: column; gap: 8px; }
   .edit-floats[hidden] { display: none; }
@@ -9780,6 +9782,10 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.31.1', date: '2026/12/30', items: [
+      '確認待ちのカードに「自動承認できない理由」を表示するようにした（Issue #100）。未登録曲は曲名まで出し、理由が複数あれば複数出す。自動承認できるものは「自動承認できます」と出す',
+      '理由はデータに書き込まず、表示のときに今の記録で判定する（曲を登録したり記録が増えたりすると理由が変わるため）。本体とUI試作版の両方に入れた',
+    ] },
     { v: '5.31.0', date: '2026/12/30', items: [
       '機内モード（通信なし）でも記録を見られるようにした（Issue #97）。ログイン済みの端末では、ページとFirebaseの部品を端末に保存するようになり、通信がなくても起動して保存済みの記録を表示できる（一度オンラインで開いておく必要がある）',
       'ログインなしの「ゲストとして記録を見る」を追加。ログイン中に共有記録だけ（セトリ・会場・衣装など）をこの端末に保存しておき、未ログインでもライブ一覧とランキングを読み取り専用で見られる。行った・メモ・チェキ・チケット・お金・グッズ・日記などの個人記録は保存されず、ゲストでは変更もできない。保存した記録はログイン画面から消せる',
@@ -10423,6 +10429,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
         ${(p.tweets || []).length ? `<div class="tw">${p.tweets.map(x => `<div><a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.account ? '@' + x.account : 'ツイート')}${x.date ? ' ' + esc(fmtDate(x.date)) : ''}</a></div>`).join('')}</div>` : ''}
         ${Array.isArray(p.infoTweets) && p.infoTweets.length ? `<div class="tw">${p.infoTweets.filter(x => x && x.url).map(x => `<div>ライブ情報の元：<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.date ? mdOf(x.date) + 'の投稿' : '投稿')}</a></div>`).join('')}</div>` : ''}
         ${pendSrcFoldHTML(p)}
+        ${rejected ? '' : pendReasonHTML(p)}
         ${p.reason ? `<span class="why">見つけた理由: ${esc(p.reason)}</span>` : ''}
         <div class="row">${btns}</div>
       </article>`;
@@ -10939,6 +10946,49 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     if (nm.length === 1 && (!vn.length || vn.includes(nm[0]))) return out('existing', nm[0], 'name');
     if (!nm.length && vn.length === 1) return out('existing', vn[0], 'venue');
     return out('ambiguous');
+  }
+  // 確認待ちカードに出す「自動承認できない理由」（ver 5.31.1〜、Issue #100）。
+  // 理由は曲の登録や記録の追加で変わるため、データには書かず表示のときに判定する。
+  // 索引と判定結果は、ライブ・確認待ちの配列が差し替わるまで使い回す（表示のたびに全件判定しない）。
+  let pendAuditCache = null;
+  function pendAudit(p) {
+    if (!pendAuditCache || pendAuditCache.live !== liveData || pendAuditCache.pend !== pendingData || pendAuditCache.del !== deletedLiveData)
+      pendAuditCache = { live: liveData, pend: pendingData, del: deletedLiveData, ix: auditIndex(), rows: new Map() };
+    if (!pendAuditCache.rows.has(p.id)) {
+      try { pendAuditCache.rows.set(p.id, auditOne(p, pendAuditCache.ix)); }
+      catch (e) { pendAuditCache.rows.set(p.id, null); }
+    }
+    return pendAuditCache.rows.get(p.id);
+  }
+  function pendReasonText(row) {
+    if (!row) return '';
+    if (row.ok) return '自動承認できます';
+    const q = s => `『${s}』`;
+    const text = {
+      'empty-setlist': 'セトリが入っていません',
+      'too-few-songs': `曲が${row.songCount}曲しかありません（2曲以上必要）`,
+      'invalid-date': '日付かグループが決まっていません',
+      'future-date': '未来の日付になっています',
+      'no-source': '元のツイートがありません',
+      'unregistered-account': '登録されていないアカウントのツイートが混ざっています',
+      'target-deleted': '対応するライブが削除されています',
+      'target-mismatch': '対応するライブの日付・グループが合っていません',
+      'ambiguous-target': '同じ日の候補が複数あり、どのライブか決められません',
+      'multi-live-tweet': '1つのツイートに別々のライブのセトリが混ざっています',
+      'existing-setlist': '記録済みのライブに既にセトリがあります',
+      'stage-mismatch': '記録済みライブとステージ（部）の数が違います',
+      'no-permission': 'この記録を変更できる権限がありません',
+      'multi-tweet-dates': '出典ツイートの日付が複数あり、ライブ日付を決められません',
+      'duplicate-pending': 'ほかの確認待ちと重なっています',
+      'unknown-songs': `未登録曲があります: ${(row.unknownSongs || []).map(q).join('')}`,
+      'rejected': '却下済みです',
+    };
+    const list = (row.reasons || []).map(r => text[r] || '自動承認の条件を満たしていません');
+    return list.length ? `自動承認できない理由: ${[...new Set(list)].join('／')}` : '';
+  }
+  function pendReasonHTML(p) {
+    const s = pendReasonText(pendAudit(p));
+    return s ? `<span class="audit-why${s === '自動承認できます' ? ' ok' : ''}">${esc(s)}</span>` : '';
   }
   // 確認待ち1件の判定（書き込みはしない）
   function auditOne(p, ix, opts = {}) {
