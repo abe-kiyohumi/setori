@@ -167,6 +167,12 @@ input.count { width: 76px; }
 .ld-fold > summary h4 { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .ld-fold > summary::after { content: "開く ▼"; flex: none; font-size: .74rem; font-weight: 700; color: var(--accent); white-space: nowrap; }
 .ld-fold[open] > summary::after { content: "閉じる ▲"; }
+/* ver 5.30.1〜：詳細の「メモ・元の情報」の中に、元のツイート（X）の本文を出す */
+.ld-tw { margin-top: 6px; }
+.ld-tw-h { font-size: .8rem; color: var(--muted); display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; }
+.ld-tw-h b { color: var(--ink); font-weight: 600; }
+.ld-tw-h a { color: var(--accent); }
+.ld-tw-t { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .86rem; line-height: 1.55; max-height: 220px; overflow: auto; margin-top: 2px; padding: 6px 9px; background: var(--surface-2); border-radius: 8px; border: 1px solid var(--line); }
 .ld-fold > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
 .tag { display: inline-block; font-size: 0.75rem; padding: 1px 8px; border-radius: 999px; background: var(--surface-2); color: var(--muted); margin-right: 4px; }
 .deleted .live { background: var(--surface-2); }
@@ -5735,9 +5741,50 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const el = e.target;
     if (!el || !el.matches || !el.matches('details[data-ld-fold]')) return;
     if (el.open) openFoldKeys.add(el.dataset.ldFold); else openFoldKeys.delete(el.dataset.ldFold);
+    if (el.open) loadDetailTweets(el);
   }, true);
-  const detailToggleHTML = (d, deleted) => deleted ? ''
-    : `<button type="button" class="detail-toggle" data-detail-toggle="${esc(d.id)}" aria-expanded="${openDetailIds.has(d.id)}">${openDetailIds.has(d.id) ? '詳細を閉じる ▴' : '詳細 ▾'}</button>`;
+  // ----- 詳細の元のツイート（ver 5.30.1〜） -----
+  // 集め方は記録修正の「元の情報」パネル（showLiveSourcePanel）と同じ：保存済みの src.tweets／infoTweets に、
+  // 承認ログ・メモの「元ツイート:」のURLを足す。本文が保存されていない分は、欄を開いたときだけ X から読み込み、
+  // 読めた本文は画面を開いている間だけ覚える（再描画で読み直さない。保存はしない）
+  const detailTweetText = new Map(); // URL → 本文（null は読み込めなかった）
+  function liveTweetsOf(d) {
+    const src = d.src || {};
+    const logUrls = (Store.logs || []).filter(l => l.liveId === d.id).flatMap(l => Array.isArray(l.tweets) ? l.tweets : []);
+    const memoUrls = [...String(d.memo || '').matchAll(/元ツイート:\s*(https?:\/\/\S+)/g)].map(m => m[1]);
+    const tweets = [...(src.tweets || [])].filter(t => t && t.url);
+    [...logUrls, ...memoUrls].forEach(u => { if (typeof u === 'string' && /^https:\/\//.test(u) && !tweets.some(t => t.url === u)) tweets.push({ url: u, account: '', date: '', text: '' }); });
+    const infoTweets = (src.infoTweets || []).filter(t => t && t.url && !tweets.some(x => x.url === t.url));
+    return [...tweets.map((t, i) => [t, 'ツイート' + (tweets.length > 1 ? i + 1 : '')]), ...infoTweets.map(t => [t, 'ライブ情報の元'])];
+  }
+  function detailTweetsHTML(list) {
+    return list.map(([t, label]) => {
+      const text = t.text || detailTweetText.get(t.url) || '';
+      const failed = !t.text && (detailTweetText.get(t.url) === null || !tweetId(t.url));
+      return `<div class="ld-tw"><div class="ld-tw-h"><b>${esc(label)}</b>${t.account ? `<span>@${esc(t.account)}</span>` : ''}${t.date ? `<span>${esc(fmtDate(t.date))}</span>` : ''}<a href="${esc(t.url)}" target="_blank" rel="noopener">Xで開く</a></div>`
+        + `<div class="ld-tw-t"${text || failed ? '' : ` data-ld-tw="${esc(t.url)}"`}>${text ? linkify(text) : failed ? '（本文を読み込めませんでした。「Xで開く」から見られます）' : '（本文を読み込み中…）'}</div></div>`;
+    }).join('');
+  }
+  // 開いている欄の中の、本文がまだないツイートだけを読み込む
+  const detailTweetLoading = new Map(); // URL → 読み込み中の Promise（同じツイートを二重に読まない）
+  function loadDetailTweets(root) {
+    if (!root || !root.querySelectorAll) return;
+    root.querySelectorAll('[data-ld-tw]').forEach(el => {
+      const fold = el.closest('details');
+      if (fold && !fold.open) return;
+      const url = el.dataset.ldTw;
+      if (!detailTweetLoading.has(url)) detailTweetLoading.set(url, fetchTweetInfo(url).then(i => (i && i.text) || null, () => null));
+      detailTweetLoading.get(url).then(text => {
+        detailTweetText.set(url, text);
+        // 読み込む間に描き直されていても、いま画面にある同じツイートの欄に入れる
+        document.querySelectorAll('[data-ld-tw]').forEach(x => {
+          if (x.dataset.ldTw !== url) return;
+          x.removeAttribute('data-ld-tw');
+          x.innerHTML = text ? linkify(text) : '（本文を読み込めませんでした。「Xで開く」から見られます）';
+        });
+      });
+    });
+  }
   // ================= ライブの削除（ver 5.28.0〜。Issue #74） =================
   // 既存の削除経路を流用する：削除＝deleted 印を付けて「最近削除したライブ」へ移す（ゴミ箱方式。復元できる）、
   // 完全削除＝purgeLive（共有記録と自分の個人記録を消す）。取り消しは復元で足りるため、即時削除＋undo は入れない。
@@ -5856,14 +5903,16 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       }).join('');
     const memoRest = tt ? tt.rest : String(d.memo || '');
     const notes = typeof spaceNotesHTML === 'function' ? spaceNotesHTML(d) : '';
-    const memoBody = (memoRest ? `<div class="memo">${linkify(memoRest)}</div>` : '') + notes;
+    const tweetList = liveTweetsOf(d);
+    const memoBody = detailTweetsHTML(tweetList) + (memoRest ? `<div class="memo">${linkify(memoRest)}</div>` : '') + notes;
     // 見出しの件数：セットリストは曲数（ステージの合計）、メモ・元の情報はメモの有無・リンク（X・TimeTree等）の数・みんなのメモの人数
     const songTotal = ps.reduce((n, p) => n + splitSongs(p.setlist).length, 0);
     const setlistTitle = `セットリスト（${songTotal ? `${songTotal}曲` : k === 'live' ? '未記入' : 'なし'}）`;
-    const memoUrls = memoRest.match(/https?:\/\/[^\s<>"']+/g) || [];
+    const tweetUrlSet = new Set(tweetList.map(([t]) => t.url));
+    const memoUrls = (memoRest.match(/https?:\/\/[^\s<>"']+/g) || []).filter(u => !tweetUrlSet.has(u)); // ツイートは別に数える
     const memoText = memoRest.replace(/https?:\/\/[^\s<>"']+/g, '').replace(/^\s*[^\n:：]{0,12}[:：]\s*$/gm, '').trim();
     const othersN = Store.space && !d.personalOnly && k === 'live' ? Store.notes.filter(n => n.liveId === d.id && n.uid !== Store.uid).length : 0;
-    const memoCnt = [memoText ? 'メモあり' : '', memoUrls.length ? `リンク${memoUrls.length}件` : '', othersN ? `みんなのメモ${othersN}人` : ''].filter(Boolean).join('・');
+    const memoCnt = [tweetList.length ? `ツイート${tweetList.length}件` : '', memoText ? 'メモあり' : '', memoUrls.length ? `リンク${memoUrls.length}件` : '', othersN ? `みんなのメモ${othersN}人` : ''].filter(Boolean).join('・');
     const memoTitle = `メモ・元の情報${memoCnt ? `（${memoCnt}）` : ''}`;
     return sec('venue', '会場', venueBody)
       + sec('ticket', 'チケット', ticketBody)
@@ -5883,11 +5932,13 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       box.innerHTML = liveDetailHTML(d, { ckThumbs: !card.classList.contains('oc-item') });
       box.hidden = false;
       if (typeof fillCkThumbs === 'function') fillCkThumbs(box);
+      loadDetailTweets(box); // 「メモ・元の情報」が開いたままなら、本文のないツイートを読み込む
       // グッズ・ご飯のサムネは開いた分だけ読んで、読めたら詳細だけ描き直す
       const refresh = () => {
         if (!openDetailIds.has(d.id) || !box.isConnected || box.hidden) return;
         box.innerHTML = liveDetailHTML(d, { ckThumbs: !card.classList.contains('oc-item') });
         if (typeof fillCkThumbs === 'function') fillCkThumbs(box);
+        loadDetailTweets(box);
       };
       if (typeof GoodsImg !== 'undefined' && goodsOfLive(d.id).some(x => x.hasImage)) GoodsImg.loadThumbsForLive(d.id).then(refresh).catch(e => console.warn('グッズの画像を読めませんでした', e));
       const mn = moneyNorm(d.money);
@@ -9619,6 +9670,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.30.1', date: '2026/12/30', items: [
+      'ライブの詳細の「メモ・元の情報」で、元のツイート（X）の本文も見られるようにした（最初は閉じた状態。見出しにツイートの件数）。本文が保存されていないツイートは、開いたときにXから読み込む（読めないときは「Xで開く」から見られる）',
+    ] },
     { v: '5.30.0', date: '2026/12/30', items: [
       '確認待ちの「みんなが記録したもの」「承認済み」の「見る」で、そのライブのカードへ直接移って詳細を開くようにした（グループ全体に切り替え。今の表示の条件で出ていないときはお知らせ。削除済みのライブは今までどおり「削除済み」）',
       'ライブの詳細を1画面で見渡せるように、セットリストと「メモ・元の情報」（X・TimeTreeのリンクや本文、みんなのメモ）を折りたたみにした。見出しに曲数・リンク数などを出し、タップで開く。会場・チケット・衣装・チェキ・お金は今までどおり開いたまま。開いた欄は再描画しても閉じない',
