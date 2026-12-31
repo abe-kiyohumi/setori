@@ -1947,10 +1947,12 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     // カバー注記はこの後の処理で「曲名(カバー)」にそろえる（曲マスタの登録表記に合わせる）
     x = x.replace(/\s*[(（【\[［][^)）】\]］]*(?:ソロ|コラボ)[^)）】\]］]*[)）】\]］]?\s*$/, '').trim();
     if (SONG_ALIAS[x]) return SONG_ALIAS[x];
-    // 版の注記（ロックver.・Acoustic ver.・ANNIVERSARY ver.・-2023年ver.-・Original ver.・ロングver.等）は外す（ver 5.18.0〜）
-    x = x.replace(/\s*[(（【\[［][^)）】\]］]*ver\.?[^)）】\]］]*[)）】\]］]?\s*$/i, '')
+    // 版の注記（ロックver.・Acoustic ver.・ANNIVERSARY ver.・-2023年ver.-・Original ver.・ロングver.等）は外す（ver 5.18.0〜）。
+    // ただし英単語末尾のver（Restart Over・Forever等）は曲名の一部なので、verの直前が英数字のときは外さない（Issue #111、後読みは使わない）
+    x = x.replace(/\s*[(（【\[［](?:[^)）】\]］]*(?:ロック|Acoustic|ANNIVERSARY|ANNIRVERSARY|Original|ロング|アレンジ|手羽セン|新感覚|short)\s*ver\.?|(?:[^)）】\]］]*[^0-9A-Za-z０-９Ａ-Ｚａ-ｚ])?ver\.?)[^)）】\]］]*[)）】\]］]?\s*$/i, '')
       .replace(/\s*[-－]\s*[0-9０-９]{4}年ver\.?\s*[-－]?\s*$/i, '')
-      .replace(/\s*[-－]?\s*(?:ロック|Acoustic|ANNIVERSARY|ANNIRVERSARY|Original|ロング|アレンジ|手羽セン|新感覚)?\s*ver\.?\s*[-－]?\s*$/i, '')
+      .replace(/\s*[-－]?\s*(?:ロック|Acoustic|ANNIVERSARY|ANNIRVERSARY|Original|ロング|アレンジ|手羽セン|新感覚)\s*ver\.?\s*[-－]?\s*$/i, '')
+      .replace(/(^|[^0-9A-Za-z０-９Ａ-Ｚａ-ｚ])\s*[-－]?\s*ver\.?\s*[-－]?\s*$/i, '$1')
       .replace(/\s*ロング\s*$/, '').replace(/[【\[［(（]\s*$/, '').trim();
     x = x.replace(/[\s　]*(?:[💚💜🧡🩷🩵💙💛❤️♥♡🎧🆕]|\*)+\s*$/, '').trim();
     if (SONG_ALIAS[x]) return SONG_ALIAS[x];
