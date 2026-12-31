@@ -228,6 +228,13 @@ input.count { width: 76px; }
 .mr-cands li button[disabled] { opacity: 0.55; cursor: not-allowed; }
 .mr-cands small { display: block; color: var(--muted); }
 .mr-tag { display: inline-block; font-size: 0.75rem; background: var(--accent-soft); color: var(--accent); border-radius: 999px; padding: 1px 8px; margin-left: 6px; font-weight: 700; }
+.ms-items { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; }
+.ms-items li { display: flex; align-items: center; gap: 6px; padding: 2px 6px; background: var(--surface-2); border-radius: 8px; }
+.ms-items label { flex: 1; display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
+.ms-items label small { display: block; color: var(--muted); font-size: 0.75rem; }
+.ms-items li.off label { color: var(--muted); }
+.ms-items .btn { min-width: 44px; min-height: 44px; }
+.ms-prev { display: block; max-width: 100%; max-height: 70vh; width: auto; height: auto; border: 1px solid var(--line); border-radius: 8px; margin-top: 4px; }
 .mr-share { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .mr-share .btn { min-height: 44px; }
 .mr-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin: 8px 0; }
@@ -1447,11 +1454,19 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
       <p class="hint" id="mrState" style="margin-top:6px">枠を押すと候補から選べます。↑↓かつまみ（≡）のドラッグで並べ替え、×で外せます。数を減らしても下の順位は消えず、増やし直すと戻ります。</p>
       <div class="mr-share"><button type="button" id="mrImgRank" class="btn primary">このランキングを画像にする</button></div>
 
-      <h4>年のまとめ・今のランキングを共有</h4>
+      <h4>年のまとめ・ランキングを共有</h4>
       <div id="mrSummary"></div>
-      <div class="row" style="align-items:flex-end;margin-top:8px">
-        <div><label class="lbl" for="mrSize">画像のサイズ</label><select id="mrSize" class="field"><option value="square">正方形（1080×1080）</option><option value="tall">縦長（1080×1350）</option></select></div>
+      <div class="grid2" style="margin-top:8px">
+        <div><label class="lbl" for="msGroup">グループ</label><select id="msGroup" class="field"></select></div>
+        <div><label class="lbl" for="msTopN">ランキングの上位</label><select id="msTopN" class="field"><option value="3">3件</option><option value="5">5件</option><option value="10">10件</option></select></div>
+        <div><label class="lbl" for="msShape">画像の形</label><select id="msShape" class="field"></select></div>
+        <div><label class="lbl" for="msTheme">配色</label><select id="msTheme" class="field"></select></div>
       </div>
+      <div style="margin-top:8px"><span class="lbl">まとめに入れる項目（チェックで選び、▲▼で並べ替え）</span>
+        <ul id="msItems" class="ms-items"></ul>
+        <p class="hint">選んだ項目・順番・グループ・上位の件数・画像の形・配色は、この端末に覚えておきます。データがない項目は画像に出しません。画像の形と配色は、下の「今の◯ランキングを画像にする」にも使います。</p>
+      </div>
+      <div style="margin-top:8px"><span class="lbl">プレビュー</span><canvas id="msPreview" class="ms-prev" role="img" aria-label="まとめ画像のプレビュー"></canvas></div>
       <div class="mr-share" id="mrShareBtns"></div>
       <div id="mrOut" hidden>
         <img id="mrImg" class="sum-img" alt="作った画像">
@@ -7204,7 +7219,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     x.fillStyle = '#222222'; x.font = F('bold', 64);
     x.fillText(`${s.year}年のまとめ`, 64, 120);
     x.font = F('normal', 34); x.fillStyle = '#666666';
-    x.fillText(`${s.group || 'すべて'} ・ セトリ記録帳`, 64, 172);
+    x.fillText(s.group || 'すべてのグループ', 64, 172);
     const stats = [[`${s.attended}`, 'ライブ（行った）'], [`${s.rate === null ? '—' : s.rate + '%'}`, '出席率'], [`${s.cheki}`, '枚（チェキ）'], [`${s.songTotal}`, '曲（のべ）'], [`${s.venueCount}`, '会場'], [`${s.total}`, 'ライブ（全体）']];
     stats.forEach(([v, label], i) => {
       const cx = 64 + (i % 3) * 330, cy = 250 + Math.floor(i / 3) * 150;
@@ -7381,29 +7396,122 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
           <button type="button" class="mr-main" data-act="pick" data-i="${i}">＋ ${esc(kl)}を選ぶ</button><span class="mr-ops"><span class="btn sm mr-handle" data-act="drag" data-i="${i}" aria-hidden="true" title="ドラッグで並べ替え">≡</span></span></li>`).join('');
     renderMyRankSummary();
   }
-  // 年のまとめ（数字）
-  function mrYearStats(y) {
-    const t = todayStr(), L = mrLives(y), groups = {}, venues = {};
+  // ----- 年のまとめ（入れる項目・順番・グループ・画像の形・配色を自分で選べる。設定はこの端末に保存） -----
+  // 集計の対象は「自分が行ったライブ」（mrLives）。グループを選んだら、そのグループの記録だけで集計する
+  const MR_SIZES = { tall: [1080, 1920, '縦長 9:16'], portrait: [1080, 1350, '縦長 4:5'], square: [1080, 1080, '正方形 1:1'], wide: [1920, 1080, '横長 16:9'] };
+  const MR_THEMES = { light: '明るい（ピンク）', sky: '明るい（水色）', group: 'グループの色', dark: '暗い' };
+  // [キー, 画面の表示名]
+  const MS_ITEMS = [
+    ['lives', 'ライブ数'], ['songs', 'のべ曲数'], ['cheki', 'チェキ枚数'], ['venueN', '行った会場の数'], ['groupN', '行ったグループの数'],
+    ['topVenue', 'いちばん行った会場'], ['topSong', 'いちばん聴いた曲'], ['topGroup', 'いちばん行ったグループ'],
+    ['groups', '行ったグループ（回数の多い順）'], ['songRank', 'セトリのランキング（よく聴いた曲）'], ['chekiRank', 'チェキのランキング（チェキ相手）'],
+    ['myLive', 'ライブのランキング（自分で選んだ順位）'], ['mySetlist', 'セトリのランキング（自分で選んだ順位）'], ['mySong', '曲のランキング（自分で選んだ順位）'],
+  ];
+  const MS_ITEM_LABEL = Object.fromEntries(MS_ITEMS);
+  const MS_ALL_ONLY = new Set(['groupN', 'topGroup', 'groups']); // グループを1つ選んでいるときは出さない項目
+  const MS_DEF_ON = ['lives', 'songs', 'cheki', 'topVenue', 'topSong', 'groups', 'songRank', 'chekiRank', 'myLive'];
+  const MS_TOPN = [3, 5, 10];
+  const MS_KEY = 'setori-summary-layout';
+  let msCfg = null;
+  function msLoad() {
+    let o = null;
+    try { o = JSON.parse(localStorage.getItem(MS_KEY) || 'null'); } catch (e) { o = null; }
+    if (!o || typeof o !== 'object') o = {};
+    const keys = MS_ITEMS.map(i => i[0]);
+    const order = (Array.isArray(o.order) ? o.order : []).filter((k, i, a) => keys.includes(k) && a.indexOf(k) === i);
+    keys.forEach(k => { if (!order.includes(k)) order.push(k); }); // あとから増えた項目は末尾に足す
+    return { order, on: Array.isArray(o.on) ? o.on.filter(k => keys.includes(k)) : [...MS_DEF_ON],
+      group: typeof o.group === 'string' ? o.group : '', topN: MS_TOPN.includes(+o.topN) ? +o.topN : 5,
+      shape: MR_SIZES[o.shape] ? o.shape : 'tall', theme: MR_THEMES[o.theme] ? o.theme : 'light' };
+  }
+  const msC = () => msCfg || (msCfg = msLoad());
+  function msSave() { try { localStorage.setItem(MS_KEY, JSON.stringify(msC())); } catch (e) { } }
+  const msGroups = y => sortJa([...new Set(mrLives(y).map(d => (d.group || '').trim()).filter(Boolean))]);
+  // 保存したグループがその年に無ければ「全グループ」で表示する（保存した選択は消さない）
+  const msGroupNow = y => { const g = msC().group; return g && msGroups(y).includes(g) ? g : ''; };
+  // 年（とグループ）の数字。曲は行ったステージのセトリだけ、チェキは行った記録（チェキ会なども含む）の分
+  function msStats(y, g) {
+    const t = todayStr(), inG = d => !g || (d.group || '').trim() === g;
+    const L = mrLives(y).filter(inG), groups = {}, venues = {}, songs = {}, cheki = {};
+    let songN = 0, chekiN = 0;
     L.forEach(d => {
-      const g = (d.group || '').trim(); if (g) groups[g] = (groups[g] || 0) + 1;
+      const gg = (d.group || '').trim(); if (gg) groups[gg] = (groups[gg] || 0) + 1;
       liveVenues(d).forEach(v => { venues[v] = (venues[v] || 0) + 1; });
+      const ps = partsOf(d);
+      ps.forEach((p, i) => { if (partAtt(d, p, i, ps)) splitSongs(p.setlist).forEach(s => { songN++; songs[s] = (songs[s] || 0) + 1; }); });
     });
-    const top = o => Object.entries(o).sort(([a, x], [b, z]) => z - x || a.localeCompare(b, 'ja'))[0] || null;
-    const cheki = liveData.filter(d => d.date && d.date <= t && mrInYear(d, y) && d.attended !== false).reduce((n, d) => n + chekiSum(d), 0);
-    return { lives: L.length, groupN: Object.keys(groups).length, venueN: Object.keys(venues).length, topGroup: top(groups), topVenue: top(venues), cheki };
+    liveData.filter(d => d.date && d.date <= t && mrInYear(d, y) && d.attended !== false && inG(d)).forEach(d => {
+      partsOf(d).forEach(p => p.chekiDetails.forEach(c => {
+        const n = parseInt(c.count, 10) || 0; if (!n) return;
+        chekiN += n; const nm = String(c.name || '').trim(); if (nm) cheki[nm] = (cheki[nm] || 0) + n;
+      }));
+    });
+    const sorted = o => Object.entries(o).sort(([a, x], [b, z]) => z - x || a.localeCompare(b, 'ja'));
+    return { lives: L.length, songN, chekiN, groups: sorted(groups), venues: sorted(venues), songs: sorted(songs), cheki: sorted(cheki) };
   }
   // 保存してあって、1つ以上埋まっている順位表だけ
   const mrSavedKinds = y => MR_KINDS.map(([k]) => k).filter(k => mrRows(y, k).rows.some(Boolean));
+  // 画像に描く中身（選んだ項目を、選んだ順に）。数字の項目は続けて並べると1つの段にまとめる
+  function msBlocks(y, g) {
+    const c = msC(), st = msStats(y, g), N = c.topN, out = [];
+    const tile = (v, l) => { const last = out[out.length - 1]; if (last && last.type === 'tiles') last.items.push({ v, l }); else out.push({ type: 'tiles', items: [{ v, l }] }); };
+    const line = (label, top, unit) => out.push({ type: 'line', label, value: top ? `${top[0]}（${top[1]}${unit}）` : '—' });
+    const rank = (title, rows) => { if (rows.length) out.push({ type: 'rank', title, rows }); }; // データがないランキングは出さない
+    const auto = (list, unit) => { let no = 0, prev = null; return list.slice(0, N).map(([main, n], i) => { if (n !== prev) { no = i + 1; prev = n; } return { no, main, n: `${n}${unit}` }; }); };
+    // 自分で選んだ順位表：グループを選んでいるときはそのグループの分だけ（順位の数字は元のまま）
+    const mine = k => mrRows(y, k).rows.map((r, i) => r && (!g || (r.group || '').trim() === g) ? { ...r, no: i + 1, group: g ? '' : r.group } : null).filter(Boolean).slice(0, N);
+    c.order.forEach(k => {
+      if (!c.on.includes(k) || (g && MS_ALL_ONLY.has(k))) return;
+      if (k === 'lives') tile(st.lives, 'ライブ');
+      else if (k === 'songs') tile(st.songN, 'のべ曲数');
+      else if (k === 'cheki') tile(st.chekiN, 'チェキ（枚）');
+      else if (k === 'venueN') tile(st.venues.length, '会場');
+      else if (k === 'groupN') tile(st.groups.length, 'グループ');
+      else if (k === 'topVenue') line('いちばん行った会場', st.venues[0], '回');
+      else if (k === 'topSong') line('いちばん聴いた曲', st.songs[0], '回');
+      else if (k === 'topGroup') line('いちばん行ったグループ', st.groups[0], '回');
+      else if (k === 'groups') rank('行ったグループ', auto(st.groups, '回'));
+      else if (k === 'songRank') rank(`よく聴いた曲 TOP${N}`, auto(st.songs, '回'));
+      else if (k === 'chekiRank') rank(`チェキ TOP${N}`, auto(st.cheki, '枚'));
+      else if (k === 'myLive') rank(`マイランキング：ライブ`, mine('live'));
+      else if (k === 'mySetlist') rank(`マイランキング：セトリ`, mine('setlist'));
+      else if (k === 'mySong') rank(`マイランキング：曲`, mine('song'));
+    });
+    return out;
+  }
   function renderMyRankSummary() {
-    const s = mrYearStats(mrYear), kinds = mrSavedKinds(mrYear);
+    const c = msC(), y = mrYear, groups = msGroups(y), g = msGroupNow(y), st = msStats(y, g), kinds = mrSavedKinds(y);
+    const top = (v, u) => v ? `${esc(v[0])}（${v[1]}${u}）` : '—';
     $('mrSummary').innerHTML = `<div class="mr-stats">
-        <div><b>${s.lives}</b><span>ライブ本数</span></div><div><b>${s.groupN}</b><span>行ったグループ</span></div>
-        <div><b>${s.venueN}</b><span>会場</span></div><div><b>${s.cheki}</b><span>チェキ（枚）</span></div>
+        <div><b>${st.lives}</b><span>ライブ数</span></div><div><b>${st.songN}</b><span>のべ曲数</span></div>
+        <div><b>${st.chekiN}</b><span>チェキ（枚）</span></div><div><b>${st.venues.length}</b><span>会場</span></div>
       </div>
-      <p class="hint">いちばん行ったグループ：${s.topGroup ? `${esc(s.topGroup[0])}（${s.topGroup[1]}回）` : '—'}<br>いちばん行った会場：${s.topVenue ? `${esc(s.topVenue[0])}（${s.topVenue[1]}回）` : '—'}</p>
-      <p class="hint">${kinds.length ? `まとめ画像には、保存してあるランキング（${kinds.map(k => MR_KIND_LABEL[k]).join('・')}）のトップ3も入ります。` : 'ランキングを作ると、まとめ画像にトップ3が入ります（未作成の種類は出しません）。'}</p>`;
-    $('mrShareBtns').innerHTML = `<button type="button" class="btn primary" data-img="summary">${esc(mrYearLabel(mrYear))}のまとめを画像にする</button>`
+      <p class="hint">${g ? `グループ：${esc(g)}<br>` : `いちばん行ったグループ：${top(st.groups[0], '回')}<br>`}いちばん行った会場：${top(st.venues[0], '回')}<br>いちばん聴いた曲：${top(st.songs[0], '回')}</p>`;
+    $('msGroup').innerHTML = '<option value="">全グループ</option>' + groups.map(x => `<option value="${esc(x)}">${esc(x)}</option>`).join('');
+    $('msGroup').value = g;
+    $('msTopN').value = String(c.topN);
+    $('msShape').innerHTML = Object.entries(MR_SIZES).map(([k, [w, h, l]]) => `<option value="${k}">${esc(l)}（${w}×${h}）</option>`).join('');
+    $('msShape').value = c.shape;
+    $('msTheme').innerHTML = Object.entries(MR_THEMES).map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('');
+    $('msTheme').value = c.theme;
+    msRenderItems();
+    $('mrShareBtns').innerHTML = `<button type="button" class="btn primary" data-img="summary">${esc(mrYearLabel(y))}${g ? `・${esc(g)}` : ''}のまとめを画像にする</button>`
       + kinds.map(k => `<button type="button" class="btn" data-img="${k}">今の${esc(MR_KIND_LABEL[k])}ランキングを画像にする</button>`).join('');
+    msPreview();
+  }
+  // 項目のチェックと並べ替え（▲▼）。focus：[キー, 向き] を渡すと、押したボタンにフォーカスを戻す
+  function msRenderItems(focus) {
+    const c = msC(), g = msGroupNow(mrYear), n = c.order.length;
+    $('msItems').innerHTML = c.order.map((k, i) => {
+      const on = c.on.includes(k), lb = esc(MS_ITEM_LABEL[k]);
+      return `<li class="${on ? '' : 'off'}"><label><input type="checkbox" data-k="${k}" ${on ? 'checked' : ''}><span>${lb}${g && MS_ALL_ONLY.has(k) ? '<small>（グループを選んでいるときは出しません）</small>' : ''}</span></label>`
+        + `<button type="button" class="btn sm" data-mv="-1" data-k="${k}" aria-label="${lb}を上へ" ${i === 0 ? 'disabled' : ''}>▲</button>`
+        + `<button type="button" class="btn sm" data-mv="1" data-k="${k}" aria-label="${lb}を下へ" ${i === n - 1 ? 'disabled' : ''}>▼</button></li>`;
+    }).join('');
+    if (focus) {
+      const q = mv => $('msItems').querySelector(`[data-k="${focus[0]}"][data-mv="${mv}"]`);
+      const b = q(focus[1]); if (b && !b.disabled) b.focus(); else { const o = q(-focus[1]); if (o) o.focus(); }
+    }
   }
   // 順位表を変える（items を n まで空き枠で埋めてから操作する）
   function mrEdit(fn) {
@@ -7491,14 +7599,13 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   });
 
   // ----- 画像にして共有（Canvas で作る。外部サービスは使わない） -----
-  const MR_SIZES = { square: [1080, 1080], tall: [1080, 1350] };
   const MR_FONT_BODY = '"Noto Sans JP", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", sans-serif';
   const MR_FONT_DISP = '"Zen Maru Gothic", "Hiragino Maru Gothic ProN", ' + MR_FONT_BODY;
   const mrF = (w, px, disp) => `${disp ? Math.min(w, 700) : w} ${Math.round(px)}px ${disp ? MR_FONT_DISP : MR_FONT_BODY}`; // 見出しの丸ゴシックはサイトで読み込んでいる 700 までにそろえる
   // サイトと同じフォント（Google Fonts）の、画像に使う文字の分を読み込んでから描く（読み込めなければ端末のフォントで描く）
   async function mrLoadFonts(text) {
     if (!document.fonts || !document.fonts.load) return;
-    const t = text + '0123456789位年月日時点のまとめBEST#セトリ記録帳…・／()（）';
+    const t = text + '0123456789位年月日時点のまとめBESTTOP…・／()（）：—';
     const specs = ['700 40px "Zen Maru Gothic"', '700 40px "Noto Sans JP"', '500 40px "Noto Sans JP"', '400 40px "Noto Sans JP"'];
     try { await Promise.race([Promise.all(specs.map(s => document.fonts.load(s, t))), new Promise(r => setTimeout(r, 5000))]); } catch (e) { }
   }
@@ -7515,109 +7622,179 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     return (y === 'all' || y === t.slice(0, 4)) ? md : `${t.slice(0, 4)}年${md}`;
   }
   function mrRoundRect(x, l, t, w, h, r) { x.beginPath(); x.moveTo(l + r, t); x.arcTo(l + w, t, l + w, t + h, r); x.arcTo(l + w, t + h, l, t + h, r); x.arcTo(l, t + h, l, t, r); x.arcTo(l, t, l + w, t, r); x.closePath(); }
-  // 背景・見出し・日付・フッターを描き、本文を描ける範囲を返す
-  function mrFrame(x, W, H, title, sub) {
-    x.fillStyle = '#f6f3f8'; x.fillRect(0, 0, W, H);
-    x.fillStyle = '#c92c68'; x.fillRect(0, 0, W, 14);
-    x.fillStyle = '#fae3ec'; x.fillRect(0, 14, W, 6);
-    x.textBaseline = 'alphabetic'; x.textAlign = 'left';
-    x.fillStyle = '#c92c68'; x.font = mrF(700, 30, true); x.fillText('セトリ記録帳', 56, 76);
-    x.fillStyle = '#251e2d'; x.font = mrF(900, 66, true); x.fillText(mrFit(x, title, W - 112), 56, 158);
-    x.fillStyle = '#6c637a'; x.font = mrF(500, 30); x.fillText(mrFit(x, sub, W - 112), 56, 204);
-    x.textAlign = 'right'; x.fillStyle = '#6c637a'; x.font = mrF(700, 28); x.fillText('#セトリ記録帳', W - 56, H - 36); x.textAlign = 'left';
-    return { top: 236, bottom: H - 76 };
+  // 配色（明るい・水色・グループの色・暗い）。描く前に mrUseTheme で決める
+  function mrHexMix(a, b, t) {
+    const p = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)), A = p(a), B = p(b);
+    return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * t).toString(16).padStart(2, '0')).join('');
   }
-  // 順位の行を描く（rows の null は「未選択」）
-  function mrDrawRows(x, W, rows, top, rowH, kind) {
+  function mrPalette(accent) {
+    const n = parseInt(accent.slice(1), 16), lum = 0.299 * (n >> 16 & 255) + 0.587 * (n >> 8 & 255) + 0.114 * (n & 255);
+    return { bg: mrHexMix('#ffffff', accent, 0.08), card: '#ffffff', line: mrHexMix('#ffffff', accent, 0.28), soft: mrHexMix('#ffffff', accent, 0.15), band: mrHexMix('#ffffff', accent, 0.25),
+      ink: '#251e2d', muted: '#6c637a', accent, onAccent: inkOn(accent), accentText: lum > 140 ? mrHexMix(accent, '#000000', 0.4) : accent }; // 明るすぎる色は、文字に使うときだけ濃くする
+  }
+  let MRT = mrPalette('#c92c68');
+  function mrUseTheme(name, g, y) {
+    if (name === 'dark') { MRT = { bg: '#211b29', card: '#2d2537', line: '#43394f', soft: '#3a3146', band: '#5a2a40', ink: '#f5f0f9', muted: '#bdb2c9', accent: '#ff74a3', onAccent: '#211b29', accentText: '#ff8fb4' }; return; }
+    let accent = name === 'sky' ? '#2f6fd1' : '#c92c68';
+    if (name === 'group') { const top = g || ((msStats(y, '').groups[0]) || [])[0]; if (top) accent = gColor(top); } // 全グループのときは、いちばん行ったグループの色
+    MRT = mrPalette(accent);
+  }
+  // 背景・見出し（年とグループ名）・日付を描き、本文を描ける範囲を返す（サイト名は入れない）
+  function mrFrame(x, W, H, title, sub, group) {
+    x.fillStyle = MRT.bg; x.fillRect(0, 0, W, H);
+    x.fillStyle = MRT.accent; x.fillRect(0, 0, W, 14);
+    x.fillStyle = MRT.band; x.fillRect(0, 14, W, 6);
+    x.textBaseline = 'alphabetic'; x.textAlign = 'left';
+    x.fillStyle = MRT.ink; x.font = mrF(900, 72, true); x.fillText(mrFit(x, title, W - 112), 56, 122);
+    let t = 122;
+    if (group) { x.fillStyle = MRT.accentText; x.font = mrF(700, 46, true); x.fillText(mrFit(x, group, W - 112), 56, t += 66); }
+    x.fillStyle = MRT.muted; x.font = mrF(500, 30); x.fillText(mrFit(x, sub, W - 112), 56, t += 50);
+    return { top: t + 40, bottom: H - 56 };
+  }
+  // 順位の行を描く（rows の null は「未選択」。r.no があればその順位、r.n があれば右端に回数・枚数）
+  function mrDrawRows(x, L, Wd, rows, top, rowH) {
     const gap = Math.max(4, Math.min(12, rowH * 0.1)), h = rowH - gap, two = h >= 70;
     rows.forEach((r, i) => {
-      const t = top + i * rowH, L = 56, Wd = W - 112;
-      x.fillStyle = '#ffffff'; mrRoundRect(x, L, t, Wd, h, Math.min(18, h / 3)); x.fill();
-      x.strokeStyle = '#ddd5e5'; x.lineWidth = 2; x.stroke();
+      const t = top + i * rowH, no = (r && r.no) || i + 1;
+      x.fillStyle = MRT.card; mrRoundRect(x, L, t, Wd, h, Math.min(18, h / 3)); x.fill();
+      x.strokeStyle = MRT.line; x.lineWidth = 2; x.stroke();
       const cs = Math.min(h - 12, 76), cx = L + 14 + cs / 2, cy = t + h / 2;
-      x.fillStyle = i < 3 ? '#c92c68' : '#efeaf3'; x.beginPath(); x.arc(cx, cy, cs / 2, 0, Math.PI * 2); x.fill();
-      x.fillStyle = i < 3 ? '#ffffff' : '#251e2d'; x.textAlign = 'center'; x.textBaseline = 'middle';
-      x.font = mrF(900, cs * (i + 1 >= 10 ? 0.44 : 0.52), true); x.fillText(String(i + 1), cx, cy + 1);
+      x.fillStyle = no <= 3 ? MRT.accent : MRT.soft; x.beginPath(); x.arc(cx, cy, cs / 2, 0, Math.PI * 2); x.fill();
+      x.fillStyle = no <= 3 ? MRT.onAccent : MRT.ink; x.textAlign = 'center'; x.textBaseline = 'middle';
+      x.font = mrF(900, cs * (no >= 10 ? 0.44 : 0.52), true); x.fillText(String(no), cx, cy + 1);
       x.textAlign = 'left';
-      const tx = L + 14 + cs + 18, tw = L + Wd - 18 - tx;
-      if (!r) { x.fillStyle = '#b3aabd'; x.font = mrF(500, Math.min(34, h * 0.42)); x.fillText('（未選択）', tx, cy); x.textBaseline = 'alphabetic'; return; }
+      const tx = L + 14 + cs + 18;
+      let tw = L + Wd - 18 - tx;
+      if (!r) { x.fillStyle = MRT.muted; x.font = mrF(500, Math.min(34, h * 0.42)); x.fillText('（未選択）', tx, cy); x.textBaseline = 'alphabetic'; return; }
+      if (r.n) {
+        x.font = mrF(700, Math.min(34, h * 0.42)); x.fillStyle = MRT.accentText; x.textAlign = 'right';
+        x.fillText(r.n, L + Wd - 18, cy); tw -= x.measureText(r.n).width + 16; x.textAlign = 'left';
+      }
       const sub = [r.sub, r.group].filter(Boolean).join(' ・ ');
-      if (two) {
+      if (!sub) { x.fillStyle = MRT.ink; x.font = mrF(700, Math.min(40, h * 0.5)); x.fillText(mrFit(x, r.main, tw), tx, cy); }
+      else if (two) {
         const mp = Math.min(44, h * 0.36), sp = Math.min(30, h * 0.24);
-        x.fillStyle = '#251e2d'; x.font = mrF(700, mp); x.fillText(mrFit(x, r.main, tw), tx, cy - sp * 0.62);
-        x.fillStyle = '#6c637a'; x.font = mrF(500, sp); x.fillText(mrFit(x, sub, tw), tx, cy + mp * 0.62);
+        x.fillStyle = MRT.ink; x.font = mrF(700, mp); x.fillText(mrFit(x, r.main, tw), tx, cy - sp * 0.62);
+        x.fillStyle = MRT.muted; x.font = mrF(500, sp); x.fillText(mrFit(x, sub, tw), tx, cy + mp * 0.62);
       } else {
         const mp = Math.min(34, h * 0.5);
-        x.font = mrF(700, mp); const main = mrFit(x, r.main, tw * 0.62); x.fillStyle = '#251e2d'; x.fillText(main, tx, cy);
+        x.font = mrF(700, mp); const main = mrFit(x, r.main, tw * 0.62); x.fillStyle = MRT.ink; x.fillText(main, tx, cy);
         const mw = x.measureText(main).width + 16;
-        x.font = mrF(500, mp * 0.8); x.fillStyle = '#6c637a'; x.fillText(mrFit(x, sub, tw - mw), tx + mw, cy);
+        x.font = mrF(500, mp * 0.8); x.fillStyle = MRT.muted; x.fillText(mrFit(x, sub, tw - mw), tx + mw, cy);
       }
       x.textBaseline = 'alphabetic';
     });
   }
-  function mrDrawRanking(W, H, y, k) {
-    const { n, rows } = mrRows(y, k);
+  function mrDrawRanking(y, k) {
+    const c = msC(), [W, H] = MR_SIZES[c.shape], { n, rows } = mrRows(y, k);
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
     const x = cv.getContext('2d');
+    mrUseTheme(c.theme, '', y);
     const area = mrFrame(x, W, H, `${mrYearLabel(y)} ${MR_KIND_LABEL[k]}BEST${n}`, mrStamp(y));
     const rowH = Math.min(140, (area.bottom - area.top) / n);
-    mrDrawRows(x, W, rows, area.top, rowH, k);
+    mrDrawRows(x, 56, W - 112, rows, area.top, rowH);
     return cv;
   }
-  function mrDrawSummary(W, H, y) {
-    const s = mrYearStats(y), kinds = mrSavedKinds(y);
-    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
-    const x = cv.getContext('2d');
-    const area = mrFrame(x, W, H, `${mrYearLabel(y)}のまとめ`, mrStamp(y));
-    // 数字（4つ）
-    const stats = [[s.lives, 'ライブ本数'], [s.groupN, 'グループ'], [s.venueN, '会場'], [s.cheki, 'チェキ（枚）']];
-    const cw = (W - 112 - 3 * 14) / 4, ch = kinds.length >= 3 && H <= 1080 ? 132 : 150;
-    stats.forEach(([v, l], i) => {
-      const L = 56 + i * (cw + 14);
-      x.fillStyle = '#ffffff'; mrRoundRect(x, L, area.top, cw, ch, 18); x.fill(); x.strokeStyle = '#ddd5e5'; x.lineWidth = 2; x.stroke();
-      x.textAlign = 'center'; x.fillStyle = '#c92c68'; x.font = mrF(900, ch * 0.44, true); x.fillText(mrFit(x, String(v), cw - 16), L + cw / 2, area.top + ch * 0.56);
-      x.fillStyle = '#6c637a'; x.font = mrF(500, 26); x.fillText(l, L + cw / 2, area.top + ch * 0.85); x.textAlign = 'left';
-    });
-    let t = area.top + ch + 50;
-    const most = (label, v) => {
-      x.fillStyle = '#6c637a'; x.font = mrF(500, 28); x.fillText(label, 56, t);
-      const lw = x.measureText(label).width + 14;
-      x.fillStyle = '#251e2d'; x.font = mrF(700, 32); x.fillText(mrFit(x, v ? `${v[0]}（${v[1]}回）` : '—', W - 112 - lw), 56 + lw, t);
-      t += 48;
-    };
-    most('いちばん行ったグループ', s.topGroup); most('いちばん行った会場', s.topVenue);
-    // 保存してあるランキングのトップ3（未作成の種類は出さない）
-    if (kinds.length) {
-      t += 8;
-      const secH = (area.bottom - t) / kinds.length;
-      kinds.forEach(k => {
-        const { rows } = mrRows(y, k), top3 = rows.slice(0, 3);
-        const head = Math.min(48, secH * 0.24);
-        x.fillStyle = '#c92c68'; x.font = mrF(900, head * 0.72, true); x.fillText(`${MR_KIND_LABEL[k]} BEST3`, 56, t + head * 0.72);
-        mrDrawRows(x, W, top3, t + head, (secH - head - 6) / 3, k);
-        t += secH;
+  // 年のまとめの1つの段を描く（k は全体の拡大率）
+  const msPer = b => b.items.length <= 4 ? b.items.length : 3;
+  const msRowH = b => b.rows.some(r => r.sub || r.group) ? 88 : 68;
+  function msBlockH(b) {
+    if (b.type === 'tiles') { const r = Math.ceil(b.items.length / msPer(b)); return r * 150 + (r - 1) * 14 + 30; }
+    return b.type === 'line' ? 100 : 60 + b.rows.length * msRowH(b) + 26;
+  }
+  function msDrawBlock(x, b, L, Wd, t, k) {
+    x.textBaseline = 'alphabetic'; x.textAlign = 'left';
+    if (b.type === 'tiles') {
+      const per = msPer(b), gap = 14 * k, tw = (Wd - (per - 1) * gap) / per, th = 150 * k;
+      b.items.forEach((it, i) => {
+        const l = L + (i % per) * (tw + gap), tt = t + Math.floor(i / per) * (th + gap);
+        x.fillStyle = MRT.card; mrRoundRect(x, l, tt, tw, th, 18 * k); x.fill(); x.strokeStyle = MRT.line; x.lineWidth = 2; x.stroke();
+        x.textAlign = 'center'; x.fillStyle = MRT.accentText; x.font = mrF(900, th * 0.44, true); x.fillText(mrFit(x, String(it.v), tw - 16), l + tw / 2, tt + th * 0.56);
+        x.fillStyle = MRT.muted; x.font = mrF(500, Math.min(27 * k, (tw - 20) / Math.max(1, it.l.length))); x.fillText(it.l, l + tw / 2, tt + th * 0.85);
+        x.textAlign = 'left';
       });
+    } else if (b.type === 'line') {
+      x.fillStyle = MRT.muted; x.font = mrF(500, 28 * k); x.fillText(mrFit(x, b.label, Wd), L, t + 30 * k);
+      x.fillStyle = MRT.ink; x.font = mrF(700, 40 * k); x.fillText(mrFit(x, b.value, Wd), L, t + 76 * k);
+    } else {
+      x.fillStyle = MRT.accentText; x.font = mrF(900, 38 * k, true); x.fillText(mrFit(x, b.title, Wd), L, t + 42 * k);
+      mrDrawRows(x, L, Wd, b.rows, t + 60 * k, msRowH(b) * k);
     }
+  }
+  // 年のまとめの画像（横長は2列に分ける。中身の量に合わせて全体の大きさを変える）
+  function msDraw(cv, y, g) {
+    const c = msC(), [W, H] = MR_SIZES[c.shape];
+    cv.width = W; cv.height = H;
+    const x = cv.getContext('2d');
+    mrUseTheme(c.theme, g, y);
+    const area = mrFrame(x, W, H, `${mrYearLabel(y)}のまとめ`, mrStamp(y), g);
+    const blocks = msBlocks(y, g);
+    if (!blocks.length) {
+      x.fillStyle = MRT.muted; x.font = mrF(500, 36); x.textAlign = 'center';
+      x.fillText('まとめに入れる項目を選んでください', W / 2, (area.top + area.bottom) / 2); x.textAlign = 'left';
+      return cv;
+    }
+    const cols = W > H && blocks.length > 1 ? 2 : 1, gapC = 56, colW = (W - 112 - (cols - 1) * gapC) / cols;
+    const hs = blocks.map(msBlockH), sum = a => a.reduce((p, q) => p + q, 0);
+    let split = blocks.length;
+    if (cols === 2) { let best = Infinity; for (let i = 1; i < blocks.length; i++) { const m = Math.max(sum(hs.slice(0, i)), sum(hs.slice(i))); if (m < best) { best = m; split = i; } } }
+    const parts = [[0, split], [split, blocks.length]].filter(([a, b]) => b > a);
+    const need = Math.max(...parts.map(([a, b]) => sum(hs.slice(a, b))));
+    const k = Math.max(0.35, Math.min(1.3, (area.bottom - area.top) / need));
+    parts.forEach(([a, b], ci) => {
+      const L = 56 + ci * (colW + gapC); let t = area.top;
+      for (let i = a; i < b; i++) { msDrawBlock(x, blocks[i], L, colW, t, k); t += hs[i] * k; }
+    });
     return cv;
   }
+  // 画像に使う文字（フォントを先に読み込むため）
+  const msFontText = (y, g, blocks) => [mrYearLabel(y), g, mrStamp(y), ...blocks.flatMap(b => b.type === 'tiles' ? b.items.map(i => `${i.v}${i.l}`)
+    : b.type === 'line' ? [b.label, b.value] : [b.title, ...b.rows.map(r => `${r.main}${r.sub || ''}${r.group || ''}${r.n || ''}`)])].join('') + 'まとめに入れる項目を選んでください未選択';
+  // プレビュー（変えたらすぐ描き直す。続けて変えたときは最後の1回だけ描く）
+  let msPrevTimer = 0;
+  function msPreview() {
+    clearTimeout(msPrevTimer);
+    msPrevTimer = setTimeout(async () => {
+      const cv = $('msPreview'); if (!cv) return;
+      const y = mrYear, g = msGroupNow(y);
+      await mrLoadFonts(msFontText(y, g, msBlocks(y, g)));
+      try { msDraw(cv, mrYear, msGroupNow(mrYear)); } catch (e) { console.error(e); }
+    }, 120);
+  }
+  $('msGroup').addEventListener('change', e => { msC().group = e.target.value; msSave(); renderMyRankSummary(); });
+  $('msTopN').addEventListener('change', e => { msC().topN = MS_TOPN.includes(+e.target.value) ? +e.target.value : 5; msSave(); msPreview(); });
+  $('msShape').addEventListener('change', e => { if (MR_SIZES[e.target.value]) { msC().shape = e.target.value; msSave(); msPreview(); } });
+  $('msTheme').addEventListener('change', e => { if (MR_THEMES[e.target.value]) { msC().theme = e.target.value; msSave(); msPreview(); } });
+  $('msItems').addEventListener('change', e => {
+    const i = e.target.closest('input[data-k]'); if (!i) return;
+    const c = msC(), k = i.dataset.k;
+    c.on = i.checked ? [...new Set([...c.on, k])] : c.on.filter(v => v !== k);
+    msSave(); i.closest('li').classList.toggle('off', !i.checked); msPreview();
+  });
+  $('msItems').addEventListener('click', e => {
+    const b = e.target.closest('button[data-mv]'); if (!b || b.disabled) return;
+    const c = msC(), i = c.order.indexOf(b.dataset.k), j = i + parseInt(b.dataset.mv, 10);
+    if (i < 0 || j < 0 || j >= c.order.length) return;
+    [c.order[i], c.order[j]] = [c.order[j], c.order[i]];
+    msSave(); msRenderItems([b.dataset.k, b.dataset.mv]); msPreview();
+  });
   let mrOutFile = null, mrOutUrl = '';
   async function mrMakeImage(what) {
-    const [W, H] = MR_SIZES[$('mrSize').value] || MR_SIZES.square, y = mrYear;
-    const kinds = what === 'summary' ? mrSavedKinds(y) : [what];
-    const texts = kinds.map(k => mrRows(y, k).rows.filter(Boolean).map(r => `${r.main}${r.sub}${r.group}`).join('')).join('');
-    const st = mrYearStats(y);
-    await mrLoadFonts(texts + (st.topGroup ? st.topGroup[0] : '') + (st.topVenue ? st.topVenue[0] : '') + 'いちばん行ったグループ会場ライブ本数チェキ枚回未選択' + MR_KINDS.map(k => k[1]).join(''));
+    const y = mrYear, g = what === 'summary' ? msGroupNow(y) : '';
+    await mrLoadFonts(what === 'summary' ? msFontText(y, g, msBlocks(y, g))
+      : mrRows(y, what).rows.filter(Boolean).map(r => `${r.main}${r.sub}${r.group}`).join('') + mrYearLabel(y) + mrStamp(y) + MR_KINDS.map(k => k[1]).join('') + '未選択');
     let cv;
-    try { cv = what === 'summary' ? mrDrawSummary(W, H, y) : mrDrawRanking(W, H, y, what); }
+    try { cv = what === 'summary' ? msDraw(document.createElement('canvas'), y, g) : mrDrawRanking(y, what); }
     catch (e) { console.error(e); toast('画像を作れませんでした', 'error'); return; }
     const blob = await new Promise(r => cv.toBlob(r, 'image/png'));
     if (!blob) { toast('画像を作れませんでした', 'error'); return; }
-    const name = `setori-${y}-${what}-${todayStr()}.png`;
+    const name = `setori-${y}${g ? '-' + g.replace(/[\\/:*?"<>|\s]/g, '') : ''}-${what}-${todayStr()}.png`;
     mrOutFile = new File([blob], name, { type: 'image/png' });
     if (mrOutUrl) URL.revokeObjectURL(mrOutUrl);
     mrOutUrl = URL.createObjectURL(blob);
     $('mrImg').src = mrOutUrl; $('mrSave').href = mrOutUrl; $('mrSave').download = name;
-    $('mrText').value = what === 'summary' ? `${mrYearLabel(y)}のまとめ #セトリ記録帳` : `${mrYearLabel(y)} ${MR_KIND_LABEL[what]}BEST${mrList(y, what).n} #セトリ記録帳`;
+    // 投稿文（ハッシュタグは付けない）
+    $('mrText').value = what === 'summary' ? `${mrYearLabel(y)}のまとめ${g ? ` ${g}` : ''}` : `${mrYearLabel(y)} ${MR_KIND_LABEL[what]}BEST${mrList(y, what).n}`;
     let canFiles = false;
     try { canFiles = !!(navigator.canShare && navigator.share && navigator.canShare({ files: [mrOutFile] })); } catch (e) { canFiles = false; }
     $('mrShare').hidden = !canFiles; $('mrX').hidden = canFiles;
@@ -10337,6 +10514,12 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.35.0', date: '2026/12/31', items: [
+      'ランキング：年のまとめの画像に入れる項目を自分で選べるようにした（ライブ数・のべ曲数・チェキ枚数・会場の数・グループの数・いちばん行った会場／聴いた曲／行ったグループ・行ったグループ・セトリのランキング（よく聴いた曲）・チェキのランキング（チェキ相手）・自分で選んだライブ／セトリ／曲のランキング）。ランキングは上位3・5・10件から選べる（初期値は5件）',
+      'まとめをグループごとに作れるようにした（全グループ／グループを1つ）。選んだグループの「行ったライブ」だけで集計し、画像の上にグループ名を出し、投稿文もそのグループ用にする',
+      '項目の順番を▲▼で入れ替え、画像の形（縦長9:16・縦長4:5・正方形1:1・横長16:9）と配色（明るい（ピンク）・明るい（水色）・グループの色・暗い）を選べるようにした。プレビューは変えるとすぐ描き直す。選んだ内容はこの端末に覚えておく。画像の形と配色はランキングの画像にも使う',
+      'まとめ・ランキングの画像の上にあったサイト名（セトリ記録帳）と下の #セトリ記録帳 をなくし、年（例：2026年のまとめ）とグループ名を上に出すようにした。投稿文からも #セトリ記録帳 を外した。「1年のまとめ」の画像の小見出しからもサイト名を外した',
+    ] },
     { v: '5.34.0', date: '2026/12/31', items: [
       'ランキング：「自分で選ぶランキング」を追加。年（各年・全期間）×種類（ライブ・セトリ・曲）ごとに、行ったライブの候補から選んで1位〜◯位の順位表を作る（数は3・5・10・20か数字入力）。候補はグループで絞り込み・文字で検索でき、選択済みには印を付けて重複させない。曲は「曲名（日付・ライブ名）」で、同じ曲でもライブが違えば別の候補',
       '並べ替えは↑↓とつまみのドラッグ（スマホの指でも動く）、×で外す。数を減らしても下の順位は消さず、増やし直すと戻る。自分だけの記録で、users/自分のID/meta/myRanking と端末に自動保存。元のライブの削除・編集で見つからない枠は空にして知らせる',
