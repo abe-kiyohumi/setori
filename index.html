@@ -234,6 +234,7 @@ input.count { width: 76px; }
 .ms-items label small { display: block; color: var(--muted); font-size: 0.75rem; }
 .ms-items li.off label { color: var(--muted); }
 .ms-items .btn { min-width: 44px; min-height: 44px; }
+.ms-items .ms-n { flex: 0 0 auto; width: auto; min-height: 40px; padding: 4px 6px; font-size: .85rem; }
 .ms-prev { display: block; max-width: 100%; max-height: 70vh; width: auto; height: auto; border: 1px solid var(--line); border-radius: 8px; margin-top: 4px; }
 /* パネルの折りたたみ（見出しの「閉じる」で、見出し以外を隠す。開閉はこの端末に覚えておく） */
 .fold-h { display: flex; align-items: center; flex-wrap: wrap; }
@@ -1466,13 +1467,12 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
       <div id="mrSummary"></div>
       <div class="grid2" style="margin-top:8px">
         <div><label class="lbl" for="msGroup">グループ</label><select id="msGroup" class="field"></select></div>
-        <div><label class="lbl" for="msTopN">ランキングの上位</label><select id="msTopN" class="field"><option value="3">3件</option><option value="5">5件</option><option value="10">10件</option></select></div>
         <div><label class="lbl" for="msShape">画像の形</label><select id="msShape" class="field"></select></div>
         <div><label class="lbl" for="msTheme">配色</label><select id="msTheme" class="field"></select></div>
       </div>
       <div style="margin-top:8px"><span class="lbl">まとめに入れる項目（チェックで選び、▲▼で並べ替え）</span>
         <ul id="msItems" class="ms-items"></ul>
-        <p class="hint">選んだ項目・順番・グループ・上位の件数・画像の形・配色は、この端末に覚えておきます。データがない項目は画像に出しません。画像の形と配色は、下の「今の◯ランキングを画像にする」にも使います。</p>
+        <p class="hint">ランキングの項目は、右の欄で何位まで出すかを項目ごとに選べます（「すべて」は最大30件）。選んだ項目・順番・グループ・件数・画像の形・配色は、この端末に覚えておきます。データがない項目は画像に出しません。画像の形と配色は、下の「今の◯ランキングを画像にする」にも使います。</p>
       </div>
       <div style="margin-top:8px"><span class="lbl">プレビュー</span><canvas id="msPreview" class="ms-prev" role="img" aria-label="まとめ画像のプレビュー"></canvas></div>
       <div class="mr-share" id="mrShareBtns"></div>
@@ -7431,7 +7431,11 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   const MS_ITEM_LABEL = Object.fromEntries(MS_ITEMS);
   const MS_ALL_ONLY = new Set(['groupN', 'topGroup', 'groups']); // グループを1つ選んでいるときは出さない項目
   const MS_DEF_ON = ['lives', 'songs', 'cheki', 'topVenue', 'topSong', 'groups', 'songRank', 'chekiRank', 'myLive'];
-  const MS_TOPN = [3, 5, 10];
+  const MS_TOPN = [3, 5, 10, 20, 0]; // 0 は「すべて」（画像に収まるよう最大 MS_ALL_MAX 件）
+  const MS_ALL_MAX = 30;
+  // ランキングの項目（何位まで出すかを項目ごとに選べる。ver 5.37.0〜）
+  const MS_RANK_KEYS = ['groups', 'songRank', 'chekiRank', 'myLive', 'mySetlist', 'mySong'];
+  const msNLabel = (k, n) => n ? `${n}件` : k === 'chekiRank' ? '全員' : 'すべて';
   const MS_KEY = 'setori-summary-layout';
   let msCfg = null;
   function msLoad() {
@@ -7442,7 +7446,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const order = (Array.isArray(o.order) ? o.order : []).filter((k, i, a) => keys.includes(k) && a.indexOf(k) === i);
     keys.forEach(k => { if (!order.includes(k)) order.push(k); }); // あとから増えた項目は末尾に足す
     return { order, on: Array.isArray(o.on) ? o.on.filter(k => keys.includes(k)) : [...MS_DEF_ON],
-      group: typeof o.group === 'string' ? o.group : '', topN: MS_TOPN.includes(+o.topN) ? +o.topN : 5,
+      group: typeof o.group === 'string' ? o.group : '',
+      // 項目ごとの件数。前の版の共通の件数（topN）があれば、それを全部の項目の初めの値にする
+      nOf: Object.fromEntries(MS_RANK_KEYS.map(k => { const v = o.nOf && o.nOf[k], d = [3, 5, 10].includes(+o.topN) ? +o.topN : 5; return [k, v !== undefined && v !== null && MS_TOPN.includes(+v) ? +v : d]; })),
       shape: MR_SIZES[o.shape] ? o.shape : 'tall', theme: MR_THEMES[o.theme] ? o.theme : 'light' };
   }
   const msC = () => msCfg || (msCfg = msLoad());
@@ -7474,14 +7480,15 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   const mrSavedKinds = (y, g) => MR_KINDS.map(([k]) => k).filter(k => mrRows(y, k, g).rows.some(Boolean));
   // 画像に描く中身（選んだ項目を、選んだ順に）。数字の項目は続けて並べると1つの段にまとめる
   function msBlocks(y, g) {
-    const c = msC(), st = msStats(y, g), N = c.topN, out = [];
+    const c = msC(), st = msStats(y, g), out = [];
+    const nOf = k => { const n = c.nOf[k]; return n === undefined ? 5 : n || MS_ALL_MAX; }; // 項目ごとの件数（すべて＝最大 MS_ALL_MAX 件）
     const tile = (v, l) => { const last = out[out.length - 1]; if (last && last.type === 'tiles') last.items.push({ v, l }); else out.push({ type: 'tiles', items: [{ v, l }] }); };
     const line = (label, top, unit) => out.push({ type: 'line', label, value: top ? `${top[0]}（${top[1]}${unit}）` : '—' });
     const rank = (title, rows) => { if (rows.length) out.push({ type: 'rank', title, rows }); }; // データがないランキングは出さない
-    const auto = (list, unit) => { let no = 0, prev = null; return list.slice(0, N).map(([main, n], i) => { if (n !== prev) { no = i + 1; prev = n; } return { no, main, n: `${n}${unit}` }; }); };
+    const auto = (list, unit, N) => { let no = 0, prev = null; return list.slice(0, N).map(([main, n], i) => { if (n !== prev) { no = i + 1; prev = n; } return { no, main, n: `${n}${unit}` }; }); };
     // 自分で選んだ順位表：グループを選んでいるときはそのグループの分だけ（順位の数字は元のまま）
     // 自分で選んだ順位表：グループを選んでいるときは、そのグループの順位表があればそれを、なければ全グループの順位表からそのグループの分だけ（順位の数字は元のまま）
-    const mine = k => {
+    const mine = (k, N) => {
       const own = g ? mrRows(y, k, g).rows : null, useOwn = own && own.some(Boolean);
       return (useOwn ? own : mrRows(y, k).rows).map((r, i) => r && (useOwn || !g || (r.group || '').trim() === g) ? { ...r, no: i + 1, group: g ? '' : r.group } : null).filter(Boolean).slice(0, N);
     };
@@ -7495,12 +7502,12 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       else if (k === 'topVenue') line('いちばん行った会場', st.venues[0], '回');
       else if (k === 'topSong') line('いちばん聴いた曲', st.songs[0], '回');
       else if (k === 'topGroup') line('いちばん行ったグループ', st.groups[0], '回');
-      else if (k === 'groups') rank('行ったグループ', auto(st.groups, '回'));
-      else if (k === 'songRank') rank(`よく聴いた曲 TOP${N}`, auto(st.songs, '回'));
-      else if (k === 'chekiRank') rank(`チェキ TOP${N}`, auto(st.cheki, '枚'));
-      else if (k === 'myLive') rank(`マイランキング：ライブ`, mine('live'));
-      else if (k === 'mySetlist') rank(`マイランキング：セトリ`, mine('setlist'));
-      else if (k === 'mySong') rank(`マイランキング：曲`, mine('song'));
+      else if (k === 'groups') rank('行ったグループ', auto(st.groups, '回', nOf(k)));
+      else if (k === 'songRank') rank(c.nOf[k] ? `よく聴いた曲 TOP${c.nOf[k]}` : 'よく聴いた曲', auto(st.songs, '回', nOf(k)));
+      else if (k === 'chekiRank') rank(c.nOf[k] ? `チェキ TOP${c.nOf[k]}` : 'チェキ（全員）', auto(st.cheki, '枚', nOf(k)));
+      else if (k === 'myLive') rank(`マイランキング：ライブ`, mine('live', nOf(k)));
+      else if (k === 'mySetlist') rank(`マイランキング：セトリ`, mine('setlist', nOf(k)));
+      else if (k === 'mySong') rank(`マイランキング：曲`, mine('song', nOf(k)));
     });
     return out;
   }
@@ -7514,7 +7521,6 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       <p class="hint">${g ? `グループ：${esc(g)}<br>` : `いちばん行ったグループ：${top(st.groups[0], '回')}<br>`}いちばん行った会場：${top(st.venues[0], '回')}<br>いちばん聴いた曲：${top(st.songs[0], '回')}</p>`;
     $('msGroup').innerHTML = '<option value="">全グループ</option>' + groups.map(x => `<option value="${esc(x)}">${esc(x)}</option>`).join('');
     $('msGroup').value = g;
-    $('msTopN').value = String(c.topN);
     $('msShape').innerHTML = Object.entries(MR_SIZES).map(([k, [w, h, l]]) => `<option value="${k}">${esc(l)}（${w}×${h}）</option>`).join('');
     $('msShape').value = c.shape;
     $('msTheme').innerHTML = Object.entries(MR_THEMES).map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('');
@@ -7530,6 +7536,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     $('msItems').innerHTML = c.order.map((k, i) => {
       const on = c.on.includes(k), lb = esc(MS_ITEM_LABEL[k]);
       return `<li class="${on ? '' : 'off'}"><label><input type="checkbox" data-k="${k}" ${on ? 'checked' : ''}><span>${lb}${g && MS_ALL_ONLY.has(k) ? '<small>（グループを選んでいるときは出しません）</small>' : ''}</span></label>`
+        + (MS_RANK_KEYS.includes(k) ? `<select class="field ms-n" data-n-k="${k}" aria-label="${lb}を何位まで出すか">${MS_TOPN.map(n => `<option value="${n}"${c.nOf[k] === n ? ' selected' : ''}>${msNLabel(k, n)}</option>`).join('')}</select>` : '')
         + `<button type="button" class="btn sm" data-mv="-1" data-k="${k}" aria-label="${lb}を上へ" ${i === 0 ? 'disabled' : ''}>▲</button>`
         + `<button type="button" class="btn sm" data-mv="1" data-k="${k}" aria-label="${lb}を下へ" ${i === n - 1 ? 'disabled' : ''}>▼</button></li>`;
     }).join('');
@@ -7769,7 +7776,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     if (cols === 2) { let best = Infinity; for (let i = 1; i < blocks.length; i++) { const m = Math.max(sum(hs.slice(0, i)), sum(hs.slice(i))); if (m < best) { best = m; split = i; } } }
     const parts = [[0, split], [split, blocks.length]].filter(([a, b]) => b > a);
     const need = Math.max(...parts.map(([a, b]) => sum(hs.slice(a, b))));
-    const k = Math.max(0.35, Math.min(1.3, (area.bottom - area.top) / need));
+    const k = Math.max(0.25, Math.min(1.3, (area.bottom - area.top) / need)); // 「すべて」を選んだランキングが多くても、なるべく枠に収める
     parts.forEach(([a, b], ci) => {
       const L = 56 + ci * (colW + gapC); let t = area.top;
       for (let i = a; i < b; i++) { msDrawBlock(x, blocks[i], L, colW, t, k); t += hs[i] * k; }
@@ -7794,10 +7801,11 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   try { if (localStorage.getItem('setori-ms-fold') === '0') $('msFold').open = false; } catch (e) { }
   $('msFold').addEventListener('toggle', () => { try { localStorage.setItem('setori-ms-fold', $('msFold').open ? '1' : '0'); } catch (e) { } if ($('msFold').open) msPreview(); });
   $('msGroup').addEventListener('change', e => { msC().group = e.target.value; msSave(); renderMyRankSummary(); });
-  $('msTopN').addEventListener('change', e => { msC().topN = MS_TOPN.includes(+e.target.value) ? +e.target.value : 5; msSave(); msPreview(); });
   $('msShape').addEventListener('change', e => { if (MR_SIZES[e.target.value]) { msC().shape = e.target.value; msSave(); msPreview(); } });
   $('msTheme').addEventListener('change', e => { if (MR_THEMES[e.target.value]) { msC().theme = e.target.value; msSave(); msPreview(); } });
   $('msItems').addEventListener('change', e => {
+    const s = e.target.closest('select[data-n-k]');
+    if (s) { if (MS_TOPN.includes(+s.value)) { msC().nOf[s.dataset.nK] = +s.value; msSave(); msPreview(); } return; } // ランキングの件数（項目ごと）
     const i = e.target.closest('input[data-k]'); if (!i) return;
     const c = msC(), k = i.dataset.k;
     c.on = i.checked ? [...new Set([...c.on, k])] : c.on.filter(v => v !== k);
@@ -10546,6 +10554,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.37.0', date: '2026/12/31', items: [
+      '「年のまとめ・ランキングを共有」で、ランキングの項目（行ったグループ・よく聴いた曲・チェキ・自分で選んだライブ／セトリ／曲）ごとに、何位まで出すか（3・5・10・20件・すべて〈チェキは「全員」〉）を選べるようにした（「すべて」は最大30件）。今までの共通の「ランキングの上位」はなくし、前に選んでいた件数はすべての項目の初めの値として引き継ぐ',
+    ] },
     { v: '5.36.0', date: '2026/12/31', items: [
       'すべてのパネル（見出しのあるもの）に「閉じる／開く」ボタンを付けた。閉じると見出しだけ残して中身を隠し、どれを閉じたかはこの端末に覚えておく（localStorage の setori-folds）。あとから描かれるパネルにも付く',
       'ランキングの「年のまとめ・ランキングを共有」を、パネルの中で単独に閉じられるようにした（setori-ms-fold）。閉じている間はプレビューを描かない',
