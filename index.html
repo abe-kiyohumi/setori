@@ -7637,7 +7637,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ----- 画像にして共有（Canvas で作る。外部サービスは使わない） -----
   const MR_FONT_BODY = '"Noto Sans JP", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", sans-serif';
   const MR_FONT_DISP = '"Zen Maru Gothic", "Hiragino Maru Gothic ProN", ' + MR_FONT_BODY;
-  const mrF = (w, px, disp) => `${disp ? Math.min(w, 700) : w} ${Math.round(px)}px ${disp ? MR_FONT_DISP : MR_FONT_BODY}`; // 見出しの丸ゴシックはサイトで読み込んでいる 700 までにそろえる
+  const mrF = (w, px, disp) => `${disp ? Math.min(w, 700) : w} ${Math.max(1, Math.round(px))}px ${disp ? MR_FONT_DISP : MR_FONT_BODY}`; // 見出しの丸ゴシックはサイトで読み込んでいる 700 までにそろえる
   // サイトと同じフォント（Google Fonts）の、画像に使う文字の分を読み込んでから描く（読み込めなければ端末のフォントで描く）
   async function mrLoadFonts(text) {
     if (!document.fonts || !document.fonts.load) return;
@@ -7689,12 +7689,12 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   }
   // 順位の行を描く（rows の null は「未選択」。r.no があればその順位、r.n があれば右端に回数・枚数）
   function mrDrawRows(x, L, Wd, rows, top, rowH) {
-    const gap = Math.max(4, Math.min(12, rowH * 0.1)), h = rowH - gap, two = h >= 70;
+    const gap = Math.min(12, rowH >= 16 ? Math.max(4, rowH * 0.1) : rowH * 0.1), h = rowH - gap, two = h >= 70; // 行が極端に低いとき（年のまとめに詰め込んだとき）も高さが負にならないように
     rows.forEach((r, i) => {
       const t = top + i * rowH, no = (r && r.no) || i + 1;
       x.fillStyle = MRT.card; mrRoundRect(x, L, t, Wd, h, Math.min(18, h / 3)); x.fill();
       x.strokeStyle = MRT.line; x.lineWidth = 2; x.stroke();
-      const cs = Math.min(h - 12, 76), cx = L + 14 + cs / 2, cy = t + h / 2;
+      const cs = Math.max(0, Math.min(h - 12, 76)), cx = L + 14 + cs / 2, cy = t + h / 2;
       x.fillStyle = no <= 3 ? MRT.accent : MRT.soft; x.beginPath(); x.arc(cx, cy, cs / 2, 0, Math.PI * 2); x.fill();
       x.fillStyle = no <= 3 ? MRT.onAccent : MRT.ink; x.textAlign = 'center'; x.textBaseline = 'middle';
       x.font = mrF(900, cs * (no >= 10 ? 0.44 : 0.52), true); x.fillText(String(no), cx, cy + 1);
@@ -7776,7 +7776,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     if (cols === 2) { let best = Infinity; for (let i = 1; i < blocks.length; i++) { const m = Math.max(sum(hs.slice(0, i)), sum(hs.slice(i))); if (m < best) { best = m; split = i; } } }
     const parts = [[0, split], [split, blocks.length]].filter(([a, b]) => b > a);
     const need = Math.max(...parts.map(([a, b]) => sum(hs.slice(a, b))));
-    const k = Math.max(0.25, Math.min(1.3, (area.bottom - area.top) / need)); // 「すべて」を選んだランキングが多くても、なるべく枠に収める
+    const k = Math.min(1.3, (area.bottom - area.top) / need); // 下限を付けない：全項目＋「すべて」でも必ず枠に収め、下部を切らない（文字は小さくなる）
     parts.forEach(([a, b], ci) => {
       const L = 56 + ci * (colW + gapC); let t = area.top;
       for (let i = a; i < b; i++) { msDrawBlock(x, blocks[i], L, colW, t, k); t += hs[i] * k; }
@@ -10554,6 +10554,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.37.1', date: '2026/12/31', items: [
+      '年のまとめ画像で、項目が多い組み合わせ（全項目＋ランキング「すべて」など）でも画像の下部が切れないようにした（Issue #115）。その分、文字は小さくなる',
+    ] },
     { v: '5.37.0', date: '2026/12/31', items: [
       '「年のまとめ・ランキングを共有」で、ランキングの項目（行ったグループ・よく聴いた曲・チェキ・自分で選んだライブ／セトリ／曲）ごとに、何位まで出すか（3・5・10・20件・すべて〈チェキは「全員」〉）を選べるようにした（「すべて」は最大30件）。今までの共通の「ランキングの上位」はなくし、前に選んでいた件数はすべての項目の初めの値として引き継ぐ',
     ] },
