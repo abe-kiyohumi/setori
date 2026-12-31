@@ -235,6 +235,13 @@ input.count { width: 76px; }
 .ms-items li.off label { color: var(--muted); }
 .ms-items .btn { min-width: 44px; min-height: 44px; }
 .ms-prev { display: block; max-width: 100%; max-height: 70vh; width: auto; height: auto; border: 1px solid var(--line); border-radius: 8px; margin-top: 4px; }
+/* パネルの折りたたみ（見出しの「閉じる」で、見出し以外を隠す。開閉はこの端末に覚えておく） */
+.fold-h { display: flex; align-items: center; flex-wrap: wrap; }
+.fold-btn { margin-left: auto; flex: none; min-height: 36px; padding: 2px 10px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--accent); font: inherit; font-size: .74rem; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.panel.folded > :not(.fold-h) { display: none !important; }
+.ms-fold { margin-top: 14px; }
+.ms-fold > summary { padding: 6px 0; }
+.ms-fold > summary h4 { margin: 0; }
 .mr-share { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .mr-share .btn { min-height: 44px; }
 .mr-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin: 8px 0; }
@@ -1440,9 +1447,10 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
     <!-- 自分で選ぶランキング（年×種類。自分だけ。users/自分のID/meta/myRanking） -->
     <div class="panel" id="myRankPanel">
       <h3>自分で選ぶランキング</h3>
-      <p class="hint">行ったライブの中から自分で選んで、1位から順位を決めます（自分だけの記録）。年×種類ごとに自動で保存され、次に開いたときは続きから編集できます。</p>
+      <p class="hint">行ったライブの中から自分で選んで、1位から順位を決めます（自分だけの記録）。年×種類×グループごとに自動で保存され、次に開いたときは続きから編集できます。グループを選ぶと、そのグループのライブだけで別の順位表を作れます。</p>
       <div class="grid2" style="margin-top:8px">
         <div><label class="lbl" for="mrYear">年</label><select id="mrYear" class="field"></select></div>
+        <div><label class="lbl" for="mrGroup">グループ</label><select id="mrGroup" class="field"></select></div>
         <div><span class="lbl">種類</span><div class="mr-seg" id="mrKind" role="group" aria-label="種類"><button type="button" class="btn" data-kind="live">ライブ</button><button type="button" class="btn" data-kind="setlist">セトリ</button><button type="button" class="btn" data-kind="song">曲</button></div></div>
       </div>
       <div style="margin-top:8px"><span class="lbl">順位の数（トップ◯）</span>
@@ -1454,7 +1462,7 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
       <p class="hint" id="mrState" style="margin-top:6px">枠を押すと候補から選べます。↑↓かつまみ（≡）のドラッグで並べ替え、×で外せます。数を減らしても下の順位は消えず、増やし直すと戻ります。</p>
       <div class="mr-share"><button type="button" id="mrImgRank" class="btn primary">このランキングを画像にする</button></div>
 
-      <h4>年のまとめ・ランキングを共有</h4>
+      <details class="ld-fold ms-fold" id="msFold" open><summary><h4>年のまとめ・ランキングを共有</h4></summary>
       <div id="mrSummary"></div>
       <div class="grid2" style="margin-top:8px">
         <div><label class="lbl" for="msGroup">グループ</label><select id="msGroup" class="field"></select></div>
@@ -1468,6 +1476,7 @@ body.scope-all .top { box-shadow: inset 0 -3px 0 var(--warn-soft); }
       </div>
       <div style="margin-top:8px"><span class="lbl">プレビュー</span><canvas id="msPreview" class="ms-prev" role="img" aria-label="まとめ画像のプレビュー"></canvas></div>
       <div class="mr-share" id="mrShareBtns"></div>
+      </details>
       <div id="mrOut" hidden>
         <img id="mrImg" class="sum-img" alt="作った画像">
         <div style="margin-top:8px"><label class="lbl" for="mrText">投稿文（投稿前に編集できます）</label><textarea id="mrText" class="field" rows="3"></textarea></div>
@@ -7284,8 +7293,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   });
 
   // ================= 自分で選ぶランキング（年×種類、自分だけの設定。users/自分のID/meta/myRanking） =================
-  // { lists: { '2026_live': { n: 5, items: [項目 | null, …] }, 'all_song': {…} }, at }
+  // { lists: { '2026_live': { n: 5, items: [項目 | null, …] }, 'all_song': {…}, '2026_live@グループ名': {…} }, at }
   //   年は '2026' などか 'all'（全期間）。種類は live（ライブ）・setlist（セトリ）・song（曲）
+  //   「@グループ名」が付いたものは、そのグループのライブだけで作った順位表（ver 5.36.0〜。付いていないものは全グループ）
   //   項目：ライブ・セトリは { id: ライブID, t: 選んだときの表示名 }、曲は { id, pi: ステージ番号, pid: ステージの識別子, si: 曲の位置, title: 曲名, t }
   //   n を減らしても items は消さない（下位を隠すだけ）。元のライブが消えた・曲が見つからない枠は空として表示し、上に知らせる（データは残すので、ライブを戻せば戻る）
   // 推しメン・ベストセトリと同じく、端末とアカウントの両方に保存する
@@ -7294,7 +7304,12 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   const MR_MAX = 50, MR_DEFAULT_N = 5;
   var myRankData = { lists: {}, at: 0 }, myRankKey = 'setori-my-ranking:guest';
   let mrYear = '', mrYearPicked = false, mrKind = 'live', mrPickSlot = -1, mrDrag = null; // 年は自分で選ぶまで、毎回「今年（なければいちばん新しい年）」にする（読み込み前の空の状態で決めない）
-  const mrListKey = (y, k) => `${y}_${k}`;
+  const mrListKey = (y, k, g) => g ? `${y}_${k}@${g}` : `${y}_${k}`;
+  // 順位表のグループ（空なら全グループ）。選んだグループはこの端末に覚えておく
+  let mrGroup = '';
+  try { mrGroup = localStorage.getItem('setori-my-rank-group') || ''; } catch (e) { mrGroup = ''; }
+  const mrGroupsOf = y => sortJa([...new Set(mrLives(y).map(d => (d.group || '').trim()).filter(Boolean))]);
+  const mrG = () => mrGroup && mrGroupsOf(mrYear).includes(mrGroup) ? mrGroup : ''; // その年にないグループなら全グループで表示（覚えた選択は消さない）
   function myRankLocal() { try { const o = JSON.parse(localStorage.getItem(myRankKey) || 'null'); return o && o.lists && typeof o.lists === 'object' ? o : null; } catch (e) { return null; } }
   function myRankApply(o) {
     myRankData = { lists: (o && o.lists && typeof o.lists === 'object') ? o.lists : {}, at: (o && o.at) || 0 };
@@ -7308,16 +7323,16 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     else if (local && local.at) Store.saveMyRank(local);
   }
   // 1つの順位表（壊れた値が入っていても落ちないように読む）
-  function mrList(y, k) {
-    const l = myRankData.lists[mrListKey(y, k)] || {};
+  function mrList(y, k, g) {
+    const l = myRankData.lists[mrListKey(y, k, g)] || {};
     const n = Math.min(MR_MAX, Math.max(1, parseInt(l.n, 10) || MR_DEFAULT_N));
     const items = Array.isArray(l.items) ? l.items.slice(0, MR_MAX).map(x => (x && typeof x === 'object' && x.id) ? x : null) : [];
     return { n, items };
   }
-  function mrPut(y, k, list) {
+  function mrPut(y, k, list, g) {
     const items = list.items.slice(0, MR_MAX).map(x => x || null);
     while (items.length && !items[items.length - 1]) items.pop(); // 末尾の空き枠は保存しない
-    const lists = { ...myRankData.lists }, key = mrListKey(y, k);
+    const lists = { ...myRankData.lists }, key = mrListKey(y, k, g);
     if (!items.length && list.n === MR_DEFAULT_N) delete lists[key]; else lists[key] = { n: list.n, items };
     const o = { lists, at: Date.now() };
     myRankApply(o); Store.saveMyRank(o);
@@ -7331,9 +7346,9 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   const mrYears = () => [...new Set(liveData.filter(d => isLive(d) && d.date && d.date <= todayStr()).map(d => d.date.slice(0, 4)))].sort().reverse();
   const mrYearLabel = y => y === 'all' ? '全期間' : `${y}年`;
   // 候補の一覧（同じ曲でもライブが違えば別の候補）
-  function mrCandidates(y, k) {
+  function mrCandidates(y, k, g) {
     const out = [];
-    mrLives(y).forEach(d => {
+    mrLives(y).filter(d => !g || (d.group || '').trim() === g).forEach(d => {
       const live = { d, key: d.id, main: `${fmtDate(d.date)} ${mrTitle(d)}`, sub: [d.group, venueText(d)].filter(Boolean).join(' / '), item: { id: d.id } };
       if (k !== 'song') { out.push(live); return; }
       const ps = partsOf(d);
@@ -7347,12 +7362,13 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     return out;
   }
   // 保存した項目を今の記録に当てはめる。見つからなければ lost（理由）を返す
-  function mrResolve(y, k, it) {
+  function mrResolve(y, k, it, g) {
     if (!it || !it.id) return null;
     const d = liveData.find(x => x.id === it.id);
     if (!d) return { lost: '元のライブが削除されたため' };
     if (!isLive(d) || !mrInYear(d, y) || !(d.date && d.date <= todayStr())) return { lost: 'ライブの日付などが変わり、この年の候補から外れたため' };
     if (!mrWent(d)) return { lost: '「行った」の印が外れたため' };
+    if (g && (d.group || '').trim() !== g) return { lost: `ライブのグループが「${g}」でなくなったため` };
     if (k !== 'song') return { d, key: d.id };
     const ps = partsOf(d);
     let pi = it.pid ? ps.findIndex(p => p.pid === it.pid) : -1;
@@ -7364,10 +7380,10 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     return { d, key: `${d.id}#${pi}#${si}`, title: it.title, pi, si };
   }
   // 表示用の行（画像にも使う）
-  function mrRows(y, k, n) {
-    const L = mrList(y, k), N = n || L.n, lost = [];
+  function mrRows(y, k, g) {
+    const L = mrList(y, k, g), N = L.n, lost = [];
     const rows = Array.from({ length: N }, (_, i) => {
-      const it = L.items[i], r = mrResolve(y, k, it);
+      const it = L.items[i], r = mrResolve(y, k, it, g);
       if (r && r.lost) { lost.push({ rank: i + 1, name: it.t || it.title || '', why: r.lost }); return null; }
       if (!r) return null;
       const d = r.d;
@@ -7384,8 +7400,11 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     if (!mrYearPicked || !opts.includes(mrYear)) mrYear = years.includes(todayStr().slice(0, 4)) ? todayStr().slice(0, 4) : (years[0] || 'all');
     ysel.innerHTML = opts.map(y => `<option value="${esc(y)}">${esc(mrYearLabel(y))}</option>`).join('');
     ysel.value = mrYear;
+    const groups = mrGroupsOf(mrYear), g = mrG();
+    $('mrGroup').innerHTML = '<option value="">全グループ</option>' + groups.map(x => `<option value="${esc(x)}">${esc(x)}</option>`).join('');
+    $('mrGroup').value = g;
     $('mrKind').querySelectorAll('[data-kind]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.kind === mrKind)));
-    const { n, rows, lost } = mrRows(mrYear, mrKind);
+    const { n, rows, lost } = mrRows(mrYear, mrKind, g);
     $('mrCount').querySelectorAll('[data-n]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.n === n)));
     if (document.activeElement !== $('mrCountIn')) $('mrCountIn').value = n;
     $('mrNotice').innerHTML = lost.length ? `<div class="mr-notice" role="status">次の枠を空にしました（もう一度選び直せます）<ul>${lost.map(x => `<li>${x.rank}位${x.name ? `「${esc(x.name)}」` : ''}：${esc(x.why)}</li>`).join('')}</ul></div>` : '';
@@ -7452,7 +7471,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     return { lives: L.length, songN, chekiN, groups: sorted(groups), venues: sorted(venues), songs: sorted(songs), cheki: sorted(cheki) };
   }
   // 保存してあって、1つ以上埋まっている順位表だけ
-  const mrSavedKinds = y => MR_KINDS.map(([k]) => k).filter(k => mrRows(y, k).rows.some(Boolean));
+  const mrSavedKinds = (y, g) => MR_KINDS.map(([k]) => k).filter(k => mrRows(y, k, g).rows.some(Boolean));
   // 画像に描く中身（選んだ項目を、選んだ順に）。数字の項目は続けて並べると1つの段にまとめる
   function msBlocks(y, g) {
     const c = msC(), st = msStats(y, g), N = c.topN, out = [];
@@ -7461,7 +7480,11 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const rank = (title, rows) => { if (rows.length) out.push({ type: 'rank', title, rows }); }; // データがないランキングは出さない
     const auto = (list, unit) => { let no = 0, prev = null; return list.slice(0, N).map(([main, n], i) => { if (n !== prev) { no = i + 1; prev = n; } return { no, main, n: `${n}${unit}` }; }); };
     // 自分で選んだ順位表：グループを選んでいるときはそのグループの分だけ（順位の数字は元のまま）
-    const mine = k => mrRows(y, k).rows.map((r, i) => r && (!g || (r.group || '').trim() === g) ? { ...r, no: i + 1, group: g ? '' : r.group } : null).filter(Boolean).slice(0, N);
+    // 自分で選んだ順位表：グループを選んでいるときは、そのグループの順位表があればそれを、なければ全グループの順位表からそのグループの分だけ（順位の数字は元のまま）
+    const mine = k => {
+      const own = g ? mrRows(y, k, g).rows : null, useOwn = own && own.some(Boolean);
+      return (useOwn ? own : mrRows(y, k).rows).map((r, i) => r && (useOwn || !g || (r.group || '').trim() === g) ? { ...r, no: i + 1, group: g ? '' : r.group } : null).filter(Boolean).slice(0, N);
+    };
     c.order.forEach(k => {
       if (!c.on.includes(k) || (g && MS_ALL_ONLY.has(k))) return;
       if (k === 'lives') tile(st.lives, 'ライブ');
@@ -7482,7 +7505,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     return out;
   }
   function renderMyRankSummary() {
-    const c = msC(), y = mrYear, groups = msGroups(y), g = msGroupNow(y), st = msStats(y, g), kinds = mrSavedKinds(y);
+    const c = msC(), y = mrYear, groups = msGroups(y), g = msGroupNow(y), st = msStats(y, g), rg = mrG(), kinds = mrSavedKinds(y, rg);
     const top = (v, u) => v ? `${esc(v[0])}（${v[1]}${u}）` : '—';
     $('mrSummary').innerHTML = `<div class="mr-stats">
         <div><b>${st.lives}</b><span>ライブ数</span></div><div><b>${st.songN}</b><span>のべ曲数</span></div>
@@ -7498,7 +7521,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     $('msTheme').value = c.theme;
     msRenderItems();
     $('mrShareBtns').innerHTML = `<button type="button" class="btn primary" data-img="summary">${esc(mrYearLabel(y))}${g ? `・${esc(g)}` : ''}のまとめを画像にする</button>`
-      + kinds.map(k => `<button type="button" class="btn" data-img="${k}">今の${esc(MR_KIND_LABEL[k])}ランキングを画像にする</button>`).join('');
+      + kinds.map(k => `<button type="button" class="btn" data-img="${k}">今の${rg ? `${esc(rg)}の` : ''}${esc(MR_KIND_LABEL[k])}ランキングを画像にする</button>`).join('');
     msPreview();
   }
   // 項目のチェックと並べ替え（▲▼）。focus：[キー, 向き] を渡すと、押したボタンにフォーカスを戻す
@@ -7517,16 +7540,17 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   }
   // 順位表を変える（items を n まで空き枠で埋めてから操作する）
   function mrEdit(fn) {
-    const L = mrList(mrYear, mrKind);
+    const g = mrG(), L = mrList(mrYear, mrKind, g);
     while (L.items.length < L.n) L.items.push(null);
     fn(L);
-    mrPut(mrYear, mrKind, L);
+    mrPut(mrYear, mrKind, L, g);
   }
   $('mrYear').addEventListener('change', e => { mrYear = e.target.value; mrYearPicked = true; renderMyRank(); });
+  $('mrGroup').addEventListener('change', e => { mrGroup = e.target.value; try { localStorage.setItem('setori-my-rank-group', mrGroup); } catch (err) { } renderMyRank(); });
   $('mrKind').addEventListener('click', e => { const b = e.target.closest('[data-kind]'); if (!b) return; mrKind = b.dataset.kind; renderMyRank(); });
   const mrSetN = v => { const n = Math.min(MR_MAX, Math.max(1, parseInt(v, 10) || 0)); if (!n) return; mrEdit(L => { L.n = n; }); };
   $('mrCount').addEventListener('click', e => { const b = e.target.closest('[data-n]'); if (b) mrSetN(b.dataset.n); });
-  $('mrCountIn').addEventListener('change', e => { if (parseInt(e.target.value, 10) >= 1) mrSetN(e.target.value); else e.target.value = mrList(mrYear, mrKind).n; });
+  $('mrCountIn').addEventListener('change', e => { if (parseInt(e.target.value, 10) >= 1) mrSetN(e.target.value); else e.target.value = mrList(mrYear, mrKind, mrG()).n; });
   $('mrSlots').addEventListener('click', e => {
     const b = e.target.closest('[data-act]'); if (!b) return;
     const i = parseInt(b.dataset.i, 10);
@@ -7563,20 +7587,23 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // 候補から選ぶ小窓
   function openMrPick(i) {
     mrPickSlot = i;
-    $('mrPickTitle').textContent = `${mrYearLabel(mrYear)} ${MR_KIND_LABEL[mrKind]}：${i + 1}位を選ぶ`;
-    const groups = sortJa([...new Set(mrLives(mrYear).map(d => (d.group || '').trim()).filter(Boolean))]);
+    const rg = mrG();
+    $('mrPickTitle').textContent = `${mrYearLabel(mrYear)}${rg ? ` ${rg}` : ''} ${MR_KIND_LABEL[mrKind]}：${i + 1}位を選ぶ`;
+    // グループの順位表では、候補はそのグループだけ（絞り込みは固定）
+    const groups = rg ? [rg] : mrGroupsOf(mrYear);
     const g = $('mrPickGroup'), keep = g.value;
-    g.innerHTML = '<option value="">すべて</option>' + groups.map(x => `<option value="${esc(x)}">${esc(x)}</option>`).join('');
-    g.value = groups.includes(keep) ? keep : '';
+    g.innerHTML = (rg ? '' : '<option value="">すべて</option>') + groups.map(x => `<option value="${esc(x)}">${esc(x)}</option>`).join('');
+    g.value = rg || (groups.includes(keep) ? keep : '');
+    g.disabled = !!rg;
     $('mrPickModal').hidden = false;
     renderMrPick();
   }
   function renderMrPick() {
     if (mrPickSlot < 0) return;
-    const { rows } = mrRows(mrYear, mrKind);
+    const rg = mrG(), { rows } = mrRows(mrYear, mrKind, rg);
     const used = new Map(rows.map((r, i) => r ? [r.key, i] : null).filter(Boolean));
     const g = $('mrPickGroup').value, q = norm($('mrPickQ').value || '');
-    const list = mrCandidates(mrYear, mrKind).filter(c => (!g || (c.d.group || '').trim() === g) && (!q || norm(`${c.main} ${c.sub} ${c.d.venue || ''}`).includes(q)));
+    const list = mrCandidates(mrYear, mrKind, rg).filter(c => (!g || (c.d.group || '').trim() === g) && (!q || norm(`${c.main} ${c.sub} ${c.d.venue || ''}`).includes(q)));
     $('mrPickList').innerHTML = list.length ? list.slice(0, 500).map((c, j) => {
       const at = used.get(c.key), here = at === mrPickSlot, dup = at !== undefined && !here;
       return `<li><button type="button" data-j="${j}" ${dup ? 'disabled' : ''}>${esc(c.main)}${here ? '<span class="mr-tag">この枠</span>' : dup ? `<span class="mr-tag">${at + 1}位で選択済み</span>` : ''}<small>${esc(c.sub)}</small></button></li>`;
@@ -7594,7 +7621,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     const c = ($('mrPickList')._cands || [])[parseInt(b.dataset.j, 10)]; if (!c) return;
     const i = mrPickSlot;
     // 重複チェック（念のため保存の直前にもう一度）
-    const dupAt = mrRows(mrYear, mrKind).rows.findIndex((r, k) => r && r.key === c.key && k !== i);
+    const dupAt = mrRows(mrYear, mrKind, mrG()).rows.findIndex((r, k) => r && r.key === c.key && k !== i);
     if (dupAt >= 0) { toast(`${dupAt + 1}位で選択済みです`, 'error'); return; }
     mrEdit(L => { L.items[i] = { ...c.item, t: c.main }; });
     closeMrPick();
@@ -7687,12 +7714,12 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
       x.textBaseline = 'alphabetic';
     });
   }
-  function mrDrawRanking(y, k) {
-    const c = msC(), [W, H] = MR_SIZES[c.shape], { n, rows } = mrRows(y, k);
+  function mrDrawRanking(y, k, g) {
+    const c = msC(), [W, H] = MR_SIZES[c.shape], { n, rows } = mrRows(y, k, g);
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
     const x = cv.getContext('2d');
-    mrUseTheme(c.theme, '', y);
-    const area = mrFrame(x, W, H, `${mrYearLabel(y)} ${MR_KIND_LABEL[k]}BEST${n}`, mrStamp(y));
+    mrUseTheme(c.theme, g, y);
+    const area = mrFrame(x, W, H, `${mrYearLabel(y)} ${MR_KIND_LABEL[k]}BEST${n}`, mrStamp(y), g);
     const rowH = Math.min(140, (area.bottom - area.top) / n);
     mrDrawRows(x, 56, W - 112, rows, area.top, rowH);
     return cv;
@@ -7757,12 +7784,15 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   function msPreview() {
     clearTimeout(msPrevTimer);
     msPrevTimer = setTimeout(async () => {
-      const cv = $('msPreview'); if (!cv) return;
+      const cv = $('msPreview'); if (!cv || !$('msFold').open) return; // 閉じているときは描かない（開いたときに描く）
       const y = mrYear, g = msGroupNow(y);
       await mrLoadFonts(msFontText(y, g, msBlocks(y, g)));
       try { msDraw(cv, mrYear, msGroupNow(mrYear)); } catch (e) { console.error(e); }
     }, 120);
   }
+  // 「年のまとめ・ランキングを共有」の開閉（この端末に覚えておく）
+  try { if (localStorage.getItem('setori-ms-fold') === '0') $('msFold').open = false; } catch (e) { }
+  $('msFold').addEventListener('toggle', () => { try { localStorage.setItem('setori-ms-fold', $('msFold').open ? '1' : '0'); } catch (e) { } if ($('msFold').open) msPreview(); });
   $('msGroup').addEventListener('change', e => { msC().group = e.target.value; msSave(); renderMyRankSummary(); });
   $('msTopN').addEventListener('change', e => { msC().topN = MS_TOPN.includes(+e.target.value) ? +e.target.value : 5; msSave(); msPreview(); });
   $('msShape').addEventListener('change', e => { if (MR_SIZES[e.target.value]) { msC().shape = e.target.value; msSave(); msPreview(); } });
@@ -7782,11 +7812,11 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   });
   let mrOutFile = null, mrOutUrl = '';
   async function mrMakeImage(what) {
-    const y = mrYear, g = what === 'summary' ? msGroupNow(y) : '';
+    const y = mrYear, g = what === 'summary' ? msGroupNow(y) : mrG();
     await mrLoadFonts(what === 'summary' ? msFontText(y, g, msBlocks(y, g))
-      : mrRows(y, what).rows.filter(Boolean).map(r => `${r.main}${r.sub}${r.group}`).join('') + mrYearLabel(y) + mrStamp(y) + MR_KINDS.map(k => k[1]).join('') + '未選択');
+      : (g || '') + mrRows(y, what, g).rows.filter(Boolean).map(r => `${r.main}${r.sub}${r.group}`).join('') + mrYearLabel(y) + mrStamp(y) + MR_KINDS.map(k => k[1]).join('') + '未選択');
     let cv;
-    try { cv = what === 'summary' ? msDraw(document.createElement('canvas'), y, g) : mrDrawRanking(y, what); }
+    try { cv = what === 'summary' ? msDraw(document.createElement('canvas'), y, g) : mrDrawRanking(y, what, g); }
     catch (e) { console.error(e); toast('画像を作れませんでした', 'error'); return; }
     const blob = await new Promise(r => cv.toBlob(r, 'image/png'));
     if (!blob) { toast('画像を作れませんでした', 'error'); return; }
@@ -7796,7 +7826,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     mrOutUrl = URL.createObjectURL(blob);
     $('mrImg').src = mrOutUrl; $('mrSave').href = mrOutUrl; $('mrSave').download = name;
     // 投稿文（ハッシュタグは付けない）
-    $('mrText').value = what === 'summary' ? `${mrYearLabel(y)}のまとめ${g ? ` ${g}` : ''}` : `${mrYearLabel(y)} ${MR_KIND_LABEL[what]}BEST${mrList(y, what).n}`;
+    $('mrText').value = what === 'summary' ? `${mrYearLabel(y)}のまとめ${g ? ` ${g}` : ''}` : `${mrYearLabel(y)}${g ? ` ${g}` : ''} ${MR_KIND_LABEL[what]}BEST${mrList(y, what, g).n}`;
     let canFiles = false;
     try { canFiles = !!(navigator.canShare && navigator.share && navigator.canShare({ files: [mrOutFile] })); } catch (e) { canFiles = false; }
     $('mrShare').hidden = !canFiles; $('mrX').hidden = canFiles;
@@ -7806,7 +7836,7 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     $('mrOut').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
   $('mrImgRank').addEventListener('click', () => {
-    if (!mrRows(mrYear, mrKind).rows.some(Boolean)) { toast('先に1つ以上選んでください', 'error'); return; }
+    if (!mrRows(mrYear, mrKind, mrG()).rows.some(Boolean)) { toast('先に1つ以上選んでください', 'error'); return; }
     mrMakeImage(mrKind);
   });
   $('mrShareBtns').addEventListener('click', e => { const b = e.target.closest('[data-img]'); if (b) mrMakeImage(b.dataset.img); });
@@ -10516,6 +10546,12 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   // ================= バージョン・更新履歴 =================
   // 新しい機能を追加したら、いちばん上に1件足して番号を上げる
   const VERSIONS = [
+    { v: '5.36.0', date: '2026/12/31', items: [
+      'すべてのパネル（見出しのあるもの）に「閉じる／開く」ボタンを付けた。閉じると見出しだけ残して中身を隠し、どれを閉じたかはこの端末に覚えておく（localStorage の setori-folds）。あとから描かれるパネルにも付く',
+      'ランキングの「年のまとめ・ランキングを共有」を、パネルの中で単独に閉じられるようにした（setori-ms-fold）。閉じている間はプレビューを描かない',
+      '「自分で選ぶランキング」にグループの選択（全グループ／グループを1つ）を追加し、グループごとに別の順位表を作れるようにした（myRanking の lists に「年_種類@グループ名」で保存。今までの全グループの順位表はそのまま）。グループの順位表では候補はそのグループのライブだけで、画像・投稿文・ボタンにグループ名を入れる。選んだグループはこの端末に覚えておく（setori-my-rank-group）',
+      '年のまとめでグループを選んだときは、そのグループの順位表があればそれを使う（なければ今までどおり全グループの順位表をそのグループで絞る）',
+    ] },
     { v: '5.35.1', date: '2026/12/31', items: [
       '曲名の末尾の ver を版の注記と誤認しないようにした（Issue #111）。「Restart Over」が「Restart O」になっていた不具合の修正で、Forever・Cover など末尾が英字＋ver の曲名もそのまま登録できる。「ロックver.」のような版注記は従来どおり外す。既に短くなって保存されている記録は直して保存し直すと正しくなる',
     ] },
@@ -12905,6 +12941,48 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     drawCommon();
     drawTab(currentTab);
   }
+
+  // ================= パネルの折りたたみ（すべてのパネル） =================
+  // 先頭が見出し（h2・h3）のパネルに「閉じる／開く」ボタンを付ける。閉じると見出し以外を隠す。
+  // 閉じたパネルは localStorage の setori-folds に { タブ|パネルのIDか見出し: 1 } で覚える。あとから描かれたパネルにも付ける
+  const FOLD_KEY = 'setori-folds';
+  let foldState = {};
+  try { const o = JSON.parse(localStorage.getItem(FOLD_KEY) || '{}'); if (o && typeof o === 'object') foldState = o; } catch (e) { foldState = {}; }
+  const foldSave = () => { try { localStorage.setItem(FOLD_KEY, JSON.stringify(foldState)); } catch (e) { } };
+  function foldKeyOf(panel, h) {
+    const tab = panel.closest('.tab'), name = panel.id || [...h.childNodes].filter(n => !(n.classList && n.classList.contains('fold-btn'))).map(n => n.textContent).join('').trim();
+    return `${tab ? tab.id : ''}|${name}`;
+  }
+  function foldApply(panel, closed) {
+    panel.classList.toggle('folded', closed);
+    const b = panel.querySelector(':scope > .fold-h > .fold-btn');
+    if (b) { b.textContent = closed ? '開く ▼' : '閉じる ▲'; b.setAttribute('aria-expanded', String(!closed)); }
+  }
+  function foldSetup() {
+    document.querySelectorAll('.panel').forEach(panel => {
+      if (panel.tagName === 'DETAILS' || panel.closest('.modal')) return;
+      const h = panel.firstElementChild;
+      if (!h || !/^H[23]$/.test(h.tagName)) return;
+      if (h.querySelector(':scope > .fold-btn')) return; // 付け済み（見出しの文字が書き換わってボタンが消えたときは付け直す）
+      h.classList.add('fold-h');
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'fold-btn';
+      h.appendChild(b);
+      const key = panel.dataset.foldKey || foldKeyOf(panel, h); panel.dataset.foldKey = key;
+      foldApply(panel, !!foldState[key]);
+    });
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest('.fold-btn'); if (!b) return;
+    const panel = b.closest('.panel'); if (!panel) return;
+    const closed = !panel.classList.contains('folded'), key = panel.dataset.foldKey;
+    foldApply(panel, closed);
+    if (key) { if (closed) foldState[key] = 1; else delete foldState[key]; foldSave(); }
+    if (!closed && panel.id === 'myRankPanel') msPreview();
+  });
+  let foldRaf = 0;
+  new MutationObserver(() => { if (!foldRaf) foldRaf = requestAnimationFrame(() => { foldRaf = 0; foldSetup(); }); }).observe(document.body, { childList: true, subtree: true });
+  foldSetup();
 
   // 初期表示
   setTimeout(() => setScope(scope), 0);
