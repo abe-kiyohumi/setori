@@ -227,6 +227,13 @@ input.count { width: 76px; }
 .ms-items li.off label { color: var(--muted); }
 .ms-items .btn { min-width: 44px; min-height: 44px; }
 .ms-prev { display: block; max-width: 100%; max-height: 70vh; width: auto; height: auto; border: 1px solid var(--line); border-radius: 8px; margin-top: 4px; }
+/* パネルの折りたたみ（見出しの「閉じる」で、見出し以外を隠す。開閉はこの端末に覚えておく） */
+.fold-h { display: flex; align-items: center; flex-wrap: wrap; }
+.fold-btn { margin-left: auto; flex: none; min-height: 36px; padding: 2px 10px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--accent); font: inherit; font-size: .74rem; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.panel.folded > :not(.fold-h) { display: none !important; }
+.ms-fold { margin-top: 14px; }
+.ms-fold > summary { padding: 6px 0; }
+.ms-fold > summary h4 { margin: 0; }
 .mr-share { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .mr-share .btn { min-height: 44px; }
 .mr-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin: 8px 0; }
@@ -1714,7 +1721,7 @@ body.look-mode:not(.look-filters-open) #filterPanel h2 { font-size: 1rem; }
       <p class="hint" id="mrState" style="margin-top:6px">枠を押すと候補から選べます。↑↓かつまみ（≡）のドラッグで並べ替え、×で外せます。数を減らしても下の順位は消えず、増やし直すと戻ります。</p>
       <div class="mr-share"><button type="button" id="mrImgRank" class="btn primary">このランキングを画像にする</button></div>
 
-      <h4>年のまとめ・ランキングを共有</h4>
+      <details class="ld-fold ms-fold" id="msFold" open><summary><h4>年のまとめ・ランキングを共有</h4></summary>
       <div id="mrSummary"></div>
       <div class="grid2" style="margin-top:8px">
         <div><label class="lbl" for="msGroup">グループ</label><select id="msGroup" class="field"></select></div>
@@ -1728,6 +1735,7 @@ body.look-mode:not(.look-filters-open) #filterPanel h2 { font-size: 1rem; }
       </div>
       <div style="margin-top:8px"><span class="lbl">プレビュー</span><canvas id="msPreview" class="ms-prev" role="img" aria-label="まとめ画像のプレビュー"></canvas></div>
       <div class="mr-share" id="mrShareBtns"></div>
+      </details>
       <div id="mrOut" hidden>
         <img id="mrImg" class="sum-img" alt="作った画像">
         <div style="margin-top:8px"><label class="lbl" for="mrText">投稿文（投稿前に編集できます）</label><textarea id="mrText" class="field" rows="3"></textarea></div>
@@ -7971,12 +7979,15 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
   function msPreview() {
     clearTimeout(msPrevTimer);
     msPrevTimer = setTimeout(async () => {
-      const cv = $('msPreview'); if (!cv) return;
+      const cv = $('msPreview'); if (!cv || !$('msFold').open) return; // 閉じているときは描かない（開いたときに描く）
       const y = mrYear, g = msGroupNow(y);
       await mrLoadFonts(msFontText(y, g, msBlocks(y, g)));
       try { msDraw(cv, mrYear, msGroupNow(mrYear)); } catch (e) { console.error(e); }
     }, 120);
   }
+  // 「年のまとめ・ランキングを共有」の開閉（この端末に覚えておく）
+  try { if (localStorage.getItem('setori-ms-fold') === '0') $('msFold').open = false; } catch (e) { }
+  $('msFold').addEventListener('toggle', () => { try { localStorage.setItem('setori-ms-fold', $('msFold').open ? '1' : '0'); } catch (e) { } if ($('msFold').open) msPreview(); });
   $('msGroup').addEventListener('change', e => { msC().group = e.target.value; msSave(); renderMyRankSummary(); });
   $('msTopN').addEventListener('change', e => { msC().topN = MS_TOPN.includes(+e.target.value) ? +e.target.value : 5; msSave(); msPreview(); });
   $('msShape').addEventListener('change', e => { if (MR_SIZES[e.target.value]) { msC().shape = e.target.value; msSave(); msPreview(); } });
@@ -13161,6 +13172,48 @@ const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
     drawCommon();
     drawTab(currentTab);
   }
+
+  // ================= パネルの折りたたみ（すべてのパネル） =================
+  // 先頭が見出し（h2・h3）のパネルに「閉じる／開く」ボタンを付ける。閉じると見出し以外を隠す。
+  // 閉じたパネルは localStorage の setori-folds に { タブ|パネルのIDか見出し: 1 } で覚える。あとから描かれたパネルにも付ける
+  const FOLD_KEY = 'setori-folds';
+  let foldState = {};
+  try { const o = JSON.parse(localStorage.getItem(FOLD_KEY) || '{}'); if (o && typeof o === 'object') foldState = o; } catch (e) { foldState = {}; }
+  const foldSave = () => { try { localStorage.setItem(FOLD_KEY, JSON.stringify(foldState)); } catch (e) { } };
+  function foldKeyOf(panel, h) {
+    const tab = panel.closest('.tab'), name = panel.id || [...h.childNodes].filter(n => !(n.classList && n.classList.contains('fold-btn'))).map(n => n.textContent).join('').trim();
+    return `${tab ? tab.id : ''}|${name}`;
+  }
+  function foldApply(panel, closed) {
+    panel.classList.toggle('folded', closed);
+    const b = panel.querySelector(':scope > .fold-h > .fold-btn');
+    if (b) { b.textContent = closed ? '開く ▼' : '閉じる ▲'; b.setAttribute('aria-expanded', String(!closed)); }
+  }
+  function foldSetup() {
+    document.querySelectorAll('.panel').forEach(panel => {
+      if (panel.tagName === 'DETAILS' || panel.closest('.modal')) return;
+      const h = panel.firstElementChild;
+      if (!h || !/^H[23]$/.test(h.tagName)) return;
+      if (h.querySelector(':scope > .fold-btn')) return; // 付け済み（見出しの文字が書き換わってボタンが消えたときは付け直す）
+      h.classList.add('fold-h');
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'fold-btn';
+      h.appendChild(b);
+      const key = panel.dataset.foldKey || foldKeyOf(panel, h); panel.dataset.foldKey = key;
+      foldApply(panel, !!foldState[key]);
+    });
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest('.fold-btn'); if (!b) return;
+    const panel = b.closest('.panel'); if (!panel) return;
+    const closed = !panel.classList.contains('folded'), key = panel.dataset.foldKey;
+    foldApply(panel, closed);
+    if (key) { if (closed) foldState[key] = 1; else delete foldState[key]; foldSave(); }
+    if (!closed && panel.id === 'myRankPanel') msPreview();
+  });
+  let foldRaf = 0;
+  new MutationObserver(() => { if (!foldRaf) foldRaf = requestAnimationFrame(() => { foldRaf = 0; foldSetup(); }); }).observe(document.body, { childList: true, subtree: true });
+  foldSetup();
 
   // 初期表示
   setTimeout(() => setScope(scope), 0);
